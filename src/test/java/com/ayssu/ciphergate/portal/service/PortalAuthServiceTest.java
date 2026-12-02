@@ -70,6 +70,16 @@ class PortalAuthServiceTest {
         assertEquals("u@example.test",req.getEmail());
     }
 
+    @Test void absentAccountAndWrongPasswordOfferSameRegistrationGuidance() {
+        when(users.selectList(any())).thenReturn(List.of());
+        assertEquals("邮箱或密码不正确，未注册请先注册",
+            assertThrows(IllegalArgumentException.class, () -> auth.login(request(), "192.0.2.1")).getMessage());
+        when(users.selectList(any())).thenReturn(List.of(user(1, "different-password")));
+        assertEquals("邮箱或密码不正确，未注册请先注册",
+            assertThrows(IllegalArgumentException.class, () -> auth.login(request(), "192.0.2.1")).getMessage());
+        verifyNoInteractions(logs);
+    }
+
     @Test void invalidCaptchaCannotReachPasswordLookup() {
         when(values.getAndDelete(anyString())).thenReturn(null); assertThrows(IllegalArgumentException.class,()->auth.login(request(),"192.0.2.1"));verifyNoInteractions(users);
     }

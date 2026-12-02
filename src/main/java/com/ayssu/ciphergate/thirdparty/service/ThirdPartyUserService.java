@@ -47,10 +47,10 @@ public class ThirdPartyUserService {
             user = authService.loginAppUser(appId, request.getUsername(), request.getPassword());
         } catch (IllegalArgumentException e) {
             // 用户不存在、跨应用、密码错误和歧义账号统一反馈，避免泄露账号存在性。
-            throw new ThirdPartyUserLoginException(401, "用户名或密码错误");
+            throw new ThirdPartyUserLoginException(401, "账号或密码不正确，未注册请先注册");
         }
         if (user == null || !appId.equals(user.getAppId()) || Integer.valueOf(1).equals(user.getDeleted())) {
-            throw new ThirdPartyUserLoginException(401, "用户名或密码错误");
+            throw new ThirdPartyUserLoginException(401, "账号或密码不正确，未注册请先注册");
         }
         boolean memberRequired = !Integer.valueOf(2).equals(app.getBusinessModel());
         if (memberRequired && (user.getMemberExpiresAt() == null

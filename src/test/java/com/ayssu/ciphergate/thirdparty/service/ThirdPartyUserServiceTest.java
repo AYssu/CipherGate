@@ -137,12 +137,12 @@ class ThirdPartyUserServiceTest {
     @Test
     void wrongPasswordAndCrossAppUserDoNotLeakDetailsOrRecordSuccess() {
         when(auth.loginAppUser(anyLong(), anyString(), anyString())).thenThrow(new IllegalArgumentException("bad credentials"));
-        assertEquals("用户名或密码错误", assertThrows(ThirdPartyUserLoginException.class,
+        assertEquals("账号或密码不正确，未注册请先注册", assertThrows(ThirdPartyUserLoginException.class,
                 () -> service.login(1L, request, null)).getMessage());
         doReturn(user).when(auth).loginAppUser(anyLong(), anyString(), anyString());
         user.setAppId(2L);
-        assertEquals(401, assertThrows(ThirdPartyUserLoginException.class,
-                () -> service.login(1L, request, null)).getCode());
+        assertEquals("账号或密码不正确，未注册请先注册", assertThrows(ThirdPartyUserLoginException.class,
+                () -> service.login(1L, request, null)).getMessage());
         verifyNoInteractions(devices, recorder, events);
     }
 
