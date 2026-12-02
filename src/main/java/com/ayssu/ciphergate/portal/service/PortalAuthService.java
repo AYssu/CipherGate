@@ -78,7 +78,7 @@ public class PortalAuthService {
     public PortalLoginResponse login(PortalLoginRequest request, String clientIp) {
         request.setEmail(normalizeEmail(request.getEmail()));
         if (request.getPassword() == null || request.getPassword().getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72)
-            throw new IllegalArgumentException("邮箱或密码不正确，未注册请先注册");
+            throw new IllegalArgumentException("密码错误");
         abuseGuard.check("portal-login-ip", clientIp, 60, java.time.Duration.ofMinutes(15));
         abuseGuard.check("portal-login-account", request.getEmail(), 20, java.time.Duration.ofMinutes(15));
         String cachedCode = redisTemplate.opsForValue().getAndDelete(CAPTCHA_PREFIX + request.getCaptchaId());
@@ -95,14 +95,14 @@ public class PortalAuthService {
 
         if (appUsers.isEmpty()) {
             ENCODER.matches(request.getPassword(), DUMMY_HASH);
-            throw new IllegalArgumentException("邮箱或密码不正确，未注册请先注册");
+            throw new IllegalArgumentException("账号不存在，请先注册");
         }
 
         // Each application has its own credential. Never grant sibling accounts just because email matches.
         appUsers = appUsers.stream().filter(user -> matchesPassword(request.getPassword(), user.getPassword()))
             .filter(this::activeApplication).toList();
         if (appUsers.isEmpty()) {
-            throw new IllegalArgumentException("邮箱或密码不正确，未注册请先注册");
+            throw new IllegalArgumentException("密码错误");
         }
         populateAppNames(appUsers);
 

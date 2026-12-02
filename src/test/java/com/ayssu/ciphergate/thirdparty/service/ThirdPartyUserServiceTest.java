@@ -135,14 +135,24 @@ class ThirdPartyUserServiceTest {
     }
 
     @Test
-    void wrongPasswordAndCrossAppUserDoNotLeakDetailsOrRecordSuccess() {
+    void wrongPasswordAndCrossAppUserHaveDistinctMessagesWithoutRecordingSuccess() {
         when(auth.loginAppUser(anyLong(), anyString(), anyString())).thenThrow(new IllegalArgumentException("bad credentials"));
-        assertEquals("账号或密码不正确，未注册请先注册", assertThrows(ThirdPartyUserLoginException.class,
+        assertEquals("密码错误", assertThrows(ThirdPartyUserLoginException.class,
                 () -> service.login(1L, request, null)).getMessage());
         doReturn(user).when(auth).loginAppUser(anyLong(), anyString(), anyString());
         user.setAppId(2L);
-        assertEquals("账号或密码不正确，未注册请先注册", assertThrows(ThirdPartyUserLoginException.class,
+        assertEquals("账号不存在，请先注册", assertThrows(ThirdPartyUserLoginException.class,
                 () -> service.login(1L, request, null)).getMessage());
+        verifyNoInteractions(devices, recorder, events);
+    }
+
+    @Test
+    void absentAccountOffersRegistrationInsteadOfPasswordError() {
+        when(auth.loginAppUser(anyLong(), anyString(), anyString()))
+                .thenThrow(new AppUserWsAuthService.AccountNotFoundException());
+        var error = assertThrows(ThirdPartyUserLoginException.class, () -> service.login(1L, request, null));
+        assertEquals(401, error.getCode());
+        assertEquals("账号不存在，请先注册", error.getMessage());
         verifyNoInteractions(devices, recorder, events);
     }
 
