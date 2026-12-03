@@ -13,6 +13,10 @@ import java.util.List;
 
 @Service
 public class AppUserWsAuthService {
+    public static class AccountNotFoundException extends IllegalArgumentException {
+        public AccountNotFoundException() { super("账号不存在，请先注册"); }
+    }
+
     private final ApplicationMapper applicationMapper;
     private final AppUserMapper appUserMapper;
 
@@ -62,7 +66,7 @@ public class AppUserWsAuthService {
 
         List<AppUser> users = appUserMapper.selectList(q);
         if (users == null || users.isEmpty()) {
-            throw new IllegalArgumentException("bad credentials");
+            throw new AccountNotFoundException();
         }
         if (users.size() > 1) {
             throw new IllegalArgumentException("ambiguous identifier");

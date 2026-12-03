@@ -35,9 +35,10 @@ public class AppUserQueryDTO {
      * 会员状态：
      * - ACTIVE：未到期（memberExpiresAt > now）
      * - EXPIRED：已到期（memberExpiresAt <= now）
+     * - PERMANENT：永久（memberExpiresAt >= 2099-01-01）
      * - NONE：未开通（memberExpiresAt is null）
      */
-    @Schema(description = "会员状态：ACTIVE/EXPIRED/NONE")
+    @Schema(description = "会员状态：ACTIVE/EXPIRED/PERMANENT/NONE")
     private String memberStatus;
 
     @Schema(description = "综合在线状态：WS 在线或 HTTP 最近 5 分钟成功登录")
