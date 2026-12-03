@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Card,
+  Checkbox,
   Typography,
   Tooltip,
   Space,
@@ -69,7 +70,7 @@ import { getErrorMessage } from '../services/apiResponse';
 
 type AppUserFormValues = Omit<AppUserDTO, 'memberExpiresAt'> & { memberExpiresAt?: string | Dayjs };
 type DurationFormValues = { unit?: MemberExtendUnit; amount?: number; days?: number; appId?: number };
-type UserFilterFormValues = AppUserQueryDTO & { expiresFilter?: 'not_expired' | 'expired' };
+type UserFilterFormValues = AppUserQueryDTO & { expiresFilter?: 'not_expired' | 'expired' | 'permanent' };
 
 const { Title, Text } = Typography;
 const { Option } = Select;
@@ -220,7 +221,7 @@ const AppUserManagementContent: React.FC = () => {
       nickname: filters.nickname,
       banned: filters.banned,
       memberStatus: filters.memberStatus,
-      expiresFilter: filters.memberStatus === 'ACTIVE' ? 'not_expired' : filters.memberStatus === 'EXPIRED' ? 'expired' : undefined,
+      expiresFilter: filters.memberStatus === 'ACTIVE' ? 'not_expired' : filters.memberStatus === 'EXPIRED' ? 'expired' : filters.memberStatus === 'PERMANENT' ? 'permanent' : undefined,
       online: filters.online,
     });
   };
@@ -279,7 +280,7 @@ const AppUserManagementContent: React.FC = () => {
     }
 
     if (v.expiresFilter) {
-      next.memberStatus = v.expiresFilter === 'not_expired' ? 'ACTIVE' : 'EXPIRED';
+      next.memberStatus = v.expiresFilter === 'not_expired' ? 'ACTIVE' : v.expiresFilter === 'permanent' ? 'PERMANENT' : 'EXPIRED';
     } else if (!v.memberStatus) {
       delete next.memberStatus;
     }
@@ -1331,6 +1332,9 @@ const AppUserManagementContent: React.FC = () => {
         className="appuser-mobile-card"
         style={{ borderLeft: `3px solid ${statusColor}` }}
       >
+        <Checkbox aria-label={`选择用户 ${record.username}`} checked={selectedRowKeys.includes(record.id)}
+          onChange={event => setSelectedRowKeys(keys => event.target.checked ? [...keys, record.id] : keys.filter(key => key !== record.id))}
+          style={{ marginBottom: 10 }}>选择</Checkbox>
         {/* Row 1: Avatar + Name + Tags + Menu */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div className="appuser-mobile-avatar" style={{
@@ -1462,7 +1466,7 @@ const AppUserManagementContent: React.FC = () => {
                     </Col>
                     <Col span={12}>
                       <Form.Item label="会员状态" name="expiresFilter">
-                        <Select allowClear placeholder="到期状态" options={[{ label: '未到期', value: 'not_expired' }, { label: '已到期', value: 'expired' }]} />
+                        <Select allowClear placeholder="到期状态" options={[{ label: '未到期', value: 'not_expired' }, { label: '已到期', value: 'expired' }, { label: '永久', value: 'permanent' }]} />
                       </Form.Item>
                     </Col>
                     <Col span={12}>
@@ -1521,7 +1525,7 @@ const AppUserManagementContent: React.FC = () => {
                         </Col>
                         <Col span={12}>
                           <Form.Item label="会员状态" name="expiresFilter">
-                            <Select allowClear placeholder="到期状态" options={[{ label: '未到期', value: 'not_expired' }, { label: '已到期', value: 'expired' }]} />
+                            <Select allowClear placeholder="到期状态" options={[{ label: '未到期', value: 'not_expired' }, { label: '已到期', value: 'expired' }, { label: '永久', value: 'permanent' }]} />
                           </Form.Item>
                         </Col>
                         <Col span={12}>
@@ -1546,6 +1550,15 @@ const AppUserManagementContent: React.FC = () => {
           )}
         </div>
 
+        <Space wrap>
+          <Checkbox aria-label="全选本页" disabled={!users.length || loading}
+            checked={users.length > 0 && users.every(user => selectedRowKeys.includes(user.id))}
+            indeterminate={users.some(user => selectedRowKeys.includes(user.id)) && !users.every(user => selectedRowKeys.includes(user.id))}
+            onChange={event => setSelectedRowKeys(keys => event.target.checked
+              ? Array.from(new Set([...keys, ...users.map(user => user.id)]))
+              : keys.filter(key => !users.some(user => user.id === key)))}>全选本页</Checkbox>
+          {selectedRowKeys.length > 0 && <Button type="link" onClick={() => setSelectedRowKeys([])}>清空选择</Button>}
+        </Space>
         {/* 用户列表 */}
         {isMobile ? (
           <div className="appuser-mobile-list">
@@ -1607,17 +1620,18 @@ const AppUserManagementContent: React.FC = () => {
           <Text type="secondary" style={{ fontSize: isMobile ? 11 : 14, whiteSpace: 'nowrap' }}>已选 {selectedRowKeys.length} 条</Text>
         </div>
         {/* 分页 */}
-        <div style={{ display: 'flex', justifyContent: isMobile ? 'center' : 'flex-end' }}>
+        <div style={{ display: 'flex', justifyContent: isMobile ? 'center' : 'flex-end', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          {isMobile && <Select aria-label="每页条数" value={pagination.pageSize} options={[10, 20, 50, 100].map(value => ({ value, label: `${value} 条/页` }))} onChange={size => { void fetchUsers(1, size, filters); }} />}
           <Pagination
             {...pagination}
             size={isMobile ? 'small' : 'default'}
-            showSizeChanger={false}
-            pageSizeOptions={['10', '20', '50', '100', '200', '400']}
+            showSizeChanger={!isMobile}
+            pageSizeOptions={['10', '20', '50', '100']}
             showQuickJumper={false}
             simple={isMobile}
             showTotal={isMobile ? undefined : (total) => `共 ${total} 条`}
             onChange={(page, pageSize) => {
-              fetchUsers(page, pageSize, filters);
+              fetchUsers(pageSize !== pagination.pageSize ? 1 : page, pageSize, filters);
             }}
           />
         </div>

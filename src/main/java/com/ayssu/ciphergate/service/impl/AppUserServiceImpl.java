@@ -112,6 +112,7 @@ public class AppUserServiceImpl implements AppUserService {
             LocalDateTime now = LocalDateTime.now();
             switch (s) {
                 case "ACTIVE" -> wrapper.gt(AppUser::getMemberExpiresAt, now);
+                case "PERMANENT" -> wrapper.ge(AppUser::getMemberExpiresAt, LocalDateTime.of(2099, 1, 1, 0, 0));
                 case "EXPIRED" -> wrapper.isNotNull(AppUser::getMemberExpiresAt).le(AppUser::getMemberExpiresAt, now);
                 case "NONE" -> wrapper.isNull(AppUser::getMemberExpiresAt);
                 default -> {

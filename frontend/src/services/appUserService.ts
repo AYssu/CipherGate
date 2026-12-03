@@ -71,8 +71,8 @@ export interface AppUserQueryDTO {
   nickname?: string;
   /** true=已封禁，false=正常 */
   banned?: boolean;
-  /** ACTIVE=未到期，EXPIRED=已到期，NONE=未开通 */
-  memberStatus?: 'ACTIVE' | 'EXPIRED' | 'NONE';
+  /** ACTIVE=未到期，EXPIRED=已到期，PERMANENT=2099年及以后到期，NONE=未开通 */
+  memberStatus?: 'ACTIVE' | 'EXPIRED' | 'PERMANENT' | 'NONE';
   /** 综合状态：WS 在线或 HTTP 最近 5 分钟活跃 */
   online?: boolean;
   /** 仅 WS 状态，兼容旧调用方 */
