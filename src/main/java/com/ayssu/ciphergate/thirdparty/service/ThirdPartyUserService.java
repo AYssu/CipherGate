@@ -45,12 +45,13 @@ public class ThirdPartyUserService {
         AppUser user;
         try {
             user = authService.loginAppUser(appId, request.getUsername(), request.getPassword());
+        } catch (AppUserWsAuthService.AccountNotFoundException e) {
+            throw new ThirdPartyUserLoginException(401, "账号不存在，请先注册");
         } catch (IllegalArgumentException e) {
-            // 用户不存在、跨应用、密码错误和歧义账号统一反馈，避免泄露账号存在性。
-            throw new ThirdPartyUserLoginException(401, "用户名或密码错误");
+            throw new ThirdPartyUserLoginException(401, "密码错误");
         }
         if (user == null || !appId.equals(user.getAppId()) || Integer.valueOf(1).equals(user.getDeleted())) {
-            throw new ThirdPartyUserLoginException(401, "用户名或密码错误");
+            throw new ThirdPartyUserLoginException(401, "账号不存在，请先注册");
         }
         boolean memberRequired = !Integer.valueOf(2).equals(app.getBusinessModel());
         if (memberRequired && (user.getMemberExpiresAt() == null

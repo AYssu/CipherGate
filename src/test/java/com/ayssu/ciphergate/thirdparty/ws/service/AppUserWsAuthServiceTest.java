@@ -48,7 +48,7 @@ class AppUserWsAuthServiceTest {
     @Test
     void nonexistentAmbiguousAndMissingPasswordAccountsFailClosed() {
         when(users.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
-        assertThrows(IllegalArgumentException.class, () -> auth.loginAppUser(1L, "alice", password));
+        assertEquals("账号不存在，请先注册", assertThrows(AppUserWsAuthService.AccountNotFoundException.class, () -> auth.loginAppUser(1L, "alice", password)).getMessage());
         when(users.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(user, user));
         assertThrows(IllegalArgumentException.class, () -> auth.loginAppUser(1L, "alice", password));
         when(users.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(user));
