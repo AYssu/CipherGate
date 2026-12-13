@@ -63,14 +63,14 @@ const CheckinPage: React.FC = () => {
   };
 
   return (
-    <div style={{ padding: isMobile ? 12 : 24 }}>
+    <div className="workspace-account">
       <Card>
         <div style={{ textAlign: 'center' }}>
           <Title level={isMobile ? 4 : 3}>每日签到</Title>
           <CheckCircleOutlined
             style={{
               fontSize: isMobile ? 48 : 64,
-              color: status?.checkedIn ? '#52c41a' : '#d9d9d9',
+              color: status?.checkedIn ? 'var(--success)' : '#d9d9d9',
               margin: isMobile ? '16px 0' : '24px 0'
             }}
           />
@@ -118,7 +118,7 @@ const CheckinPage: React.FC = () => {
         <Card
           title={
             <span>
-              <GiftOutlined style={{ color: '#52c41a', marginRight: 8 }} />
+              <GiftOutlined style={{ color: 'var(--success)', marginRight: 8 }} />
               签到奖励
             </span>
           }
@@ -132,7 +132,7 @@ const CheckinPage: React.FC = () => {
               </Tag>
             </Descriptions.Item>
             <Descriptions.Item label="奖励数量">
-              <Text strong style={{ color: '#52c41a', fontSize: 16 }}>
+              <Text strong style={{ color: 'var(--success)', fontSize: 16 }}>
                 {formatReward(rewardResult.reward)}
               </Text>
             </Descriptions.Item>

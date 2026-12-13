@@ -1,0 +1,25 @@
+.user-list .list-heading { margin-bottom: 6px; }
+.user-list small { display: block; color: var(--muted); font-size: 12px; }
+.user-account { min-width: 0; }
+.user-account .ant-typography { max-width: calc(100% - 60px); vertical-align: middle; }
+.user-account small, .user-app, .user-row-body strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-list .ant-table-tbody > tr > td { padding-block: 7px; }
+.user-muted, .user-presence { color: var(--muted); }
+.user-active { color: var(--success); }
+.user-expired { color: var(--warning); }
+.user-permanent { color: var(--blue); font-weight: 600; }
+.user-presence { font-size: 13px; white-space: nowrap; }
+.user-presence::before { display: inline-block; content: ''; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #a8b7c7; }
+.user-presence.online::before { background: #199578; }
+.user-row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 36px; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); }
+.user-row.selected { background: #eef5ff; margin-inline: -16px; padding-inline: 16px; }
+.user-row-body { text-align: left; background: transparent; color: var(--ink); border: 0; padding: 14px 0; cursor: pointer; }
+.user-row-body > span { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.user-row-body > span + span { font-size: 12px; gap: 8px; margin-top: 6px; color: var(--muted); flex-wrap: wrap; }
+.user-app { max-width: 55%; padding-right: 8px; border-right: 1px solid var(--line); }
+.user-row small { display: inline; margin-left: 6px; }
+@media (max-width: 767px) {
+  .user-list .ant-tabs-nav-list { width: 100%; justify-content: space-between; }
+  .user-list .ant-tabs-tab + .ant-tabs-tab { margin-left: 0; }
+  .user-list .list-heading > .list-actions .ant-btn { padding-inline: 6px; }
+}

@@ -50,7 +50,7 @@ export default function AppUserRegisterPage() {
   }
 
   return (
-    <PublicServiceLayout title="创建应用账户" description="完成邮箱验证，创建您在当前应用中的账号。" help="请使用可正常接收邮件的邮箱。">
+    <PublicServiceLayout title="创建应用账户" description="完成邮箱验证，创建您在当前应用中的账号。">
       {!appId && <Alert type="warning" showIcon message="注册链接无效" description="请联系商家获取新的注册链接。" />}
       {registered ? <div className="public-service-success" role="status"><span className="public-service-success__icon"><CheckCircleOutlined /></span><h2 className="public-service-section">注册成功</h2><p className="public-service-note">您可以使用刚才的邮箱和密码登录，也可以返回应用继续使用。</p><Link to="/portal/login"><Button type="primary" block>前往登录</Button></Link></div> : (
         <Form name="app-register" form={form} layout="vertical" requiredMark={false} onFinish={register} disabled={!appId || submitting}>
@@ -61,7 +61,7 @@ export default function AppUserRegisterPage() {
             <Input prefix={<MailOutlined />} placeholder="请输入注册邮箱" autoComplete="email" inputMode="email" />
           </Form.Item>
           {challenge.fields}
-          <Form.Item label="邮箱验证码" extra="验证码 3 分钟内有效。未收到时，请检查垃圾邮件。">
+          <Form.Item label="邮箱验证码" extra={countdown > 0 ? "验证码 3 分钟内有效。未收到时，请检查垃圾邮件。" : undefined}>
             <div className="public-service-row">
               <Form.Item name="emailCode" noStyle rules={[{ required: true, message: '请输入邮箱验证码' }, { pattern: /^\d{6}$/, message: '请输入6位数字验证码' }]}>
                 <Input aria-label="邮箱验证码" placeholder="6位数字" autoComplete="one-time-code" inputMode="numeric" maxLength={6} style={{ flex: 1, minWidth: 0 }} />

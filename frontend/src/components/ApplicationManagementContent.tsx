@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import {
   Card,
   Typography,
@@ -17,6 +17,11 @@ import {
   InputNumber,
   Divider,
   Badge,
+  Avatar,
+  Drawer,
+  Empty,
+  Segmented,
+  Spin,
   Dropdown,
   Upload,
   Switch,
@@ -34,15 +39,13 @@ import {
   KeyOutlined,
   EyeOutlined,
   EyeInvisibleOutlined,
-  CopyOutlined,
   MoreOutlined,
   PoweroffOutlined,
   CheckCircleOutlined,
-  ApiOutlined,
-  RocketOutlined,
+  AppstoreOutlined,
+  UnorderedListOutlined,
+  InfoCircleOutlined,
   UserAddOutlined,
-  CloudOutlined,
-  DatabaseOutlined,
   SafetyOutlined,
   UploadOutlined,
   DownloadOutlined,
@@ -69,6 +72,7 @@ import {
   uploadApplicationUpdatePackage,
   type Application,
   type ApplicationDTO,
+  type ApplicationQuery,
   type EncryptionPlugin,
   type JsonObject,
   type JsonValue,
@@ -86,10 +90,37 @@ import {
 import { applicationEpayConfigApi } from '../services/applicationEpayConfigService';
 import { pricingPlanApi, type PricingPlan, type PricingPlanInput } from '../services/pricingPlanService';
 import { getErrorMessage } from '../services/apiResponse';
-import type { UserInfo } from '../services/userService';
+import type { Menu, UserInfo } from '../services/userService';
 import type { ApplicationEpayConfig } from '../services/pricingPlanService';
 
-const { Title, Text } = Typography;
+import './ApplicationManagementContent.css';
+
+const { Text } = Typography;
+const APP_STATUSES = [
+  { value: 1, label: '正常', status: 'success' },
+  { value: 2, label: '维护', status: 'warning' },
+  { value: 3, label: '停用', status: 'default' },
+] as const;
+const BUSINESS_MODELS: Record<number, string> = { 1: '付费', 2: '免费', 3: '试用+付费' };
+
+function hasMenu(menus: Menu[] = [], code: string, path: string): boolean {
+  return menus.some(menu => menu.menuCode.toLowerCase() === code || menu.path === path ||
+    (menu.children && hasMenu(menu.children, code, path)));
+}
+
+function AppStatus({ value }: { value: number }) {
+  const status = APP_STATUSES.find(item => item.value === value);
+  return <Badge status={status?.status ?? 'default'} text={status?.label ?? '未知'} />;
+}
+
+function AppIcon({ app }: { app: Application }) {
+  return (
+    <Avatar shape="square" size={40} className="app-directory-icon" aria-hidden="true"
+      src={app.iconUrl !== '/default-app-icon.png' ? app.iconUrl : undefined}>
+      {Array.from(app.appName.trim())[0]?.toUpperCase() || <AppstoreOutlined />}
+    </Avatar>
+  );
+}
 const { TextArea } = Input;
 function isJsonValue(value: unknown): value is JsonValue {
   return value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
@@ -111,8 +142,18 @@ const ApplicationManagementContent: React.FC = () => {
   const isMobile = !screens.md;
   const { userInfo } = useOutletContext<{ userInfo?: UserInfo | null }>();
   const isSuperAdmin = userInfo?.roles?.some((r) => r.roleCode === 'SUPER_ADMIN');
+  const isAdmin = userInfo?.roles?.some(r => ['SUPER_ADMIN', 'ADMIN'].includes(r.roleCode));
+  const canManage = (app: Application) => isAdmin || (userInfo != null && userInfo.id === app.ownerId);
+  const canViewUsers = isAdmin || hasMenu(userInfo?.menus, 'app_user_management', '/applications/users');
+  const canViewLicenses = isAdmin || hasMenu(userInfo?.menus, 'license_management', '/applications/licenses');
   const [applications, setApplications] = useState<Application[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [view, setView] = useState<'cards' | 'list'>('cards');
+  const [detailApp, setDetailApp] = useState<Application | null>(null);
+  const [versionFirst, setVersionFirst] = useState(false);
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState<ApplicationQuery>({ current: 1, size: 10 });
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [modalVisible, setModalVisible] = useState(false);
   const [editingApp, setEditingApp] = useState<Application | null>(null);
   const [form] = Form.useForm<ApplicationDTO>();
@@ -121,7 +162,7 @@ const ApplicationManagementContent: React.FC = () => {
     pageSize: 10,
     total: 0,
   });
-  const [showSecret, setShowSecret] = useState<Record<number, boolean>>({});
+  const [showSecret, setShowSecret] = useState(false);
   const [encryptionModalVisible, setEncryptionModalVisible] = useState(false);
   const [encryptionApp, setEncryptionApp] = useState<Application | null>(null);
   const [encryptionConfigJson, setEncryptionConfigJson] = useState('{}');
@@ -154,7 +195,9 @@ const ApplicationManagementContent: React.FC = () => {
   const [pricingApp, setPricingApp] = useState<Application | null>(null);
   const [pricingList, setPricingList] = useState<PricingPlan[]>([]);
   const [pricingLoading, setPricingLoading] = useState(false);
-  const [pricingForm] = Form.useForm<PricingPlanInput>();
+  const [pricingSaving, setPricingSaving] = useState(false);
+  const [pricingError, setPricingError] = useState('');
+  const pricingRequest = useRef(0);
   const [editingPricing, setEditingPricing] = useState<PricingPlan | null>(null);
   const [showPricingForm, setShowPricingForm] = useState(false);
 
@@ -175,44 +218,48 @@ const ApplicationManagementContent: React.FC = () => {
   };
   const encryptionJsonError = getEncryptionJsonError(encryptionConfigJson);
 
-  // 获取应用列表
-  const fetchApplications = async (page = 1, size = 10) => {
+  // 操作后刷新时保留当前筛选条件。
+  const fetchApplications = (page = pagination.current, size = pagination.pageSize) => {
     setLoading(true);
-    try {
-      const result = await getApplicationList({
-        current: page,
-        size: size,
-      });
-      
-      if (result.code === 200 && result.data) {
-        setApplications(result.data.records || []);
-        setPagination({
-          current: result.data.current || page,
-          pageSize: result.data.size || size,
-          total: result.data.total || 0,
-        });
-      }
-    } catch (error) {
-      console.error('获取应用列表失败:', error);
-      message.error('获取应用列表失败');
-    } finally {
-      setLoading(false);
-    }
+    setQuery(prev => ({ ...prev, current: page, size }));
+  };
+
+  const applyFilters = (name: string, status?: number) => {
+    setLoading(true);
+    setQuery({ current: 1, size: pagination.pageSize, appName: name.trim() || undefined, status });
   };
 
   useEffect(() => {
-    fetchApplications();
-  }, []);
+    let active = true;
+    getApplicationList(query).then(result => {
+      if (!active) return;
+      if (result.code !== 200 || !result.data) throw new Error(result.message || '应用列表加载失败');
+      setLoadError('');
+      setApplications(result.data.records || []);
+      setPagination({
+        current: result.data.current || query.current || 1,
+        pageSize: result.data.size || query.size || 10,
+        total: result.data.total || 0,
+      });
+    }).catch(error => {
+      if (active) setLoadError(getErrorMessage(error, '应用列表加载失败'));
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [query]);
 
   const loadPricingPlans = async (appId: number) => {
+    const request = ++pricingRequest.current;
     setPricingLoading(true);
+    setPricingError('');
     try {
       const res = await pricingPlanApi.list(appId);
-      setPricingList(res?.data || []);
-    } catch {
-      // handled
+      if (request === pricingRequest.current) setPricingList(res?.data || []);
+    } catch (error) {
+      if (request === pricingRequest.current) setPricingError(getErrorMessage(error, '价格方案加载失败'));
     } finally {
-      setPricingLoading(false);
+      if (request === pricingRequest.current) setPricingLoading(false);
     }
   };
 
@@ -225,8 +272,11 @@ const ApplicationManagementContent: React.FC = () => {
     setModalVisible(false);
   };
 
-  const handleOpenModal = (app?: Application) => {
+  const handleOpenModal = (app?: Application, versions = false) => {
     if (updatePackagePending.current) return;
+    setDetailApp(null);
+    setShowSecret(false);
+    setVersionFirst(versions);
     setUpdatePackageError('');
     setEditingApp(app || null);
     if (app) {
@@ -272,7 +322,7 @@ const ApplicationManagementContent: React.FC = () => {
       if (res.code === 200 && res.data) {
         message.success('更新包上传成功');
         setEditingApp({ ...editingApp, ...res.data });
-        fetchApplications(pagination.current, pagination.pageSize);
+        fetchApplications();
       } else {
         setUpdatePackageError(res.message || '上传结果未确认，请重新打开应用核对当前更新包');
       }
@@ -336,7 +386,7 @@ const ApplicationManagementContent: React.FC = () => {
         if (result.code === 200) {
           message.success('应用更新成功');
           setModalVisible(false);
-          fetchApplications(pagination.current, pagination.pageSize);
+          fetchApplications();
         } else {
           message.error(result.message || '应用更新失败');
         }
@@ -345,7 +395,8 @@ const ApplicationManagementContent: React.FC = () => {
         if (result.code === 200) {
           message.success('应用创建成功');
           setModalVisible(false);
-          fetchApplications(1, pagination.pageSize);
+          setSearch('');
+          applyFilters('');
         } else {
           message.error(result.message || '应用创建失败');
         }
@@ -361,7 +412,7 @@ const ApplicationManagementContent: React.FC = () => {
       const result = await deleteApplication(id);
       if (result.code === 200) {
         message.success('应用删除成功');
-        fetchApplications(pagination.current, pagination.pageSize);
+        fetchApplications(applications.length === 1 ? Math.max(1, pagination.current - 1) : pagination.current);
       } else {
         message.error(result.message || '应用删除失败');
       }
@@ -377,7 +428,7 @@ const ApplicationManagementContent: React.FC = () => {
       const result = await resetAppKeys(id);
       if (result.code === 200) {
         message.success('密钥重置成功');
-        fetchApplications(pagination.current, pagination.pageSize);
+        fetchApplications();
       } else {
         message.error(result.message || '密钥重置失败');
       }
@@ -393,7 +444,7 @@ const ApplicationManagementContent: React.FC = () => {
       const result = await updateApplicationStatus(id, status);
       if (result.code === 200) {
         message.success('状态更新成功');
-        fetchApplications(pagination.current, pagination.pageSize);
+        fetchApplications();
       } else {
         message.error(result.message || '状态更新失败');
       }
@@ -401,13 +452,6 @@ const ApplicationManagementContent: React.FC = () => {
       console.error('更新状态失败:', error);
       message.error('状态更新失败');
     }
-  };
-
-  // 复制到剪贴板
-  const handleCopy = (text: string, label: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      message.success(`${label}已复制到剪贴板`);
-    });
   };
 
   const openEncryptionConfigModal = async (record: Application) => {
@@ -506,7 +550,7 @@ const ApplicationManagementContent: React.FC = () => {
         message.success('加密配置已保存');
         setEncryptionModalVisible(false);
         setEncryptionApp(null);
-        fetchApplications(pagination.current, pagination.pageSize);
+        fetchApplications();
       } else {
         message.error(configRes.message || '保存失败');
       }
@@ -590,14 +634,6 @@ const ApplicationManagementContent: React.FC = () => {
     setEncryptionConfigJson(JSON.stringify(newConfig, null, 2));
     setTemplateMismatch(false);
     message.success('已应用新模板，请填写配置值');
-  };
-
-  // 切换密钥显示
-  const toggleShowSecret = (id: number) => {
-    setShowSecret(prev => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
   };
 
   const AGENT_PERMISSION_OPTIONS = [
@@ -759,6 +795,12 @@ const ApplicationManagementContent: React.FC = () => {
 
   const getAppMenuItems = (record: Application): MenuProps['items'] => [
     {
+      key: 'details',
+      icon: <InfoCircleOutlined />,
+      label: '应用详情',
+      onClick: () => setDetailApp(record),
+    },
+    {
       key: 'edit',
       icon: <EditOutlined />,
       label: '编辑',
@@ -823,11 +865,13 @@ const ApplicationManagementContent: React.FC = () => {
       icon: <SafetyOutlined />,
       label: '价格方案',
       onClick: () => {
+        setPricingList([]);
         setPricingApp(record);
         setPricingModalVisible(true);
         loadPricingPlans(record.id);
       },
     },
+    { type: 'divider' },
     {
       key: 'resetKeys',
       icon: <KeyOutlined />,
@@ -877,382 +921,534 @@ const ApplicationManagementContent: React.FC = () => {
     },
   ];
 
-  const renderMobileCard = (app: Application) => {
-    const statusMap: Record<number, { text: string; color: string; border: string }> = {
-      1: { text: '正常', color: 'success', border: '#52c41a' },
-      2: { text: '维护', color: 'warning', border: '#fa8c16' },
-      3: { text: '停用', color: 'error', border: '#ff4d4f' },
-    };
-    const statusInfo = statusMap[app.status] || { text: '未知', color: 'default', border: '#d9d9d9' };
-
-    const modelMap: Record<number, { text: string; color: string }> = {
-      1: { text: '付费', color: 'blue' },
-      2: { text: '免费', color: 'green' },
-      3: { text: '试用+付费', color: 'orange' },
-    };
-    const modelInfo = modelMap[app.businessModel] || { text: '未知', color: 'default' };
-
-    const used = app.trafficUsed || 0;
-    const limit = app.trafficLimit || 0;
-    const trafficPercent = limit > 0 ? Math.min((used / limit) * 100, 100) : 0;
-    const trafficColor = limit > 0 ? (trafficPercent > 80 ? '#ff4d4f' : trafficPercent > 50 ? '#fa8c16' : '#52c41a') : '#1890ff';
-
-    const category = app.category || '';
-    let categoryIcon = <CloudOutlined style={{ fontSize: 18, color: '#13c2c2' }} />;
-    let iconBg = 'linear-gradient(135deg, #e6fffb, #b5f5ec)';
-    if (category.includes('工具')) { categoryIcon = <ApiOutlined style={{ fontSize: 18, color: '#1890ff' }} />; iconBg = 'linear-gradient(135deg, #e6f4ff, #bae0ff)'; }
-    else if (category.includes('游戏')) { categoryIcon = <RocketOutlined style={{ fontSize: 18, color: '#52c41a' }} />; iconBg = 'linear-gradient(135deg, #f6ffed, #b7eb8f)'; }
-    else if (category.includes('办公')) { categoryIcon = <DatabaseOutlined style={{ fontSize: 18, color: '#722ed1' }} />; iconBg = 'linear-gradient(135deg, #f9f0ff, #d3adf7)'; }
-    else if (category.includes('安全')) { categoryIcon = <SafetyOutlined style={{ fontSize: 18, color: '#fa8c16' }} />; iconBg = 'linear-gradient(135deg, #fff7e6, #ffd591)'; }
-
-    return (
-      <Card
-        key={app.id}
-        size="small"
-        className="app-mobile-card"
-        style={{ borderLeft: `3px solid ${statusInfo.border}` }}
-      >
-        {/* Row 1: Icon + Name + Tags + Menu */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{
-            width: 38,
-            height: 38,
-            borderRadius: 10,
-            background: iconBg,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}>
-            {app.iconUrl && app.iconUrl !== '/default-app-icon.png' ? (
-              <img src={app.iconUrl} alt="" style={{ width: 22, height: 22, objectFit: 'contain' }} />
-            ) : categoryIcon}
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <Text strong style={{ fontSize: 14, lineHeight: '20px' }}>{app.appName}</Text>
-              <Tag color={statusInfo.color} style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{statusInfo.text}</Tag>
-              <Tag color={modelInfo.color} style={{ margin: 0, fontSize: 10, lineHeight: '16px', padding: '0 4px' }}>{modelInfo.text}</Tag>
-            </div>
-          </div>
-          <Dropdown menu={{ items: getAppMenuItems(app) }} trigger={['click']}>
-            <Button type="text" size="small" icon={<MoreOutlined />} style={{ flexShrink: 0, width: 32, height: 32 }} />
-          </Dropdown>
-        </div>
-
-        {/* Row 2: Key + Traffic bar + Meta */}
-        <div style={{ marginTop: 10, fontSize: 12 }}>
-          {/* AppKey */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-            <Text type="secondary" style={{ fontSize: 11 }}>AppKey</Text>
-            <Text copyable={{ text: app.appKey, tooltips: ['复制', '已复制'] }} style={{ fontFamily: 'monospace', fontSize: 11, color: '#8c8c8c' }}>
-              {app.appKey ? `${app.appKey.substring(0, 10)}...` : '-'}
-            </Text>
-          </div>
-
-          {/* 流量进度条 */}
-          <div style={{ marginBottom: 6 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-              <Text type="secondary" style={{ fontSize: 11 }}>流量</Text>
-              <Text style={{ fontSize: 11, color: '#8c8c8c' }}>{formatBytes(used)} / {limit > 0 ? formatBytes(limit) : '不限'}</Text>
-            </div>
-            {limit > 0 && (
-              <div style={{ height: 4, background: '#f0f0f0', borderRadius: 2, overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${trafficPercent}%`, background: trafficColor, borderRadius: 2, transition: 'width 0.3s' }} />
-              </div>
-            )}
-          </div>
-
-          {/* 底部信息 */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text type="secondary" style={{ fontSize: 11 }}>{app.ownerName || '-'}</Text>
-            <Text type="secondary" style={{ fontSize: 11 }}>{app.createdAt ? new Date(app.createdAt).toLocaleDateString('zh-CN') : '-'}</Text>
-          </div>
-        </div>
-      </Card>
-    );
-  };
-
-  // 业务模式标签
-  const getBusinessModelTag = (model: number) => {
-    const map: Record<number, { text: string; color: string }> = {
-      1: { text: '付费', color: 'blue' },
-      2: { text: '免费', color: 'green' },
-      3: { text: '试用+付费', color: 'orange' },
-    };
-    const item = map[model] || { text: '未知', color: 'default' };
-    return <Tag color={item.color} style={isMobile ? { fontSize: 10, margin: 0, padding: '0 2px', lineHeight: '16px' } : undefined}>{item.text}</Tag>;
-  };
-
-  // 状态标签
-  const getStatusBadge = (status: number) => {
-    const map: Record<number, { text: string; status: 'success' | 'warning' | 'error' | 'default' }> = {
-      1: { text: '正常', status: 'success' },
-      2: { text: '维护', status: 'warning' },
-      3: { text: '停用', status: 'error' },
-    };
-    const item = map[status] || { text: '未知', status: 'default' };
-    return <Badge status={item.status} text={<span style={isMobile ? { fontSize: 11 } : undefined}>{item.text}</span>} />;
-  };
-
-  // 表格列定义
-  const allColumns = [
-    {
-      title: '应用名称',
-      dataIndex: 'appName',
-      key: 'appName',
-      width: isMobile ? 140 : 200,
-      ...(isMobile ? {} : { fixed: 'left' as const }),
-      render: (text: string, record: Application) => {
-        const getIcon = () => {
-          const category = record.category?.toLowerCase();
-          if (category?.includes('工具')) return <ApiOutlined style={{ fontSize: isMobile ? 16 : 20, color: '#1890ff' }} />;
-          if (category?.includes('游戏')) return <RocketOutlined style={{ fontSize: isMobile ? 16 : 20, color: '#52c41a' }} />;
-          if (category?.includes('办公')) return <DatabaseOutlined style={{ fontSize: isMobile ? 16 : 20, color: '#722ed1' }} />;
-          if (category?.includes('安全')) return <SafetyOutlined style={{ fontSize: isMobile ? 16 : 20, color: '#fa8c16' }} />;
-          return <CloudOutlined style={{ fontSize: isMobile ? 16 : 20, color: '#13c2c2' }} />;
-        };
-
-        return (
-          <Space size={isMobile ? 4 : 8}>
-            {getIcon()}
-            <div>
-              <div><Text strong style={{ fontSize: isMobile ? 13 : 14 }}>{text}</Text></div>
-              {!isMobile && <div><Text type="secondary" style={{ fontSize: 12 }}>ID: {record.id}</Text></div>}
-            </div>
-          </Space>
-        );
-      },
-    },
-    {
-      title: '分类',
-      dataIndex: 'category',
-      key: 'category',
-      width: 80,
-      render: (text: string) => <Tag style={{ fontSize: isMobile ? 10 : 12, margin: 0, padding: isMobile ? '0 2px' : undefined, lineHeight: isMobile ? '16px' : undefined }}>{text || '未分类'}</Tag>,
-    },
-    {
-      title: 'AppKey',
-      dataIndex: 'appKey',
-      key: 'appKey',
-      width: isMobile ? 120 : 180,
-      render: (text: string) => {
-        if (!text) {
-          return <Text type="secondary">-</Text>;
-        }
-        return (
-          <Text
-            copyable={{ text, tooltips: ['复制', '已复制'] }}
-            style={{ fontFamily: 'Consolas, Monaco, monospace', fontSize: 11, color: '#666' }}
-          >
-            {text.substring(0, isMobile ? 8 : 12)}...
-          </Text>
-        );
-      },
-    },
-    {
-      title: 'AppSecret',
-      dataIndex: 'appSecret',
-      key: 'appSecret',
-      width: isMobile ? 100 : 180,
-      render: (text: string, record: Application) => (
-        <Space size="small">
-          <Text style={{ fontFamily: 'Consolas, Monaco, monospace', fontSize: 11, color: '#666' }}>
-            {!text ? '-' : (showSecret[record.id] ? text.substring(0, isMobile ? 6 : 12) + '...' : '••••••')}
-          </Text>
-          {text && (
-            <Button
-              type="text"
-              size="small"
-              icon={showSecret[record.id] ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-              onClick={() => toggleShowSecret(record.id)}
-              style={{ padding: isMobile ? '0 2px' : undefined }}
-            />
-          )}
-          {!isMobile && text && showSecret[record.id] && (
-            <Button
-              type="text"
-              size="small"
-              icon={<CopyOutlined />}
-              onClick={() => handleCopy(text, 'AppSecret')}
-            />
-          )}
-        </Space>
-      ),
-    },
-    {
-      title: '业务模式',
-      dataIndex: 'businessModel',
-      key: 'businessModel',
-      width: 80,
-      align: 'center' as const,
-      render: (model: number) => getBusinessModelTag(model),
-    },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      key: 'status',
-      width: 70,
-      align: 'center' as const,
-      render: (status: number) => getStatusBadge(status),
-    },
-    {
-      title: '流量使用',
-      key: 'traffic',
-      width: isMobile ? 80 : 120,
-      align: 'right' as const,
-      render: (_: unknown, record: Application) => {
-        const used = record.trafficUsed || 0;
-        const limit = record.trafficLimit || 0;
-        return (
-          <div style={{ textAlign: 'right' }}>
-            <div><Text style={{ fontSize: 11 }}>{formatBytes(used)}</Text></div>
-            <div><Text type="secondary" style={{ fontSize: 10 }}>/ {formatBytes(limit)}</Text></div>
-          </div>
-        );
-      },
-    },
-    {
-      title: '创建者',
-      dataIndex: 'ownerName',
-      key: 'ownerName',
-      width: isMobile ? 80 : 100,
-      render: (text: string) => <Text style={{ fontSize: isMobile ? 12 : 14 }}>{text || '-'}</Text>,
-    },
-    {
-      title: '创建时间',
-      dataIndex: 'createdAt',
-      key: 'createdAt',
-      width: isMobile ? 100 : 160,
-      render: (text: string) => (
-        <Text style={{ fontSize: 11 }}>
-          {isMobile
-            ? new Date(text).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-            : new Date(text).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
-          }
-        </Text>
-      ),
-    },
-    {
-      title: '操作',
-      key: 'action',
-      width: 100,
-      ...(isMobile ? {} : { fixed: 'right' as const }),
-      render: (_: unknown, record: Application) => {
-        return (
-          <Space size="small">
-            {!isMobile && (
-              <Button
-                type="link"
-                size="small"
-                icon={<EditOutlined />}
-                onClick={() => handleOpenModal(record)}
-              >
-                编辑
-              </Button>
-            )}
-            <Dropdown menu={{ items: getAppMenuItems(record) }} trigger={['click']}>
-              <Button type="text" size="small" icon={<MoreOutlined />} />
-            </Dropdown>
-          </Space>
-        );
-      },
-    },
-  ];
-
   // 格式化字节
   const formatBytes = (bytes: number) => {
-    if (bytes === 0) return '0 B';
+    if (bytes <= 0) return '0 B';
     const k = 1024;
     const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
     return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
   };
 
-  return (
-    <Card>
-      <Space direction="vertical" size="large" style={{ width: '100%' }}>
-        {/* 标题和操作栏 */}
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-        }}>
-          <Title level={isMobile ? 5 : 4} style={{ margin: 0, whiteSpace: 'nowrap' }}>应用管理</Title>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            <Button
-              size={isMobile ? 'small' : 'middle'}
-              icon={<ReloadOutlined />}
-              onClick={() => fetchApplications(pagination.current, pagination.pageSize)}
-             
-            >
-              刷新
-            </Button>
-            <Button
-              type="primary"
-              size={isMobile ? 'small' : 'middle'}
-              icon={<PlusOutlined />}
-              onClick={() => handleOpenModal()}
-             
-            >
-              创建应用
-            </Button>
-          </div>
-        </div>
-
-        {/* 应用列表 */}
-        {isMobile ? (
-          <div className="application-mobile-card-list">
-            {loading ? (
-              <div style={{ padding: '40px 0', textAlign: 'center' }}>
-                <Text type="secondary">加载中...</Text>
-              </div>
-            ) : applications.length === 0 ? (
-              <div style={{ padding: '40px 0', textAlign: 'center' }}>
-                <Text type="secondary">暂无数据</Text>
-              </div>
-            ) : (
-              applications.map(app => renderMobileCard(app))
-            )}
-            {pagination.total > pagination.pageSize && (
-              <div style={{ display: 'flex', justifyContent: 'center', marginTop: 16 }}>
-                <Pagination
-                  current={pagination.current}
-                  pageSize={pagination.pageSize}
-                  total={pagination.total}
-                  size="small"
-                  simple
-                  onChange={(page, pageSize) => fetchApplications(page, pageSize)}
-                />
-              </div>
-            )}
-          </div>
-        ) : (
-          <Table
-            columns={allColumns}
-            dataSource={applications}
-            rowKey="id"
-            loading={loading}
-            size="middle"
-            pagination={{
-              ...pagination,
-              showSizeChanger: true,
-              showTotal: (total) => `共 ${total} 条`,
-              onChange: (page, pageSize) => {
-                fetchApplications(page, pageSize);
-              },
-            }}
-            scroll={{ x: 1000 }}
-          />
+  const renderTraffic = (app: Application) => {
+    const { trafficUsed: used, trafficLimit: limit } = app;
+    if (used == null && limit == null) return '—';
+    return (
+      <span className="app-entry-traffic">
+        {used == null ? '—' : formatBytes(used)} / {limit == null ? '—' : limit > 0 ? formatBytes(limit) : '不限'}
+        {limit != null && limit > 0 && used != null && (
+          <progress aria-label="流量使用" value={Math.min(used, limit)} max={limit} />
         )}
-      </Space>
+      </span>
+    );
+  };
+
+  const renderShortcuts = (app: Application) => (
+    <div className="app-entry-shortcuts">
+      {canViewUsers && <Link to={`/applications/users?appId=${app.id}`}><TeamOutlined />用户管理</Link>}
+      {canViewLicenses && <Link to={`/applications/licenses?appId=${app.id}`}><KeyOutlined />卡密管理</Link>}
+      {canManage(app) && (
+        <button type="button" onClick={() => handleOpenModal(app, true)}><FileZipOutlined />版本管理</button>
+      )}
+    </div>
+  );
+
+  const renderEntry = (app: Application) => {
+    const menu = getAppMenuItems(app) ?? [];
+    const items = menu.filter(item => {
+      if (item?.key === 'paymentConfig' || item?.key === 'pricingPlan') {
+        return isSuperAdmin || (userInfo != null && userInfo.id === app.ownerId);
+      }
+      return canManage(app) || ['details', 'appRegister', 'licenseSelf', 'appUserSelf'].includes(String(item?.key));
+    });
+    return (
+      <article className="app-entry" key={app.id}>
+        <button className="app-entry-heading" type="button" onClick={() => setDetailApp(app)} title={`查看 ${app.appName} 的应用详情`}>
+          <AppIcon app={app} />
+          <span className="app-entry-name">
+            <strong>{app.appName}</strong>
+            <span>ID {app.id}{app.category && ` / ${app.category}`}</span>
+          </span>
+        </button>
+        <div className="app-entry-actions">
+          <AppStatus value={app.status} />
+          {!isMobile && canManage(app) && (
+            <Button type="text" icon={<EditOutlined />} aria-label={`编辑 ${app.appName}`} title="编辑应用" onClick={() => handleOpenModal(app)} />
+          )}
+          <Dropdown menu={{ items }} trigger={['click']} placement="bottomRight"
+            overlayStyle={{ maxHeight: '70dvh', overflowY: 'auto' }}>
+            <Button type="text" aria-label={`${app.appName} 更多操作`} icon={<MoreOutlined />} />
+          </Dropdown>
+        </div>
+        <dl className="app-entry-facts">
+          <div><dt>当前版本</dt><dd title={app.currentVersion}>{app.currentVersion || '—'}</dd></div>
+          <div><dt>业务模式</dt><dd>{BUSINESS_MODELS[app.businessModel] || '未知'}</dd></div>
+          <div><dt>流量使用</dt><dd>{renderTraffic(app)}</dd></div>
+        </dl>
+        {renderShortcuts(app)}
+      </article>
+    );
+  };
+
+  const versionSection = (
+    <>
+      {!versionFirst && <Divider>版本信息</Divider>}
+
+      <Row gutter={isMobile ? [8, 0] : 16}>
+        <Col xs={24} sm={12}>
+          <Form.Item label="当前版本" name="currentVersion">
+            <Input placeholder="如：1.0.0" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12}>
+          <Form.Item label="最低支持版本" name="minVersion">
+            <Input placeholder="如：1.0.0" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Form.Item label="应用公告" name="notice">
+        <TextArea
+          placeholder="请输入应用公告"
+          autoSize={{ minRows: 4, maxRows: 15 }}
+        />
+      </Form.Item>
+
+      <Form.Item label="更新公告" name="updateNotice">
+        <TextArea
+          placeholder="请输入更新公告，描述最新版本的更新内容"
+          autoSize={{ minRows: 4, maxRows: 15 }}
+        />
+      </Form.Item>
+
+      {updatePackageField}
+    </>
+  );
+  const editTitle = versionFirst ? (isMobile ? '版本管理' : `版本管理：${editingApp?.appName}`) : editingApp ? '编辑应用' : '创建应用';
+  const editForm = (
+    <Form
+      form={form}
+      layout="vertical"
+      initialValues={{
+        businessModel: 1,
+        status: 1,
+        trafficLimit: 0,
+        unbindTimeDeductMode: 'NONE',
+        unbindCooldownHours: 0,
+      }}
+    >
+      {versionFirst && <>{versionSection}<Divider>基础信息</Divider></>}
+      <Form.Item
+        label="应用名称"
+        name="appName"
+        rules={[
+          { required: true, message: '请输入应用名称' },
+          { max: 100, message: '应用名称不能超过100个字符' },
+        ]}
+      >
+        <Input placeholder="请输入应用名称" />
+      </Form.Item>
+
+      <Form.Item
+        label="应用描述"
+        name="description"
+        rules={[{ max: 500, message: '描述不能超过500个字符' }]}
+      >
+        <TextArea
+          placeholder="请输入应用描述"
+          autoSize={{ minRows: 3, maxRows: 10 }}
+        />
+      </Form.Item>
+
+      <Row gutter={isMobile ? [8, 0] : 16}>
+        <Col xs={24} sm={12}>
+          <Form.Item
+            label="应用分类"
+            name="category"
+            rules={[{ max: 50, message: '分类不能超过50个字符' }]}
+          >
+            <Input placeholder="如：游戏、工具等" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12}>
+          <Form.Item
+            label="标签"
+            name="tags"
+            rules={[{ max: 255, message: '标签不能超过255个字符' }]}
+          >
+            <Input placeholder="多个标签用逗号分隔" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Row gutter={isMobile ? [8, 0] : 16}>
+        <Col xs={24} sm={12}>
+          <Form.Item
+            label="业务模式"
+            name="businessModel"
+            rules={[{ required: true, message: '请选择业务模式' }]}
+          >
+            <Select>
+              <Select.Option value={1}>付费</Select.Option>
+              <Select.Option value={2}>免费</Select.Option>
+              <Select.Option value={3}>试用+付费</Select.Option>
+            </Select>
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12}>
+          <Form.Item label="状态" name="status">
+            <Select>
+              <Select.Option value={1}>正常</Select.Option>
+              <Select.Option value={2}>维护</Select.Option>
+              <Select.Option value={3}>停用</Select.Option>
+            </Select>
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Form.Item
+        label="流量限制 (字节)"
+        name="trafficLimit"
+        tooltip="0 表示不限制"
+      >
+        <InputNumber
+          style={{ width: '100%' }}
+          min={0}
+          placeholder="0 表示不限制"
+        />
+      </Form.Item>
+
+      <Divider>卡密换绑扣时</Divider>
+      <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
+        仅对通过三方接口更换已绑定设备的卡密生效。首次绑定、永久卡和后台解绑均不扣时。
+      </Text>
+      <Row gutter={isMobile ? [8, 0] : 16}>
+        <Col xs={24} sm={12}>
+          <Form.Item label="扣时模式" name="unbindTimeDeductMode">
+            <Select
+              options={[
+                { value: 'NONE', label: '不扣' },
+                { value: 'PERCENT', label: '按剩余时长百分比' },
+                { value: 'HOURS', label: '固定扣除小时' },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12}>
+          <Form.Item noStyle shouldUpdate={(prev, cur) => prev.unbindTimeDeductMode !== cur.unbindTimeDeductMode}>
+            {() => {
+              const mode = form.getFieldValue('unbindTimeDeductMode') as string | undefined;
+              if (!mode || mode === 'NONE') {
+                return null;
+              }
+              return (
+                <Form.Item
+                  label={mode === 'PERCENT' ? '扣除比例 (%)' : '扣除小时数'}
+                  name="unbindTimeDeductValue"
+                  rules={[
+                    { required: true, message: '请填写数值' },
+                    {
+                      type: 'number',
+                      min: mode === 'PERCENT' ? 0 : 0,
+                      max: mode === 'PERCENT' ? 100 : undefined,
+                      message:
+                        mode === 'PERCENT' ? '百分比需在 0～100 之间' : '须为非负数',
+                    },
+                  ]}
+                  extra={
+                    mode === 'PERCENT'
+                      ? '例如 10 表示每次三方换绑扣掉「当前剩余有效期」的 10%'
+                      : '支持小数，例如 2.5 表示每次三方换绑扣 2.5 小时'
+                  }
+                >
+                  <InputNumber
+                    style={{ width: '100%' }}
+                    min={0}
+                    max={mode === 'PERCENT' ? 100 : undefined}
+                    step={mode === 'PERCENT' ? 1 : 0.5}
+                  />
+                </Form.Item>
+              );
+            }}
+          </Form.Item>
+        </Col>
+      </Row>
+      <Row gutter={isMobile ? [8, 0] : 16}>
+        <Col xs={24} sm={12}>
+          <Form.Item
+            label="解绑冷却时间(小时)"
+            name="unbindCooldownHours"
+            tooltip="0 表示不限制；仅影响三方卡密换绑接口"
+            rules={[{ type: 'number', min: 0, message: '不能小于 0' }]}
+          >
+            <InputNumber style={{ width: '100%' }} min={0} step={1} placeholder="0 表示不限制" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      {!versionFirst && versionSection}
+    </Form>
+  );
+
+  const resetPricingForm = () => {
+    setEditingPricing(null);
+    setShowPricingForm(false);
+  };
+  const closePricing = () => {
+    if (pricingSaving) return;
+    setPricingModalVisible(false);
+    resetPricingForm();
+  };
+  const openPricingForm = (plan?: PricingPlan) => {
+    setEditingPricing(plan ?? null);
+    setShowPricingForm(true);
+  };
+  const renderPricingActions = (record: PricingPlan) => (
+    <Space>
+      <Button onClick={() => openPricingForm(record)}>编辑</Button>
+      <Button type="text" danger onClick={() => {
+        Modal.confirm({
+          title: '确认删除', content: `确定删除方案「${record.planName}」？`,
+          okType: 'danger', okText: '删除', cancelText: '取消',
+          onOk: async () => {
+            await pricingPlanApi.delete(pricingApp!.id, record.id);
+            message.success('删除成功');
+            loadPricingPlans(pricingApp!.id);
+          },
+        });
+      }}>删除</Button>
+    </Space>
+  );
+  const pricingTitle = `${showPricingForm ? (editingPricing ? '编辑方案' : '新增方案') : '价格方案'} - ${pricingApp?.appName || ''}`;
+  const pricingContent = showPricingForm ? (
+    <Form initialValues={editingPricing ?? { sortOrder: 0, enabled: true }} layout="vertical" disabled={pricingSaving} onFinish={async (values: PricingPlanInput) => {
+      if (pricingSaving || !pricingApp) return;
+      setPricingSaving(true);
+      try {
+        if (editingPricing) {
+          await pricingPlanApi.update(pricingApp.id, editingPricing.id, values);
+          message.success('更新成功');
+        } else {
+          await pricingPlanApi.create(pricingApp.id, values);
+          message.success('创建成功');
+        }
+        resetPricingForm();
+        loadPricingPlans(pricingApp.id);
+      } catch {
+        // 错误由请求拦截器提示，保留当前输入。
+      } finally {
+        setPricingSaving(false);
+      }
+    }}>
+      <Row gutter={16}>
+        <Col xs={24} sm={8}>
+          <Form.Item name="planName" label="方案名称" rules={[{ required: true, message: '请输入方案名称' }]}>
+            <Input placeholder="如：月度会员" />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8}>
+          <Form.Item name="planType" label="类型" rules={[{ required: true, message: '请选择类型' }]}>
+            <Select placeholder="选择类型" options={[{ value: 'MEMBER', label: '会员' }, { value: 'TRIAL', label: '试用' }]} />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8}>
+          <Form.Item name="durationDays" label="时长(天)" rules={[{ required: true, message: '请输入天数' }]}>
+            <InputNumber min={1} style={{ width: '100%' }} placeholder="30" />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Row gutter={16}>
+        <Col xs={24} sm={8}>
+          <Form.Item name="priceFen" label="现价(元)" rules={[{ required: true, message: '请输入现价' }]}
+            getValueProps={(v: number | undefined) => ({ value: v == null ? null : v / 100 })}
+            normalize={(v: number | null) => v == null ? null : Math.round(v * 100)}>
+            <InputNumber min={0.01} precision={2} style={{ width: '100%' }} placeholder="如：25.00" />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8}>
+          <Form.Item name="sortOrder" label="排序">
+            <InputNumber min={0} style={{ width: '100%' }} />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8}>
+          <Form.Item name="enabled" label="状态">
+            <Select options={[{ value: true, label: '启用' }, { value: false, label: '禁用' }]} />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Row gutter={16}>
+        <Col xs={24} sm={12}>
+          <Form.Item name="originalPriceFen" label="原价(元)" extra="选填；高于现价时展示原价和优惠标签"
+            getValueProps={(v: number | undefined) => ({ value: v == null ? null : v / 100 })}
+            normalize={(v: number | null) => v == null ? null : Math.round(v * 100)}>
+            <InputNumber min={0.01} precision={2} style={{ width: '100%' }} placeholder="如：40.00" />
+          </Form.Item>
+        </Col>
+        <Col xs={24} sm={12}>
+          <Form.Item name="stockRemaining" label="剩余可售(份)" extra="留空为不限量；0 为售罄。下单占用，未支付关闭后返还。">
+            <InputNumber min={0} max={2147483646} precision={0} style={{ width: '100%' }} placeholder="不限量" />
+          </Form.Item>
+        </Col>
+      </Row>
+      <Form.Item name="revision" hidden><InputNumber /></Form.Item>
+      <Form.Item>
+        <Space>
+          <Button type="primary" loading={pricingSaving} htmlType="submit">{editingPricing ? '保存' : '创建'}</Button>
+          <Button onClick={resetPricingForm}>取消</Button>
+        </Space>
+      </Form.Item>
+    </Form>
+  ) : (
+    <div className="app-pricing-list">
+      <Button type="primary" icon={<PlusOutlined />} onClick={() => openPricingForm()}>新增方案</Button>
+      {pricingError ? (
+        <Alert type="error" message={pricingError} action={<Button onClick={() => loadPricingPlans(pricingApp!.id)}>重试</Button>} />
+      ) : isMobile ? (
+        <Spin spinning={pricingLoading}>
+          {!pricingLoading && !pricingList.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无价格方案" />}
+          {pricingList.map(plan => (
+            <article className="app-pricing-item" key={plan.id}>
+              <div>
+                <strong>{plan.planName}</strong>
+                <Badge status={plan.enabled ? 'success' : 'default'} text={plan.enabled ? '启用' : '禁用'} />
+              </div>
+              <Space wrap>
+                <span>{plan.planType === 'MEMBER' ? '会员' : plan.planType === 'TRIAL' ? '试用' : plan.planType}</span>
+                {plan.durationDays != null && <span>{plan.durationDays} 天</span>}
+                <span>{plan.stockRemaining == null ? '不限量' : plan.stockRemaining === 0 ? '已售罄' : `剩余 ${plan.stockRemaining} 份`}</span>
+                <span>排序 {plan.sortOrder}</span>
+              </Space>
+              <div>
+                <span>
+                  <strong>¥{(plan.priceFen / 100).toFixed(2)}</strong>
+                  {plan.originalPriceFen != null && <del>¥{(plan.originalPriceFen / 100).toFixed(2)}</del>}
+                </span>
+                {renderPricingActions(plan)}
+              </div>
+            </article>
+          ))}
+        </Spin>
+      ) : (
+        <Table
+          dataSource={pricingList}
+          scroll={{ x: 960 }}
+          rowKey="id"
+          loading={pricingLoading}
+          pagination={false}
+          size="small"
+          columns={[
+            { title: '方案名称', dataIndex: 'planName', key: 'planName' },
+            { title: '类型', dataIndex: 'planType', key: 'planType', render: (v: string) => v === 'MEMBER' ? '会员' : v === 'TRIAL' ? '试用' : v },
+            { title: '时长(天)', dataIndex: 'durationDays', key: 'durationDays' },
+            { title: '现价(元)', dataIndex: 'priceFen', key: 'priceFen', render: (v: number) => v != null ? `¥${(v / 100).toFixed(2)}` : '-' },
+            { title: '原价(元)', dataIndex: 'originalPriceFen', key: 'originalPriceFen', render: (v: number | null) => v != null ? `¥${(v / 100).toFixed(2)}` : '-' },
+            { title: '剩余可售', dataIndex: 'stockRemaining', key: 'stockRemaining', render: (v: number | null) => v == null ? '不限量' : v === 0 ? <Tag>已售罄</Tag> : `${v} 份` },
+            { title: '排序', dataIndex: 'sortOrder', key: 'sortOrder' },
+            { title: '状态', dataIndex: 'enabled', key: 'enabled', render: (v: boolean) => <Tag color={v ? 'success' : 'default'}>{v ? '启用' : '禁用'}</Tag> },
+            {
+              title: '操作', key: 'action',
+              render: (_: unknown, record: PricingPlan) => renderPricingActions(record),
+            },
+          ]}
+        />
+      )}
+    </div>
+  );
+
+  return (
+    <>
+      <section className="app-directory" aria-label="应用管理">
+        <div className="app-directory-heading">
+          <h1>应用管理</h1>
+          <Button onClick={() => fetchApplications()} disabled={loading} aria-label="刷新" title="刷新" icon={<ReloadOutlined />} />
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>创建应用</Button>
+        </div>
+        <div className="app-directory-controls">
+          <Input.Search allowClear placeholder="搜索应用名称" aria-label="搜索应用名称" value={search}
+            onChange={event => setSearch(event.target.value)} onSearch={value => applyFilters(value, query.status)} />
+          <Select aria-label="应用状态" value={query.status ?? 0}
+            options={[{ value: 0, label: '全部状态' }, ...APP_STATUSES]}
+            onChange={value => applyFilters(search, value || undefined)} />
+          <Segmented<'cards' | 'list'> value={view} onChange={setView} aria-label="切换视图"
+            options={[
+              { value: 'cards', label: '卡片', icon: <AppstoreOutlined /> },
+              { value: 'list', label: '列表', icon: <UnorderedListOutlined /> },
+            ]} />
+        </div>
+        <Spin spinning={loading}>
+          {loadError ? (
+            <Alert type="error" showIcon message={loadError} action={<Button onClick={() => fetchApplications()}>重试</Button>} />
+          ) : applications.length > 0 ? (
+            <div className={`app-directory-${view}`}>{applications.map(renderEntry)}</div>
+          ) : loading ? <div className="app-directory-loading" /> : (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={query.appName || query.status ? '没有匹配的应用' : '还没有应用'}>
+              {query.appName || query.status ? (
+                <Button onClick={() => { setSearch(''); applyFilters(''); }}>清除筛选</Button>
+              ) : <Button onClick={() => handleOpenModal()}>创建第一个应用</Button>}
+            </Empty>
+          )}
+        </Spin>
+        {!loadError && pagination.total > 0 && (
+          <div className="app-directory-pagination">
+            <span>共 {pagination.total} 个应用</span>
+            <Pagination {...pagination} size={isMobile ? 'small' : 'default'} simple={isMobile} showSizeChanger={!isMobile}
+              disabled={loading} onChange={(page, size) => fetchApplications(page, size)} />
+          </div>
+        )}
+      </section>
+
+      <Drawer open={!!detailApp} title="应用详情" width={isMobile ? '100%' : 460}
+        onClose={() => { setDetailApp(null); setShowSecret(false); }}
+        extra={detailApp && canManage(detailApp) && (
+          <Button type="primary" icon={<EditOutlined />} onClick={() => handleOpenModal(detailApp)}>编辑应用</Button>
+        )}>
+        {detailApp && (
+          <div className="app-directory-detail">
+            <div className="app-directory-heading">
+              <AppIcon app={detailApp} />
+              <h2>{detailApp.appName}</h2>
+              <AppStatus value={detailApp.status} />
+            </div>
+            {detailApp.description && <p>{detailApp.description}</p>}
+            {renderShortcuts(detailApp)}
+            <dl>
+              <dt>应用 ID</dt><dd>{detailApp.id}</dd>
+              <dt>分类</dt><dd>{detailApp.category || '未分类'}</dd>
+              <dt>业务模式</dt><dd>{BUSINESS_MODELS[detailApp.businessModel] || '未知'}</dd>
+              <dt>流量使用</dt><dd>{renderTraffic(detailApp)}</dd>
+              <dt>创建者</dt><dd>{detailApp.ownerName || '—'}</dd>
+              <dt>创建时间</dt><dd>{detailApp.createdAt ? new Date(detailApp.createdAt).toLocaleString('zh-CN') : '—'}</dd>
+              <dt>当前版本</dt><dd>{detailApp.currentVersion || '—'}</dd>
+              <dt>最低支持版本</dt><dd>{detailApp.minVersion || '—'}</dd>
+            </dl>
+            {canManage(detailApp) && (detailApp.appKey || detailApp.appSecret) && (
+              <>
+                <h3>应用密钥</h3>
+                <dl>
+                  <dt>AppKey</dt><dd>{detailApp.appKey ? <Text copyable>{detailApp.appKey}</Text> : '—'}</dd>
+                  {detailApp.appSecret && (
+                    <>
+                      <dt>AppSecret</dt>
+                      <dd>
+                        {showSecret ? <Text copyable={{ text: detailApp.appSecret }}>{detailApp.appSecret.slice(0, 12)}…</Text> : '••••••••'}
+                        <Button type="text" aria-label={showSecret ? '隐藏 AppSecret' : '显示 AppSecret 前缀'}
+                          icon={showSecret ? <EyeInvisibleOutlined /> : <EyeOutlined />} onClick={() => setShowSecret(value => !value)} />
+                      </dd>
+                    </>
+                  )}
+                </dl>
+              </>
+            )}
+          </div>
+        )}
+      </Drawer>
 
       {/* 创建/编辑弹窗 */}
       {isMobile ? (
         <M5BottomSheet
           open={modalVisible}
           onClose={closeEditModal}
-          title={editingApp ? '编辑应用' : '创建应用'}
+          title={editTitle}
           footer={
             <>
               <Button style={{ flex: 1, height: 44, borderRadius: 10 }} disabled={updatePackageUploading} onClick={closeEditModal}>取消</Button>
@@ -1260,200 +1456,12 @@ const ApplicationManagementContent: React.FC = () => {
             </>
           }
         >
-          <Form
-            form={form}
-            layout="vertical"
-            initialValues={{
-              businessModel: 1,
-              status: 1,
-              trafficLimit: 0,
-              unbindTimeDeductMode: 'NONE',
-              unbindCooldownHours: 0,
-            }}
-          >
-            <Form.Item
-              label="应用名称"
-              name="appName"
-              rules={[
-                { required: true, message: '请输入应用名称' },
-                { max: 100, message: '应用名称不能超过100个字符' },
-              ]}
-            >
-              <Input placeholder="请输入应用名称" />
-            </Form.Item>
-
-            <Form.Item
-              label="应用描述"
-              name="description"
-              rules={[{ max: 500, message: '描述不能超过500个字符' }]}
-            >
-              <TextArea
-                placeholder="请输入应用描述"
-                autoSize={{ minRows: 3, maxRows: 10 }}
-              />
-            </Form.Item>
-
-            <Row gutter={isMobile ? [8, 0] : 16}>
-              <Col xs={24} sm={12}>
-                <Form.Item
-                  label="应用分类"
-                  name="category"
-                  rules={[{ max: 50, message: '分类不能超过50个字符' }]}
-                >
-                  <Input placeholder="如：游戏、工具等" />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12}>
-                <Form.Item
-                  label="标签"
-                  name="tags"
-                  rules={[{ max: 255, message: '标签不能超过255个字符' }]}
-                >
-                  <Input placeholder="多个标签用逗号分隔" />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Row gutter={isMobile ? [8, 0] : 16}>
-              <Col xs={24} sm={12}>
-                <Form.Item
-                  label="业务模式"
-                  name="businessModel"
-                  rules={[{ required: true, message: '请选择业务模式' }]}
-                >
-                  <Select>
-                    <Select.Option value={1}>付费</Select.Option>
-                    <Select.Option value={2}>免费</Select.Option>
-                    <Select.Option value={3}>试用+付费</Select.Option>
-                  </Select>
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12}>
-                <Form.Item label="状态" name="status">
-                  <Select>
-                    <Select.Option value={1}>正常</Select.Option>
-                    <Select.Option value={2}>维护</Select.Option>
-                    <Select.Option value={3}>停用</Select.Option>
-                  </Select>
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Form.Item
-              label="流量限制 (字节)"
-              name="trafficLimit"
-              tooltip="0 表示不限制"
-            >
-              <InputNumber
-                style={{ width: '100%' }}
-                min={0}
-                placeholder="0 表示不限制"
-              />
-            </Form.Item>
-
-            <Divider>卡密换绑扣时</Divider>
-            <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
-              仅当终端通过三方接口 <strong>POST /api/v1/card/rebind</strong> 换绑设备时，若该卡密<strong>原先已有设备绑定</strong>，才按此处规则从<strong>到期时间</strong>扣减；管理员在后台「解绑设备 / 解绑 IP」<strong>不扣时</strong>。无到期时间（永久）的卡密不扣时。默认不扣。
-            </Text>
-            <Row gutter={isMobile ? [8, 0] : 16}>
-              <Col xs={24} sm={12}>
-                <Form.Item label="扣时模式" name="unbindTimeDeductMode">
-                  <Select
-                    options={[
-                      { value: 'NONE', label: '不扣' },
-                      { value: 'PERCENT', label: '按剩余时长百分比' },
-                      { value: 'HOURS', label: '固定扣除小时' },
-                    ]}
-                  />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12}>
-                <Form.Item noStyle shouldUpdate={(prev, cur) => prev.unbindTimeDeductMode !== cur.unbindTimeDeductMode}>
-                  {() => {
-                    const mode = form.getFieldValue('unbindTimeDeductMode') as string | undefined;
-                    if (!mode || mode === 'NONE') {
-                      return null;
-                    }
-                    return (
-                      <Form.Item
-                        label={mode === 'PERCENT' ? '扣除比例 (%)' : '扣除小时数'}
-                        name="unbindTimeDeductValue"
-                        rules={[
-                          { required: true, message: '请填写数值' },
-                          {
-                            type: 'number',
-                            min: mode === 'PERCENT' ? 0 : 0,
-                            max: mode === 'PERCENT' ? 100 : undefined,
-                            message:
-                              mode === 'PERCENT' ? '百分比需在 0～100 之间' : '须为非负数',
-                          },
-                        ]}
-                        extra={
-                          mode === 'PERCENT'
-                            ? '例如 10 表示每次三方换绑扣掉「当前剩余有效期」的 10%'
-                            : '支持小数，例如 2.5 表示每次三方换绑扣 2.5 小时'
-                        }
-                      >
-                        <InputNumber
-                          style={{ width: '100%' }}
-                          min={0}
-                          max={mode === 'PERCENT' ? 100 : undefined}
-                          step={mode === 'PERCENT' ? 1 : 0.5}
-                        />
-                      </Form.Item>
-                    );
-                  }}
-                </Form.Item>
-              </Col>
-            </Row>
-            <Row gutter={isMobile ? [8, 0] : 16}>
-              <Col xs={24} sm={12}>
-                <Form.Item
-                  label="解绑冷却时间(小时)"
-                  name="unbindCooldownHours"
-                  tooltip="0 表示不限制；仅影响三方卡密换绑接口"
-                  rules={[{ type: 'number', min: 0, message: '不能小于 0' }]}
-                >
-                  <InputNumber style={{ width: '100%' }} min={0} step={1} placeholder="0 表示不限制" />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Divider>版本信息（可选）</Divider>
-
-            <Row gutter={isMobile ? [8, 0] : 16}>
-              <Col xs={24} sm={12}>
-                <Form.Item label="当前版本" name="currentVersion">
-                  <Input placeholder="如：1.0.0" />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12}>
-                <Form.Item label="最低支持版本" name="minVersion">
-                  <Input placeholder="如：1.0.0" />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Form.Item label="应用公告" name="notice">
-              <TextArea
-                placeholder="请输入应用公告"
-                autoSize={{ minRows: 4, maxRows: 15 }}
-              />
-            </Form.Item>
-
-            <Form.Item label="更新公告" name="updateNotice">
-              <TextArea
-                placeholder="请输入更新公告，描述最新版本的更新内容"
-                autoSize={{ minRows: 4, maxRows: 15 }}
-              />
-            </Form.Item>
-
-            {updatePackageField}
-          </Form>
+          {editForm}
         </M5BottomSheet>
       ) : (
         <Modal
-          title={editingApp ? '编辑应用' : '创建应用'}
+          title={editTitle}
+          destroyOnHidden
           open={modalVisible}
           onOk={handleSubmit}
           onCancel={closeEditModal}
@@ -1467,227 +1475,7 @@ const ApplicationManagementContent: React.FC = () => {
           cancelText="取消"
           className="app-edit-modal"
         >
-          <style>{`
-            /* Modal 滚动条样式 */
-            .app-edit-modal .ant-modal-body::-webkit-scrollbar {
-              width: 6px;
-            }
-            .app-edit-modal .ant-modal-body::-webkit-scrollbar-track {
-              background: transparent;
-            }
-            .app-edit-modal .ant-modal-body::-webkit-scrollbar-thumb {
-              background-color: #d9d9d9;
-              border-radius: 3px;
-            }
-            .app-edit-modal .ant-modal-body::-webkit-scrollbar-thumb:hover {
-              background-color: #bfbfbf;
-            }
-
-            /* TextArea 滚动条样式 */
-            .app-edit-modal textarea::-webkit-scrollbar {
-              width: 6px;
-            }
-            .app-edit-modal textarea::-webkit-scrollbar-track {
-              background: transparent;
-            }
-            .app-edit-modal textarea::-webkit-scrollbar-thumb {
-              background-color: #d9d9d9;
-              border-radius: 3px;
-            }
-            .app-edit-modal textarea::-webkit-scrollbar-thumb:hover {
-              background-color: #bfbfbf;
-            }
-          `}</style>
-          <Form
-            form={form}
-            layout="vertical"
-            initialValues={{
-              businessModel: 1,
-              status: 1,
-              trafficLimit: 0,
-              unbindTimeDeductMode: 'NONE',
-              unbindCooldownHours: 0,
-            }}
-          >
-            <Form.Item
-              label="应用名称"
-              name="appName"
-              rules={[
-                { required: true, message: '请输入应用名称' },
-                { max: 100, message: '应用名称不能超过100个字符' },
-              ]}
-            >
-              <Input placeholder="请输入应用名称" />
-            </Form.Item>
-
-            <Form.Item
-              label="应用描述"
-              name="description"
-              rules={[{ max: 500, message: '描述不能超过500个字符' }]}
-            >
-              <TextArea
-                placeholder="请输入应用描述"
-                autoSize={{ minRows: 3, maxRows: 10 }}
-              />
-            </Form.Item>
-
-            <Row gutter={isMobile ? [8, 0] : 16}>
-              <Col xs={24} sm={12}>
-                <Form.Item
-                  label="应用分类"
-                  name="category"
-                  rules={[{ max: 50, message: '分类不能超过50个字符' }]}
-                >
-                  <Input placeholder="如：游戏、工具等" />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12}>
-                <Form.Item
-                  label="标签"
-                  name="tags"
-                  rules={[{ max: 255, message: '标签不能超过255个字符' }]}
-                >
-                  <Input placeholder="多个标签用逗号分隔" />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Row gutter={isMobile ? [8, 0] : 16}>
-              <Col xs={24} sm={12}>
-                <Form.Item
-                  label="业务模式"
-                  name="businessModel"
-                  rules={[{ required: true, message: '请选择业务模式' }]}
-                >
-                  <Select>
-                    <Select.Option value={1}>付费</Select.Option>
-                    <Select.Option value={2}>免费</Select.Option>
-                    <Select.Option value={3}>试用+付费</Select.Option>
-                  </Select>
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12}>
-                <Form.Item label="状态" name="status">
-                  <Select>
-                    <Select.Option value={1}>正常</Select.Option>
-                    <Select.Option value={2}>维护</Select.Option>
-                    <Select.Option value={3}>停用</Select.Option>
-                  </Select>
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Form.Item
-              label="流量限制 (字节)"
-              name="trafficLimit"
-              tooltip="0 表示不限制"
-            >
-              <InputNumber
-                style={{ width: '100%' }}
-                min={0}
-                placeholder="0 表示不限制"
-              />
-            </Form.Item>
-
-            <Divider>卡密换绑扣时</Divider>
-            <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
-              仅当终端通过三方接口 <strong>POST /api/v1/card/rebind</strong> 换绑设备时，若该卡密<strong>原先已有设备绑定</strong>，才按此处规则从<strong>到期时间</strong>扣减；管理员在后台「解绑设备 / 解绑 IP」<strong>不扣时</strong>。无到期时间（永久）的卡密不扣时。默认不扣。
-            </Text>
-            <Row gutter={isMobile ? [8, 0] : 16}>
-              <Col xs={24} sm={12}>
-                <Form.Item label="扣时模式" name="unbindTimeDeductMode">
-                  <Select
-                    options={[
-                      { value: 'NONE', label: '不扣' },
-                      { value: 'PERCENT', label: '按剩余时长百分比' },
-                      { value: 'HOURS', label: '固定扣除小时' },
-                    ]}
-                  />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12}>
-                <Form.Item noStyle shouldUpdate={(prev, cur) => prev.unbindTimeDeductMode !== cur.unbindTimeDeductMode}>
-                  {() => {
-                    const mode = form.getFieldValue('unbindTimeDeductMode') as string | undefined;
-                    if (!mode || mode === 'NONE') {
-                      return null;
-                    }
-                    return (
-                      <Form.Item
-                        label={mode === 'PERCENT' ? '扣除比例 (%)' : '扣除小时数'}
-                        name="unbindTimeDeductValue"
-                        rules={[
-                          { required: true, message: '请填写数值' },
-                          {
-                            type: 'number',
-                            min: mode === 'PERCENT' ? 0 : 0,
-                            max: mode === 'PERCENT' ? 100 : undefined,
-                            message:
-                              mode === 'PERCENT' ? '百分比需在 0～100 之间' : '须为非负数',
-                          },
-                        ]}
-                        extra={
-                          mode === 'PERCENT'
-                            ? '例如 10 表示每次三方换绑扣掉「当前剩余有效期」的 10%'
-                            : '支持小数，例如 2.5 表示每次三方换绑扣 2.5 小时'
-                        }
-                      >
-                        <InputNumber
-                          style={{ width: '100%' }}
-                          min={0}
-                          max={mode === 'PERCENT' ? 100 : undefined}
-                          step={mode === 'PERCENT' ? 1 : 0.5}
-                        />
-                      </Form.Item>
-                    );
-                  }}
-                </Form.Item>
-              </Col>
-            </Row>
-            <Row gutter={isMobile ? [8, 0] : 16}>
-              <Col xs={24} sm={12}>
-                <Form.Item
-                  label="解绑冷却时间(小时)"
-                  name="unbindCooldownHours"
-                  tooltip="0 表示不限制；仅影响三方卡密换绑接口"
-                  rules={[{ type: 'number', min: 0, message: '不能小于 0' }]}
-                >
-                  <InputNumber style={{ width: '100%' }} min={0} step={1} placeholder="0 表示不限制" />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Divider>版本信息（可选）</Divider>
-
-            <Row gutter={isMobile ? [8, 0] : 16}>
-              <Col xs={24} sm={12}>
-                <Form.Item label="当前版本" name="currentVersion">
-                  <Input placeholder="如：1.0.0" />
-                </Form.Item>
-              </Col>
-              <Col xs={24} sm={12}>
-                <Form.Item label="最低支持版本" name="minVersion">
-                  <Input placeholder="如：1.0.0" />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Form.Item label="应用公告" name="notice">
-              <TextArea
-                placeholder="请输入应用公告"
-                autoSize={{ minRows: 4, maxRows: 15 }}
-              />
-            </Form.Item>
-
-            <Form.Item label="更新公告" name="updateNotice">
-              <TextArea
-                placeholder="请输入更新公告，描述最新版本的更新内容"
-                autoSize={{ minRows: 4, maxRows: 15 }}
-              />
-            </Form.Item>
-
-            {updatePackageField}
-          </Form>
+          {editForm}
         </Modal>
       )}
 
@@ -1718,7 +1506,7 @@ const ApplicationManagementContent: React.FC = () => {
               <Select
                 value={selectedPluginId}
                 onChange={handlePluginChange}
-                style={{ width: 280 }}
+                style={{ width: 280, maxWidth: '100%' }}
                 options={encryptionPlugins.map(p => ({
                   label: p.pluginName || p.pluginId,
                   value: p.pluginId,
@@ -1727,12 +1515,10 @@ const ApplicationManagementContent: React.FC = () => {
             </div>
           )}
           <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
-            此处为当前应用的 <Tag style={{ marginInline: '0 6px', fontFamily: 'Consolas, Monaco, monospace' }}>encryptionConfig</Tag>
-            （JSON 对象）。当前加密插件为{' '}
+            请按插件模板填写 JSON 配置：
             <Tag style={{ marginInline: '0 6px', fontFamily: 'Consolas, Monaco, monospace' }}>
               {encryptionPlugins.find(p => p.pluginId === selectedPluginId)?.pluginName || selectedPluginId || 'aes-default'}
             </Tag>
-            ，请按模板配置对应参数。点击右上角「模板检测」可校验配置是否与插件模板一致。
           </Text>
           <div
             style={{
@@ -1828,7 +1614,7 @@ const ApplicationManagementContent: React.FC = () => {
               <Select
                 value={selectedPluginId}
                 onChange={handlePluginChange}
-                style={{ width: 280 }}
+                style={{ width: 280, maxWidth: '100%' }}
                 options={encryptionPlugins.map(p => ({
                   label: p.pluginName || p.pluginId,
                   value: p.pluginId,
@@ -1837,12 +1623,10 @@ const ApplicationManagementContent: React.FC = () => {
             </div>
           )}
           <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
-            此处为当前应用的 <Tag style={{ marginInline: '0 6px', fontFamily: 'Consolas, Monaco, monospace' }}>encryptionConfig</Tag>
-            （JSON 对象）。当前加密插件为{' '}
+            请按插件模板填写 JSON 配置：
             <Tag style={{ marginInline: '0 6px', fontFamily: 'Consolas, Monaco, monospace' }}>
               {encryptionPlugins.find(p => p.pluginId === selectedPluginId)?.pluginName || selectedPluginId || 'aes-default'}
             </Tag>
-            ，请按模板配置对应参数。点击右上角「模板检测」可校验配置是否与插件模板一致。
           </Text>
           <div
             style={{
@@ -2157,266 +1941,12 @@ const ApplicationManagementContent: React.FC = () => {
 
       {/* 价格方案弹窗 */}
       {isMobile ? (
-        <M5BottomSheet
-          open={pricingModalVisible}
-          onClose={() => { setPricingModalVisible(false); setEditingPricing(null); pricingForm.resetFields(); }}
-          title={`价格方案 - ${pricingApp?.appName || ''}`}
-          footer={
-            <>
-              <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { setPricingModalVisible(false); setEditingPricing(null); pricingForm.resetFields(); }}>取消</Button>
-              <Button type="primary" style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => pricingForm.submit()}>确定</Button>
-            </>
-          }
-        >
-          <div style={{ marginBottom: 16 }}>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditingPricing(null); setShowPricingForm(true); pricingForm.resetFields(); }}>
-              新增方案
-            </Button>
-          </div>
-          <Table
-            dataSource={pricingList}
-            scroll={{ x: 960 }}
-            rowKey="id"
-            loading={pricingLoading}
-            pagination={false}
-            size="small"
-            columns={[
-              { title: '方案名称', dataIndex: 'planName', key: 'planName' },
-              { title: '类型', dataIndex: 'planType', key: 'planType', render: (v: string) => v === 'MEMBER' ? '会员' : v === 'TRIAL' ? '试用' : v },
-              { title: '时长(天)', dataIndex: 'durationDays', key: 'durationDays' },
-              { title: '现价(元)', dataIndex: 'priceFen', key: 'priceFen', render: (v: number) => v != null ? `¥${(v / 100).toFixed(2)}` : '-' },
-              { title: '原价(元)', dataIndex: 'originalPriceFen', key: 'originalPriceFen', render: (v: number | null) => v != null ? `¥${(v / 100).toFixed(2)}` : '-' },
-              { title: '剩余可售', dataIndex: 'stockRemaining', key: 'stockRemaining', render: (v: number | null) => v == null ? '不限量' : v === 0 ? <Tag>已售罄</Tag> : `${v} 份` },
-              { title: '排序', dataIndex: 'sortOrder', key: 'sortOrder' },
-              { title: '状态', dataIndex: 'enabled', key: 'enabled', render: (v: boolean) => <Tag color={v ? 'success' : 'default'}>{v ? '启用' : '禁用'}</Tag> },
-              {
-                title: '操作', key: 'action',
-                render: (_: unknown, record: PricingPlan) => (
-                  <Space>
-                    <Button size="small" onClick={() => { setEditingPricing(record); setShowPricingForm(true); pricingForm.setFieldsValue(record); }}>编辑</Button>
-                    <Button size="small" danger onClick={() => {
-                      Modal.confirm({
-                        title: '确认删除', content: `确定删除方案「${record.planName}」？`,
-                        onOk: async () => {
-                          await pricingPlanApi.delete(pricingApp!.id, record.id);
-                          message.success('删除成功');
-                          loadPricingPlans(pricingApp!.id);
-                        },
-                      });
-                    }}>删除</Button>
-                  </Space>
-                ),
-              },
-            ]}
-          />
-          {showPricingForm ? (
-            <Card title={editingPricing ? '编辑方案' : '新增方案'} style={{ marginTop: 16 }}>
-              <Form form={pricingForm} layout="vertical" onFinish={async (values: PricingPlanInput) => {
-                try {
-                  if (editingPricing) {
-                    await pricingPlanApi.update(pricingApp!.id, editingPricing.id, values);
-                    message.success('更新成功');
-                  } else {
-                    await pricingPlanApi.create(pricingApp!.id, values);
-                    message.success('创建成功');
-                  }
-                  setEditingPricing(null);
-                  setShowPricingForm(false);
-                  pricingForm.resetFields();
-                  loadPricingPlans(pricingApp!.id);
-                } catch {
-                  // handled
-                }
-              }}>
-                <Row gutter={16}>
-                  <Col span={8}>
-                    <Form.Item name="planName" label="方案名称" rules={[{ required: true, message: '请输入方案名称' }]}>
-                      <Input placeholder="如：月度会员" />
-                    </Form.Item>
-                  </Col>
-                  <Col span={8}>
-                    <Form.Item name="planType" label="类型" rules={[{ required: true, message: '请选择类型' }]}>
-                      <Select placeholder="选择类型" options={[{ value: 'MEMBER', label: '会员' }, { value: 'TRIAL', label: '试用' }]} />
-                    </Form.Item>
-                  </Col>
-                  <Col span={8}>
-                    <Form.Item name="durationDays" label="时长(天)" rules={[{ required: true, message: '请输入天数' }]}>
-                      <InputNumber min={1} style={{ width: '100%' }} placeholder="30" />
-                    </Form.Item>
-                  </Col>
-                </Row>
-                <Row gutter={16}>
-                  <Col span={8}>
-                    <Form.Item name="priceFen" label="现价(元)" rules={[{ required: true, message: '请输入现价' }]}
-                      getValueProps={(v: number | undefined) => ({ value: v == null ? null : v / 100 })}
-                      normalize={(v: number | null) => v == null ? null : Math.round(v * 100)}>
-                      <InputNumber min={0.01} precision={2} style={{ width: '100%' }} placeholder="如：25.00" />
-                    </Form.Item>
-                  </Col>
-                  <Col span={8}>
-                    <Form.Item name="sortOrder" label="排序" initialValue={0}>
-                      <InputNumber min={0} style={{ width: '100%' }} />
-                    </Form.Item>
-                  </Col>
-                  <Col span={8}>
-                    <Form.Item name="enabled" label="状态" initialValue={true}>
-                      <Select options={[{ value: true, label: '启用' }, { value: false, label: '禁用' }]} />
-                    </Form.Item>
-                  </Col>
-                </Row>
-                <Row gutter={16}>
-                  <Col xs={24} sm={12}>
-                    <Form.Item name="originalPriceFen" label="原价(元)" extra="选填；高于现价时展示原价和优惠标签"
-                      getValueProps={(v: number | undefined) => ({ value: v == null ? null : v / 100 })}
-                      normalize={(v: number | null) => v == null ? null : Math.round(v * 100)}>
-                      <InputNumber min={0.01} precision={2} style={{ width: '100%' }} placeholder="如：40.00" />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={24} sm={12}>
-                    <Form.Item name="stockRemaining" label="剩余可售(份)" extra="留空为不限量；0 为售罄。下单占用，未支付关闭后返还。">
-                      <InputNumber min={0} max={2147483646} precision={0} style={{ width: '100%' }} placeholder="不限量" />
-                    </Form.Item>
-                  </Col>
-                </Row>
-                <Form.Item name="revision" hidden><InputNumber /></Form.Item>
-                <Form.Item>
-                  <Space>
-                    <Button type="primary" htmlType="submit">{editingPricing ? '保存' : '创建'}</Button>
-                    <Button onClick={() => { setEditingPricing(null); setShowPricingForm(false); pricingForm.resetFields(); }}>取消</Button>
-                  </Space>
-                </Form.Item>
-              </Form>
-            </Card>
-          ) : null}
+        <M5BottomSheet open={pricingModalVisible} title={pricingTitle} closeText="关闭" onClose={closePricing}>
+          {pricingContent}
         </M5BottomSheet>
       ) : (
-        <Modal
-          title={`价格方案 - ${pricingApp?.appName || ''}`}
-          open={pricingModalVisible}
-          onCancel={() => { setPricingModalVisible(false); setEditingPricing(null); pricingForm.resetFields(); }}
-          footer={null}
-          width={700}
-        >
-          <div style={{ marginBottom: 16 }}>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditingPricing(null); setShowPricingForm(true); pricingForm.resetFields(); }}>
-              新增方案
-            </Button>
-          </div>
-          <Table
-            dataSource={pricingList}
-            scroll={{ x: 960 }}
-            rowKey="id"
-            loading={pricingLoading}
-            pagination={false}
-            size="small"
-            columns={[
-              { title: '方案名称', dataIndex: 'planName', key: 'planName' },
-              { title: '类型', dataIndex: 'planType', key: 'planType', render: (v: string) => v === 'MEMBER' ? '会员' : v === 'TRIAL' ? '试用' : v },
-              { title: '时长(天)', dataIndex: 'durationDays', key: 'durationDays' },
-              { title: '现价(元)', dataIndex: 'priceFen', key: 'priceFen', render: (v: number) => v != null ? `¥${(v / 100).toFixed(2)}` : '-' },
-              { title: '原价(元)', dataIndex: 'originalPriceFen', key: 'originalPriceFen', render: (v: number | null) => v != null ? `¥${(v / 100).toFixed(2)}` : '-' },
-              { title: '剩余可售', dataIndex: 'stockRemaining', key: 'stockRemaining', render: (v: number | null) => v == null ? '不限量' : v === 0 ? <Tag>已售罄</Tag> : `${v} 份` },
-              { title: '排序', dataIndex: 'sortOrder', key: 'sortOrder' },
-              { title: '状态', dataIndex: 'enabled', key: 'enabled', render: (v: boolean) => <Tag color={v ? 'success' : 'default'}>{v ? '启用' : '禁用'}</Tag> },
-              {
-                title: '操作', key: 'action',
-                render: (_: unknown, record: PricingPlan) => (
-                  <Space>
-                    <Button size="small" onClick={() => { setEditingPricing(record); setShowPricingForm(true); pricingForm.setFieldsValue(record); }}>编辑</Button>
-                    <Button size="small" danger onClick={() => {
-                      Modal.confirm({
-                        title: '确认删除', content: `确定删除方案「${record.planName}」？`,
-                        onOk: async () => {
-                          await pricingPlanApi.delete(pricingApp!.id, record.id);
-                          message.success('删除成功');
-                          loadPricingPlans(pricingApp!.id);
-                        },
-                      });
-                    }}>删除</Button>
-                  </Space>
-                ),
-              },
-            ]}
-          />
-          {showPricingForm ? (
-            <Card title={editingPricing ? '编辑方案' : '新增方案'} style={{ marginTop: 16 }}>
-              <Form form={pricingForm} layout="vertical" onFinish={async (values: PricingPlanInput) => {
-                try {
-                  if (editingPricing) {
-                    await pricingPlanApi.update(pricingApp!.id, editingPricing.id, values);
-                    message.success('更新成功');
-                  } else {
-                    await pricingPlanApi.create(pricingApp!.id, values);
-                    message.success('创建成功');
-                  }
-                  setEditingPricing(null);
-                  setShowPricingForm(false);
-                  pricingForm.resetFields();
-                  loadPricingPlans(pricingApp!.id);
-                } catch {
-                  // handled
-                }
-              }}>
-                <Row gutter={16}>
-                  <Col span={8}>
-                    <Form.Item name="planName" label="方案名称" rules={[{ required: true, message: '请输入方案名称' }]}>
-                      <Input placeholder="如：月度会员" />
-                    </Form.Item>
-                  </Col>
-                  <Col span={8}>
-                    <Form.Item name="planType" label="类型" rules={[{ required: true, message: '请选择类型' }]}>
-                      <Select placeholder="选择类型" options={[{ value: 'MEMBER', label: '会员' }, { value: 'TRIAL', label: '试用' }]} />
-                    </Form.Item>
-                  </Col>
-                  <Col span={8}>
-                    <Form.Item name="durationDays" label="时长(天)" rules={[{ required: true, message: '请输入天数' }]}>
-                      <InputNumber min={1} style={{ width: '100%' }} placeholder="30" />
-                    </Form.Item>
-                  </Col>
-                </Row>
-                <Row gutter={16}>
-                  <Col span={8}>
-                    <Form.Item name="priceFen" label="现价(元)" rules={[{ required: true, message: '请输入现价' }]}
-                      getValueProps={(v: number | undefined) => ({ value: v == null ? null : v / 100 })}
-                      normalize={(v: number | null) => v == null ? null : Math.round(v * 100)}>
-                      <InputNumber min={0.01} precision={2} style={{ width: '100%' }} placeholder="如：25.00" />
-                    </Form.Item>
-                  </Col>
-                  <Col span={8}>
-                    <Form.Item name="sortOrder" label="排序" initialValue={0}>
-                      <InputNumber min={0} style={{ width: '100%' }} />
-                    </Form.Item>
-                  </Col>
-                  <Col span={8}>
-                    <Form.Item name="enabled" label="状态" initialValue={true}>
-                      <Select options={[{ value: true, label: '启用' }, { value: false, label: '禁用' }]} />
-                    </Form.Item>
-                  </Col>
-                </Row>
-                <Row gutter={16}>
-                  <Col xs={24} sm={12}>
-                    <Form.Item name="originalPriceFen" label="原价(元)" extra="选填；高于现价时展示原价和优惠标签"
-                      getValueProps={(v: number | undefined) => ({ value: v == null ? null : v / 100 })}
-                      normalize={(v: number | null) => v == null ? null : Math.round(v * 100)}>
-                      <InputNumber min={0.01} precision={2} style={{ width: '100%' }} placeholder="如：40.00" />
-                    </Form.Item>
-                  </Col>
-                  <Col xs={24} sm={12}>
-                    <Form.Item name="stockRemaining" label="剩余可售(份)" extra="留空为不限量；0 为售罄。下单占用，未支付关闭后返还。">
-                      <InputNumber min={0} max={2147483646} precision={0} style={{ width: '100%' }} placeholder="不限量" />
-                    </Form.Item>
-                  </Col>
-                </Row>
-                <Form.Item name="revision" hidden><InputNumber /></Form.Item>
-                <Form.Item>
-                  <Space>
-                    <Button type="primary" htmlType="submit">{editingPricing ? '保存' : '创建'}</Button>
-                    <Button onClick={() => { setEditingPricing(null); setShowPricingForm(false); pricingForm.resetFields(); }}>取消</Button>
-                  </Space>
-                </Form.Item>
-              </Form>
-            </Card>
-          ) : null}
+        <Modal open={pricingModalVisible} title={pricingTitle} onCancel={closePricing} footer={null} width={showPricingForm ? 700 : 1060}>
+          {pricingContent}
         </Modal>
       )}
 
@@ -2635,7 +2165,7 @@ const ApplicationManagementContent: React.FC = () => {
           )}
         </Modal>
       )}
-    </Card>
+    </>
   );
 };
 

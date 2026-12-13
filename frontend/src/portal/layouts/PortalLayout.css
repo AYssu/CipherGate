@@ -1,15 +1,19 @@
 .portal-shell,
 .portal-shell .portal-workspace { background: #fff; color: #172b42; min-width: 0; }
-.portal-shell { --portal-ink: #172b42; --portal-muted: #667589; --portal-blue: #1765d1; --portal-line: #e2e8ef; }
+.portal-shell { --portal-ink: #172b42; --portal-muted: #586c82; --portal-blue: #175bc1; --portal-line: #e2e8ef; }
 .portal-content { min-width: 0; padding: 32px 28px 48px; background: transparent; }
 .portal-content__inner { max-width: 1120px; margin: 0 auto; }
-.portal-identity { display: flex; gap: 11px; align-items: center; min-height: 88px; padding: 20px; border-bottom: 1px solid #edf0f4; overflow: hidden; }
-.portal-identity__copy { min-width: 0; }
-.portal-identity__copy .ant-typography { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.portal-identity { display: flex; gap: 9px; align-items: center; height: 76px; padding: 18px; font: 700 21px var(--sans); letter-spacing: -.6px; }
+.portal-shell .portal-side, .portal-navigation-drawer .ant-drawer-body { background: var(--wash); border-right: 1px solid var(--line); }
+.portal-shell .portal-side { position: sticky; top: 0; height: 100dvh; }
+.portal-shell .portal-bar { padding: 0 26px; display: flex; align-items: center; gap: 4px; background: white; border-bottom: 1px solid var(--line); height: 58px; }
+.portal-shell .portal-user { margin-left: auto; height: 44px; max-width: 55%; }
+.portal-user .ant-avatar { background: #e4efff; color: var(--blue); font-weight: 600; flex-shrink: 0; }
+.portal-user > span:last-child { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
 .portal-shell .ant-layout-sider-collapsed .portal-identity { padding: 20px; }
 .portal-shell .ant-layout-sider-collapsed .portal-identity__copy { display: none; }
 .portal-shell .ant-menu-inline .ant-menu-item-selected,
-.portal-navigation-drawer .ant-menu-inline .ant-menu-item-selected { background: #edf4ff; color: #1765d1; }
+.portal-navigation-drawer .ant-menu-inline .ant-menu-item-selected { background: #edf4ff; color: #175bc1; }
 .portal-shell .ant-layout-sider-trigger { border-top: 1px solid #edf0f4; }
 .portal-page__header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; }
 .portal-content .portal-page__title { margin: 0 0 7px; color: var(--portal-ink); font-size: 24px; line-height: 1.4; font-weight: 600; }
@@ -31,13 +35,20 @@
 .portal-content .portal-orders-panel > .ant-card-body { padding: 8px 24px 20px; }
 
 
-.membership-overview > .ant-card-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: center; }
-.membership-overview__status { display: flex; align-items: center; gap: 16px; }
-.membership-overview__icon { display: inline-flex; width: 52px; height: 52px; align-items: center; justify-content: center; border-radius: 14px; background: #edf4ff; color: var(--portal-blue); font-size: 25px; flex-shrink: 0; }
-.membership-label { display: block; color: var(--portal-muted); font-size: 13px; margin-bottom: 10px; }
-.membership-overview__expiry { border-left: 1px solid var(--portal-line); padding-left: 28px; }
-.membership-overview__expiry strong { color: var(--portal-ink); font-weight: 500; font-size: 18px; overflow-wrap: anywhere; }
-
+.member-overview { display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 26px 32px; background: #102f56; color: white; border-radius: 14px; position: relative; isolation: isolate; overflow: hidden; margin-bottom: 20px; }
+.member-overview::before { content: ''; position: absolute; inset: 0; background: url('/favicon.svg') 73% center / 240px no-repeat; opacity: .14; z-index: -1; }
+.member-heading, .member-links, .portal-links { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
+.member-heading h2 { font-size: 17px; overflow-wrap: anywhere; }
+.member-heading span { font-size: 13px; color: #cce4ff; }
+.member-summary > strong { display: block; font-size: 32px; line-height: 1.35; margin: 14px 0 4px; font-variant-numeric: tabular-nums; }
+.member-summary p { font-size: 13px; color: #cce4ff; }
+.member-summary { min-width: 0; }
+.member-links { flex-shrink: 0; }
+.member-links .ant-btn { font-weight: 600; color: #144d9c; height: 40px; border: none; padding-inline: 22px; }
+.portal-content .member-links a { color: white; }
+.portal-links { margin-bottom: 20px; gap: 24px; }
+.member-error { margin-bottom: 20px; }
+.membership-label { color: var(--portal-muted); font-size: 13px; }
 .settings-account { display: flex; align-items: center; gap: 14px; border-top: 1px solid var(--portal-line); border-bottom: 1px solid var(--portal-line); padding: 20px 0; margin-bottom: 24px; }
 .settings-account > div { min-width: 0; }
 .settings-account .membership-label { margin-bottom: 4px; font-size: 12px; }
@@ -67,9 +78,12 @@
   .portal-content .portal-panel > .ant-card-head { min-height: 54px; padding: 0 18px; }
   .portal-content .portal-panel > .ant-card-body { padding: 18px; }
   .portal-content .portal-orders-panel > .ant-card-body { padding: 8px 12px 18px; }
-  .membership-overview > .ant-card-body { grid-template-columns: minmax(0, 1fr); gap: 22px; }
-  .membership-overview__expiry { border-left: 0; border-top: 1px solid var(--portal-line); padding: 20px 0 0; }
-  .membership-overview__expiry strong { font-size: 17px; }
+  .portal-shell .portal-bar { height: 56px; padding: 0 4px; }
+  .portal-bar .ant-btn { min-width: 44px; min-height: 44px; }
+  .member-overview { padding: 20px; flex-direction: column; align-items: start; }
+  .member-overview::before { background-position: 130% center; background-size: 170px; }
+  .member-summary > strong { font-size: 27px; }
+  .member-links { flex-shrink: 1; }
   .portal-content .settings-panel > .ant-card-body { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .settings-panel .settings-guidance { max-width: none; margin-bottom: 18px; }
   .portal-shell .portal-content { padding: 24px 20px 36px !important; }

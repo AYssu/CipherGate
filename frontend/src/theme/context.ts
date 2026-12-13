@@ -10,63 +10,27 @@ export interface ThemePreset {
 }
 
 const THEME_PRESETS: ThemePreset[] = [
-  {
-    key: 'emerald',
-    label: '翡翠绿',
-    color: '#00C9A7',
-    config: {
-      token: {
-        colorPrimary: '#00C9A7',
-        colorLink: '#00C9A7',
-        colorSuccess: '#52c41a',
-        borderRadius: 8,
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
-      },
+  { key: 'blue', label: '海湾蓝', color: '#175bc1' },
+  { key: 'emerald', label: '翡翠绿', color: '#087862' },
+  { key: 'purple', label: '优雅紫', color: '#6941ae' },
+  { key: 'volcano', label: '火山橙', color: '#b44413' },
+].map(preset => ({
+  ...preset,
+  config: {
+    token: {
+      colorPrimary: preset.color, colorLink: preset.color, colorSuccess: '#14785e',
+      colorText: '#172b42', colorTextSecondary: '#586c82', colorTextPlaceholder: '#738297',
+      colorBorder: '#ccd7e3', colorBorderSecondary: '#e3e9f0', colorBgLayout: '#fff',
+      fontFamily: 'var(--sans)', borderRadius: 7, controlHeight: 36,
+    },
+    components: {
+      Button: { primaryShadow: 'none', defaultShadow: 'none', autoInsertSpace: false },
+      Menu: { itemBg: 'transparent', subMenuItemBg: 'transparent', itemHeight: 38, activeBarBorderWidth: 0 },
+      Table: { headerBg: '#f5f8fc', headerColor: '#53687e', headerSplitColor: 'transparent', cellPaddingBlockMD: 10, cellPaddingInlineMD: 12, rowHoverBg: '#f8faff' },
+      Card: { headerFontSize: 16, bodyPadding: 20 },
     },
   },
-  {
-    key: 'blue',
-    label: '经典蓝',
-    color: '#1890ff',
-    config: {
-      token: {
-        colorPrimary: '#1890ff',
-        colorLink: '#1890ff',
-        colorSuccess: '#52c41a',
-        borderRadius: 8,
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
-      },
-    },
-  },
-  {
-    key: 'purple',
-    label: '优雅紫',
-    color: '#722ed1',
-    config: {
-      token: {
-        colorPrimary: '#722ed1',
-        colorLink: '#722ed1',
-        colorSuccess: '#52c41a',
-        borderRadius: 8,
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
-      },
-    },
-  },
-  {
-    key: 'volcano',
-    label: '火山橙',
-    color: '#fa541c',
-    config: {
-      token: {
-        colorPrimary: '#fa541c',
-        colorLink: '#fa541c',
-        colorSuccess: '#52c41a',
-        borderRadius: 8,
-        fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif",
-      },
-    },
-  },
-];
+}));
 
 export { THEME_PRESETS };
 

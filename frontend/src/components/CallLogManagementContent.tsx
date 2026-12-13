@@ -1,451 +1,190 @@
-import React, { useEffect, useState } from 'react';
-import { Badge, Button, Card, Col, Form, Input, Popover, Row, Select, Space, Table, Tag, Typography, Grid, Pagination, message } from 'antd';
-import { FilterOutlined, ReloadOutlined } from '@ant-design/icons';
-import { getThirdPartyRechargeLogList, type ThirdPartyRechargeLog } from '../services/callLogService';
+import { useEffect, useState } from 'react';
+import {
+  Alert, Badge, Button, Descriptions, Drawer, Empty, Form, Grid, Input, Pagination, Select,
+  Space, Spin, Table, Tag, Typography,
+} from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
+import { getThirdPartyRechargeLogList, type ThirdPartyRechargeLog, type ThirdPartyRechargeLogQuery } from '../services/callLogService';
 import { getApplicationList, type Application } from '../services/applicationService';
-import M5BottomSheet from './M5BottomSheet';
+import { getErrorMessage, type ApiResponse, type PageResult } from '../services/apiResponse';
 import { getRechargeSignatureStatus } from '../utils/rechargeSignatureStatus';
-import type { ApiResponse } from '../types';
+import { ListFilters, ListHeading, ListSearch } from './ManagementList';
 
-const { Text, Title } = Typography;
-const operationLabel = (operation?: string) => ({ RECHARGE: '充值加时', TRIAL_APPLY: '申请试用', AUTH_QUERY: '查询授权' })[operation as 'RECHARGE' | 'TRIAL_APPLY' | 'AUTH_QUERY'] ?? '充值加时';
+const { Text } = Typography;
+type Log = ThirdPartyRechargeLog;
+type Filters = Pick<ThirdPartyRechargeLogQuery, 'appId' | 'status' | 'outTradeNo'>;
+const operationLabels: Record<string, string> = { RECHARGE: '充值加时', TRIAL_APPLY: '申请试用', AUTH_QUERY: '查询授权' };
 
-interface LogPage<T> {
-  records: T[];
-  current: number;
-  size: number;
-  total: number;
+function operationLabel(log: Log) {
+  const operation = log.operation || 'RECHARGE';
+  const days = operation === 'RECHARGE' && log.days != null ? ` +${log.days} 天` : '';
+  return `${operationLabels[operation] ?? operation}${days}`;
 }
 
-const SignatureTag: React.FC<{ log: ThirdPartyRechargeLog; compact?: boolean }> = ({ log, compact }) => {
+function formatDateTime(value?: string) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+}
+
+function ResultBadge({ log }: { log: Log }) {
+  return <Badge status={log.status === 1 ? 'success' : 'error'} text={log.status === 1 ? '成功' : '失败'} />;
+}
+
+function SignatureTag({ log }: { log: Log }) {
   const signature = getRechargeSignatureStatus(log);
-  return (
-    <Tag color={signature.color} title={signature.explanation}
-      style={compact ? { margin: 0, fontSize: 10, padding: '0 4px' } : undefined}>
-      {compact ? '签名' : ''}{signature.text}
-    </Tag>
-  );
-};
+  return <Tag color={signature.color} title={signature.explanation}>签名{signature.text}</Tag>;
+}
 
-const CallLogManagementContent: React.FC = () => {
-  const screens = Grid.useBreakpoint();
-  const isMobile = !screens.md;
-
-  const [loading, setLoading] = useState(false);
-  const [list, setList] = useState<ThirdPartyRechargeLog[]>([]);
+export default function CallLogManagementContent() {
+  const isMobile = !Grid.useBreakpoint().md;
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [list, setList] = useState<Log[]>([]);
   const [apps, setApps] = useState<Application[]>([]);
-  const [pagination, setPagination] = useState({ current: 1, pageSize: 10, total: 0 });
-  const [filters, setFilters] = useState<{ appId?: number; userEmail?: string; status?: number; outTradeNo?: string }>({});
+  const [appsError, setAppsError] = useState(false);
+  const [total, setTotal] = useState(0);
+  const [query, setQuery] = useState<ThirdPartyRechargeLogQuery>({ current: 1, size: 10 });
   const [emailInput, setEmailInput] = useState('');
-  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
-  const [listFilterForm] = Form.useForm();
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterForm] = Form.useForm<Filters>();
+  const [detail, setDetail] = useState<Log>();
+  const filterCount = [query.appId, query.status, query.outTradeNo].filter(value => value != null).length;
+  const filtered = !!(filterCount || query.userEmail);
 
   const fetchApps = async () => {
     try {
-      const res = await getApplicationList({ current: 1, size: 1000 }) as unknown as ApiResponse<LogPage<Application>>;
-      if (res.code === 200) {
-        setApps(res.data?.records || []);
-      }
+      const response = await getApplicationList({ current: 1, size: 1000 });
+      if (response.code !== 200 || !response.data) throw new Error();
+      setApps(response.data.records);
+      setAppsError(false);
     } catch {
-      // ignore
+      setAppsError(true);
     }
   };
 
-  const fetchData = async (page = pagination.current, size = pagination.pageSize, query = filters) => {
-    setLoading(true);
-    try {
-      const res = await getThirdPartyRechargeLogList({
-        current: page,
-        size,
-        ...query,
-      }) as unknown as ApiResponse<LogPage<ThirdPartyRechargeLog>>;
-      if (res.code === 200 && res.data) {
-        setList(res.data.records || []);
-        setPagination({
-          current: res.data.current || page,
-          pageSize: res.data.size || size,
-          total: res.data.total || 0,
-        });
-      } else {
-        message.error(res.message || '查询失败');
-      }
-    } catch {
-      message.error('查询失败');
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  useEffect(() => { void fetchApps(); }, []);
   useEffect(() => {
-    fetchApps();
-    fetchData(1, pagination.pageSize, {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => {
-    setEmailInput(filters.userEmail ?? '');
-  }, [filters.userEmail]);
-
-  const activeAdvancedFilterCount = [
-    filters.appId,
-    filters.status,
-    filters.outTradeNo,
-  ].filter((v) => v !== undefined && v !== null && v !== '').length;
-
-  const syncListFilterFormFromFilters = () => {
-    listFilterForm.setFieldsValue({
-      appId: filters.appId,
-      status: filters.status,
-      outTradeNo: filters.outTradeNo,
+    let active = true;
+    getThirdPartyRechargeLogList(query).then(response => {
+      if (!active) return;
+      const result = response as unknown as ApiResponse<PageResult<Log>>;
+      if (result.code !== 200 || !result.data) throw new Error(result.message || '调用日志加载失败');
+      setList(result.data.records ?? []);
+      setTotal(result.data.total ?? 0);
+    }).catch(error => {
+      if (active) setLoadError(getErrorMessage(error, '调用日志加载失败'));
+    }).finally(() => {
+      if (active) setLoading(false);
     });
-  };
+    return () => { active = false; };
+  }, [query]);
 
-  const handleAdvancedFilterQuery = async () => {
-    const v = await listFilterForm.validateFields();
-    const next = { ...filters };
-    if (v.appId != null && v.appId !== '') {
-      next.appId = v.appId;
-    } else {
-      delete next.appId;
-    }
-    if (v.status != null && v.status !== '') {
-      next.status = v.status;
-    } else {
-      delete next.status;
-    }
-    if (v.outTradeNo && v.outTradeNo.trim()) {
-      next.outTradeNo = v.outTradeNo.trim();
-    } else {
-      delete next.outTradeNo;
-    }
-    setFilters(next);
-    fetchData(1, pagination.pageSize, next);
-    setFilterPopoverOpen(false);
+  const requestPage = (next: ThirdPartyRechargeLogQuery) => {
+    setLoading(true);
+    setLoadError('');
+    setQuery({ ...next });
   };
-
-  const handleAdvancedFilterReset = () => {
-    listFilterForm.resetFields();
-    const next = { ...filters };
-    delete next.appId;
-    delete next.status;
-    delete next.outTradeNo;
-    setFilters(next);
-    fetchData(1, pagination.pageSize, next);
+  const applyFilters = ({ appId, status, outTradeNo }: Filters) => {
+    requestPage({ ...query, current: 1, appId, status, outTradeNo: outTradeNo?.trim() || undefined });
+    setFilterOpen(false);
   };
-
-  const applyEmailSearch = (raw?: string) => {
-    const trimmed = (raw ?? emailInput).trim();
-    const next = { ...filters };
-    if (trimmed) {
-      next.userEmail = trimmed;
-    } else {
-      delete next.userEmail;
-    }
-    setFilters(next);
-    fetchData(1, pagination.pageSize, next);
-  };
-
-  const formatDateTime = (value?: string) => {
-    if (!value) return '-';
-    const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return value;
-    const y = d.getFullYear();
-    const m = `${d.getMonth() + 1}`.padStart(2, '0');
-    const day = `${d.getDate()}`.padStart(2, '0');
-    const hh = `${d.getHours()}`.padStart(2, '0');
-    const mm = `${d.getMinutes()}`.padStart(2, '0');
-    return `${y}/${m}/${day} ${hh}:${mm}`;
-  };
+  const appLabel = (id?: number) => id != null ? `${apps.find(app => app.id === id)?.appName ?? '应用'} #${id}` : '—';
+  const detailButton = (log: Log) => (
+    <Button type="link" onClick={() => setDetail(log)} aria-label={`查看调用详情 #${log.id}`}>详情</Button>
+  );
 
   return (
-    <Card styles={{ body: { padding: isMobile ? 12 : 24 } }}>
-      {/* 标题栏 */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: isMobile ? 12 : 16,
-      }}>
-        <Title level={isMobile ? 5 : 4} style={{ margin: 0 }}>
-          三方调用日志
-        </Title>
-        <Button
-          icon={<ReloadOutlined />}
-          onClick={() => fetchData()}
-          size={isMobile ? 'small' : 'middle'}
-        >
-          刷新
-        </Button>
-      </div>
-
-      {/* 搜索和筛选 */}
-      <div style={isMobile ? { display: 'flex', gap: 8, marginBottom: 12, alignItems: 'center' } : { marginBottom: 16 }}>
-        {isMobile ? (
-          <>
-            <Input
-              size="small"
-              placeholder="搜索用户邮箱"
-              allowClear
-              value={emailInput}
-              onChange={(e) => setEmailInput(e.target.value)}
-              onPressEnter={() => applyEmailSearch()}
-              style={{ flex: 1, minWidth: 0 }}
-            />
-            <Button type="primary" onClick={() => applyEmailSearch()} style={{ flexShrink: 0 }}>
-              搜索
-            </Button>
-            <Badge count={activeAdvancedFilterCount} size="small" offset={[-2, 2]}>
-              <Button icon={<FilterOutlined />} style={{ flexShrink: 0 }} onClick={() => { setFilterPopoverOpen(true); syncListFilterFormFromFilters(); }}>筛选</Button>
-            </Badge>
-            <M5BottomSheet open={filterPopoverOpen} onClose={() => setFilterPopoverOpen(false)} title="筛选条件" footer={<><Button onClick={handleAdvancedFilterReset} style={{ flex: 1, height: 44, borderRadius: 10 }}>重置</Button><Button type="primary" onClick={() => { void handleAdvancedFilterQuery(); setFilterPopoverOpen(false); }} style={{ flex: 2, height: 44, borderRadius: 10 }}>查询</Button></>}>
-              <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
-                <Row gutter={12}>
-                  <Col span={12}>
-                    <Form.Item label="应用" name="appId">
-                      <Select
-                        allowClear
-                        placeholder="选择应用"
-                        options={apps.map((app) => ({
-                          label: app.appName,
-                          value: app.id,
-                        }))}
-                      />
-                    </Form.Item>
-                  </Col>
-                  <Col span={12}>
-                    <Form.Item label="状态" name="status">
-                      <Select
-                        allowClear
-                        placeholder="状态"
-                        options={[
-                          { label: '成功', value: 1 },
-                          { label: '失败', value: 2 },
-                        ]}
-                      />
-                    </Form.Item>
-                  </Col>
-                  <Col span={24}>
-                    <Form.Item label="订单号" name="outTradeNo">
-                      <Input allowClear placeholder="输入订单号" />
-                    </Form.Item>
-                  </Col>
-                </Row>
-              </Form>
-            </M5BottomSheet>
-          </>
-        ) : (
-          <Space size={12}>
-            <Space.Compact style={{ width: 360, maxWidth: 'calc(100vw - 120px)' }}>
-              <Input
-                placeholder="搜索用户邮箱"
-                allowClear
-                value={emailInput}
-                onChange={(e) => setEmailInput(e.target.value)}
-                onPressEnter={() => applyEmailSearch()}
-                style={{ minWidth: 0 }}
-              />
-              <Button type="primary" onClick={() => applyEmailSearch()}>
-                搜索
-              </Button>
-            </Space.Compact>
-            <Popover
-              trigger="click"
-              placement="bottomLeft"
-              open={filterPopoverOpen}
-              onOpenChange={(open) => {
-                setFilterPopoverOpen(open);
-                if (open) {
-                  syncListFilterFormFromFilters();
-                }
-              }}
-              content={
-                <div style={{ width: 420, maxWidth: '90vw' }}>
-                  <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
-                    <Row gutter={16}>
-                      <Col span={12}>
-                        <Form.Item label="应用" name="appId">
-                          <Select
-                            allowClear
-                            placeholder="选择应用"
-                            options={apps.map((app) => ({
-                              label: app.appName,
-                              value: app.id,
-                            }))}
-                          />
-                        </Form.Item>
-                      </Col>
-                      <Col span={12}>
-                        <Form.Item label="状态" name="status">
-                          <Select
-                            allowClear
-                            placeholder="状态"
-                            options={[
-                              { label: '成功', value: 1 },
-                              { label: '失败', value: 2 },
-                            ]}
-                          />
-                        </Form.Item>
-                      </Col>
-                      <Col span={24}>
-                        <Form.Item label="订单号" name="outTradeNo">
-                          <Input allowClear placeholder="输入订单号" />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-                    <Row justify="end" gutter={8} style={{ marginTop: 8 }}>
-                      <Col>
-                        <Button onClick={handleAdvancedFilterReset}>重置</Button>
-                      </Col>
-                      <Col>
-                        <Button type="primary" onClick={() => void handleAdvancedFilterQuery()}>
-                          查询
-                        </Button>
-                      </Col>
-                    </Row>
-                  </Form>
+    <section className="list-workspace">
+      <ListHeading title="三方调用日志" total={loadError ? undefined : total}>
+        <Button icon={<ReloadOutlined />} disabled={loading} onClick={() => requestPage(query)}>刷新</Button>
+      </ListHeading>
+      <ListSearch placeholder="搜索用户邮箱" value={emailInput} onChange={setEmailInput} count={filterCount}
+        onSearch={value => requestPage({ ...query, current: 1, userEmail: value.trim() || undefined })}
+        onFilter={() => {
+          filterForm.setFieldsValue({ appId: query.appId, status: query.status, outTradeNo: query.outTradeNo });
+          setFilterOpen(true);
+        }} />
+      <ListFilters open={filterOpen} onClose={() => setFilterOpen(false)} onReset={() => applyFilters({})} onQuery={() => filterForm.submit()}>
+        {appsError && <Alert type="error" message="应用列表加载失败" action={<Button onClick={fetchApps}>重试</Button>} />}
+        <Form form={filterForm} layout="vertical" onFinish={applyFilters}>
+          <Form.Item label="应用" name="appId">
+            <Select allowClear showSearch optionFilterProp="label" placeholder="全部应用"
+              options={apps.map(app => ({ label: `${app.appName} #${app.id}`, value: app.id }))} />
+          </Form.Item>
+          <Form.Item label="状态" name="status">
+            <Select allowClear placeholder="全部状态" options={[{ label: '成功', value: 1 }, { label: '失败', value: 2 }]} />
+          </Form.Item>
+          <Form.Item label="订单号" name="outTradeNo"><Input allowClear placeholder="输入订单号" /></Form.Item>
+        </Form>
+      </ListFilters>
+      {loadError ? (
+        <Alert type="error" showIcon message={loadError} action={<Button onClick={() => requestPage(query)}>重试</Button>} />
+      ) : !loading && !list.length ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filtered ? '没有符合条件的调用日志' : '暂无调用日志'}>
+          {filtered && <Button onClick={() => { setEmailInput(''); requestPage({ current: 1, size: query.size }); }}>清除筛选</Button>}
+        </Empty>
+      ) : isMobile ? (
+        <Spin spinning={loading}>
+          <div className="mgmt-mobile-list" style={{ minHeight: loading ? 100 : undefined }}>
+            {list.map(log => (
+              <article key={log.id} className="mgmt-mobile-card" style={{ overflowWrap: 'anywhere' }}>
+                <div className="mgmt-mobile-card-header">
+                  <Space wrap><Text strong>{operationLabel(log)}</Text><ResultBadge log={log} /><SignatureTag log={log} /></Space>
+                  {detailButton(log)}
                 </div>
-              }
-            >
-              <Badge count={activeAdvancedFilterCount} size="small" offset={[-2, 2]}>
-                <Button icon={<FilterOutlined />}>筛选</Button>
-              </Badge>
-            </Popover>
-          </Space>
-        )}
-      </div>
-
-      {/* 用户列表 */}
-      {isMobile ? (
-        <div className="mgmt-mobile-list">
-          {loading && (
-            <div style={{ textAlign: 'center', padding: 24, color: '#999' }}>加载中...</div>
-          )}
-          {!loading && list.length === 0 && (
-            <div style={{ textAlign: 'center', padding: 24, color: '#999' }}>暂无数据</div>
-          )}
-          {list.map((item) => (
-            <div
-              key={item.id}
-              className="mgmt-mobile-card"
-              style={{ borderLeft: `3px solid ${item.status === 1 ? '#52c41a' : '#ff4d4f'}` }}
-            >
-              <div className="mgmt-mobile-card-header">
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <Tag color={item.status === 1 ? 'success' : 'error'} style={{ margin: 0, fontSize: 10, padding: '0 4px' }}>
-                      {item.status === 1 ? '成功' : '失败'}
-                    </Tag>
-                    <SignatureTag log={item} compact />
-                    <Text type="secondary" style={{ fontSize: 11 }}>
-                      {formatDateTime(item.createdAt)}
-                    </Text>
-                  </div>
-                  <Text
-                    style={{ fontSize: 13, display: 'block', marginTop: 4 }}
-                    ellipsis={{ tooltip: item.userEmail }}
-                  >
-                    {item.userEmail || '-'}
-                  </Text>
-                </div>
-                <Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap', marginLeft: 8 }}>
-                  {operationLabel(item.operation)}{(!item.operation || item.operation === 'RECHARGE') ? ` +${item.days}天` : ''}
-                </Text>
-              </div>
-              <div className="mgmt-mobile-card-meta">
-                <Text type="secondary">ID: {item.id}</Text>
-                <Text type="secondary">|</Text>
-                <Text type="secondary">IP: {item.requestIp || '-'}</Text>
-              </div>
-              {item.outTradeNo && (
-                <div style={{ marginTop: 4 }}>
-                  <Text
-                    type="secondary"
-                    style={{ fontSize: 11, fontFamily: 'monospace' }}
-                    ellipsis={{ tooltip: item.outTradeNo }}
-                  >
-                    订单: {item.outTradeNo}
-                  </Text>
-                </div>
-              )}
-              {item.errorMessage && (
-                <div style={{ marginTop: 4 }}>
-                  <Text type="danger" style={{ fontSize: 11 }} ellipsis={{ tooltip: item.errorMessage }}>
-                    {item.errorMessage}
-                  </Text>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+                <div>{log.userEmail || '—'}</div>
+                <div><Text type="secondary">{appLabel(log.appId)}</Text></div>
+                <div><Text type="secondary">IP：{log.requestIp || '—'}</Text></div>
+                {log.outTradeNo && <div>订单：{log.outTradeNo}</div>}
+                {log.errorMessage && <div><Text type="danger">{log.errorMessage}</Text></div>}
+                <div style={{ marginTop: 6 }}><Text type="secondary">#{log.id} · {formatDateTime(log.createdAt)}</Text></div>
+              </article>
+            ))}
+          </div>
+        </Spin>
       ) : (
-        <Table<ThirdPartyRechargeLog>
-          rowKey="id"
-          loading={loading}
-          dataSource={list}
-          pagination={{
-            current: pagination.current,
-            pageSize: pagination.pageSize,
-            total: pagination.total,
-            onChange: (page, size) => fetchData(page, size, filters),
-          }}
-          columns={[
-            { title: 'ID', dataIndex: 'id', width: 80 },
-            { title: '应用ID', dataIndex: 'appId', width: 90 },
-            { title: '凭证ID', dataIndex: 'credentialId', width: 100 },
-            { title: '用户邮箱', dataIndex: 'userEmail', width: 220 },
-            { title: '调用接口', dataIndex: 'operation', width: 100, render: operationLabel },
-            { title: '加时天数', dataIndex: 'days', width: 90, render: (days: number, row: ThirdPartyRechargeLog) => !row.operation || row.operation === 'RECHARGE' ? days : '-' },
-            { title: '订单号', dataIndex: 'outTradeNo', width: 180, ellipsis: true },
-            { title: 'IP', dataIndex: 'requestIp', width: 140 },
-            {
-              title: '状态',
-              dataIndex: 'status',
-              width: 90,
-              render: (v?: number) => <Tag color={v === 1 ? 'success' : 'error'}>{v === 1 ? '成功' : '失败'}</Tag>,
-            },
-            {
-              title: '签名',
-              dataIndex: 'signValid',
-              width: 90,
-              render: (_: number | undefined, record: ThirdPartyRechargeLog) => <SignatureTag log={record} />,
-            },
-            {
-              title: '前后到期',
-              width: 280,
-              render: (_, r) => (
-                <Space direction="vertical" size={0}>
-                  <Text type="secondary">前: {formatDateTime(r.beforeExpiresAt)}</Text>
-                  <Text>后: {formatDateTime(r.afterExpiresAt)}</Text>
-                </Space>
-              ),
-            },
-            { title: '错误信息', dataIndex: 'errorMessage', width: 260, ellipsis: true },
-            {
-              title: '时间',
-              dataIndex: 'createdAt',
-              width: 170,
-              render: (v?: string) => <Text style={{ fontSize: 12 }}>{formatDateTime(v)}</Text>,
-            },
-          ]}
-          scroll={{ x: 1800 }}
-        />
+        <Table<Log> rowKey="id" dataSource={list} loading={loading} pagination={false} locale={{ emptyText: null }}
+          size="middle" tableLayout="fixed" scroll={{ x: 830 }} columns={[
+            { title: '调用接口', key: 'operation', width: '20%', render: (_, log) => (
+              <><Text strong>{operationLabel(log)}</Text><div><Text type="secondary">{appLabel(log.appId)}</Text></div></>
+            ) },
+            { title: '用户邮箱 / IP', key: 'user', render: (_, log) => (
+              <>{log.userEmail || '—'}<div><Text type="secondary">{log.requestIp || '—'}</Text></div></>
+            ) },
+            { title: '调用结果', key: 'status', width: '23%', render: (_, log) => (
+              <div><Space wrap><ResultBadge log={log} /><SignatureTag log={log} /></Space>
+                {log.errorMessage && <Text type="danger" style={{ display: 'block' }} ellipsis={{ tooltip: log.errorMessage }}>{log.errorMessage}</Text>}
+              </div>
+            ) },
+            { title: '调用时间', key: 'createdAt', width: 185, render: (_, log) => (
+              <>{formatDateTime(log.createdAt)}<div><Text type="secondary">#{log.id}</Text></div></>
+            ) },
+            { title: '操作', key: 'controls', fixed: 'right', width: 74, render: (_, log) => detailButton(log) },
+          ]} />
       )}
-
-      {/* 移动端分页 */}
-      {isMobile && pagination.total > 0 && (
-        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 16 }}>
-          <Pagination
-            current={pagination.current}
-            pageSize={pagination.pageSize}
-            total={pagination.total}
-            onChange={(page, size) => fetchData(page, size, filters)}
-            size="small"
-            simple
-          />
-        </div>
-      )}
-    </Card>
+      {!loadError && total > 0 && <div className="list-pager">
+        <Pagination current={query.current} pageSize={query.size} total={total} disabled={loading} showSizeChanger={!isMobile}
+          size={isMobile ? 'small' : 'default'} simple={isMobile} onChange={(current, size) => requestPage({ ...query, current, size })} />
+      </div>}
+      <Drawer open={!!detail} title={`调用详情 #${detail?.id ?? ''}`} width="min(100vw, 480px)" onClose={() => setDetail(undefined)}>
+        {detail && <Descriptions column={1} className="list-detail">
+          <Descriptions.Item label="应用">{appLabel(detail.appId)}</Descriptions.Item>
+          <Descriptions.Item label="凭证 ID">{detail.credentialId ?? '—'}</Descriptions.Item>
+          <Descriptions.Item label="调用接口">{operationLabel(detail)}</Descriptions.Item>
+          <Descriptions.Item label="调用时间">{formatDateTime(detail.createdAt)}</Descriptions.Item>
+          <Descriptions.Item label="用户邮箱">{detail.userEmail || '—'}</Descriptions.Item>
+          <Descriptions.Item label="请求 IP">{detail.requestIp || '—'}</Descriptions.Item>
+          <Descriptions.Item label="订单号">{detail.outTradeNo ? <Text copyable>{detail.outTradeNo}</Text> : '—'}</Descriptions.Item>
+          <Descriptions.Item label="调用结果"><ResultBadge log={detail} /></Descriptions.Item>
+          <Descriptions.Item label="签名校验">{getRechargeSignatureStatus(detail).explanation}</Descriptions.Item>
+          {detail.errorMessage && <Descriptions.Item label="错误信息"><Text type="danger">{detail.errorMessage}</Text></Descriptions.Item>}
+          <Descriptions.Item label="调用前到期">{formatDateTime(detail.beforeExpiresAt)}</Descriptions.Item>
+          <Descriptions.Item label="调用后到期">{formatDateTime(detail.afterExpiresAt)}</Descriptions.Item>
+        </Descriptions>}
+      </Drawer>
+    </section>
   );
-};
-
-export default CallLogManagementContent;
+}

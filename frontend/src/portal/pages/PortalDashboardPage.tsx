@@ -1,10 +1,11 @@
 import type { PortalDashboardStats, PortalLoginLog } from '../services/types';
 import React, { useEffect, useState } from 'react';
 import { Alert, Button, Card, Empty, Grid, Skeleton, Table, Tag, Typography } from 'antd';
-import { EnvironmentOutlined, ClockCircleOutlined, WalletOutlined } from '@ant-design/icons';
-import { Link, useNavigate } from 'react-router-dom';
-import ReactECharts from 'echarts-for-react';
+import { EnvironmentOutlined, ClockCircleOutlined } from '@ant-design/icons';
+import { Link } from 'react-router-dom';
+import ResponsiveChart from '../../components/ResponsiveChart';
 import { portalDashboardApi } from '../services/portalDashboardService';
+import MemberOverview from './MemberOverview';
 import './PortalDashboardPage.css';
 
 const { Title } = Typography;
@@ -17,7 +18,7 @@ const PortalDashboardPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const screens = Grid.useBreakpoint();
-  const navigate = useNavigate();
+
 
   const loadData = async () => {
     setLoading(true);
@@ -62,12 +63,12 @@ const PortalDashboardPage: React.FC = () => {
   return (
     <div className="portal-dashboard">
       <header className="portal-page__header">
-        <div><Title level={4} className="portal-page__title">账号概览</Title><p className="portal-page__subtitle">查看账号使用情况和最近登录动态。</p></div>
-        <div className="portal-page__actions">
-          <Link to="/portal/membership">查看会员信息</Link>
-          <Button type="primary" icon={<WalletOutlined />} onClick={() => navigate('/portal/recharge')}>充值续费</Button>
-        </div>
+        <Title level={4} className="portal-page__title">账号概览</Title>
       </header>
+      <MemberOverview />
+      <nav aria-label="快捷入口" className="portal-links">
+        <Link to="/portal/orders">我的订单</Link><Link to="/portal/settings">账号设置</Link>
+      </nav>
       {loadFailed && <Alert type="error" showIcon className="dashboard-error" message="账号概览加载失败"
         description={stats ? '刷新失败，当前显示的信息可能不是最新的。' : '暂时无法获取账号使用情况，请重试。'}
         action={<Button onClick={() => void loadData()} disabled={loading}>重新加载</Button>} />}
@@ -79,7 +80,7 @@ const PortalDashboardPage: React.FC = () => {
       </section>
       <div className="dashboard-activity-grid">
         <Card className="portal-panel dashboard-trend" title="登录趋势" extra={<span className="dashboard-caption">近 30 天</span>} loading={loading && !stats}>
-          {trend.length ? <ReactECharts option={loginTrendOption} style={{ height: 250 }} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={loadFailed ? '登录趋势尚未加载成功' : '暂无登录记录'} />}
+          {trend.length ? <ResponsiveChart option={loginTrendOption} height={210} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={loadFailed ? '登录趋势尚未加载成功' : '暂无登录记录'} />}
         </Card>
         <Card className="portal-panel dashboard-last-login" title="最近登录" loading={loading && !stats}>
           <span className="portal-icon"><EnvironmentOutlined /></span>

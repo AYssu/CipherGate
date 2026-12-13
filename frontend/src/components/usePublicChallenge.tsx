@@ -24,7 +24,7 @@ export function usePublicChallenge(purpose: string, label = '图形验证码') {
     if (!challenge || failed || !code.trim()) { message.warning(`请先填写${label}`); return null; }
     return { captchaId: challenge.captchaId, captchaCode: code.trim() };
   }
-  const fields = <Form.Item label={label} htmlFor={id} extra={failed ? <span role="status" className="public-service-error">验证码加载失败，请点击重试或检查网络。</span> : "输入图片中的数字，看不清可点击图片换一张。"}>
+  const fields = <Form.Item label={label} htmlFor={id} extra={failed ? <span role="status" className="public-service-error">验证码加载失败，请点击重试或检查网络。</span> : "看不清？点击图片换一张"}>
     <div className="public-service-row">
       <Input id={id} aria-label={label} placeholder="请输入图片中的数字" value={code} onChange={event => setCode(event.target.value)} maxLength={5} inputMode="numeric" autoComplete="off" style={{ flex: 1, minWidth: 0 }} />
       <CaptchaImage image={challenge?.image} loading={loading} failed={failed} label={label}

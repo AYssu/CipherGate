@@ -1,3 +1,4 @@
+import { rememberApp } from './currentApp';
 import { normalizeResponse, shouldExpireSession, isCurrentPortalSession, responseRequestId, toApiError, getErrorMessage } from '../../services/apiResponse';
 import axios from 'axios';
 import { message } from 'antd';
@@ -25,7 +26,7 @@ portalRequest.interceptors.response.use(
     const failure = toApiError(error);
     if (error.response?.status === 401 && shouldExpireSession(error.config?.url, 'portal') && isCurrentPortalSession(error.config?.headers?.Authorization, localStorage.getItem('portal_token'))) {
       localStorage.removeItem('portal_token');
-      localStorage.removeItem('portal_app_id');
+      rememberApp();
       window.location.href = '/portal/login';
     } else {
       message.error(getErrorMessage(failure));

@@ -1,3 +1,4 @@
+import { ListHeading } from '../../components/ManagementList';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -240,41 +241,12 @@ const PluginManagementPage = () => {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Alert
-        type="info"
-        showIcon
-        message="插件管理"
-        description="插件 Jar 会上传到 MinIO，启用时下载到后端临时目录并加载。"
-      />
-      <Card
-        title={
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}>
-            <Typography.Title level={isMobile ? 5 : 4} style={{ margin: 0, whiteSpace: 'nowrap' }}>插件列表</Typography.Title>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-              <Button
-                size={isMobile ? 'small' : 'middle'}
-                icon={<ReloadOutlined />}
-                onClick={loadPlugins}
-              >
-                {!isMobile && '刷新'}
-              </Button>
-              <Button
-                type="primary"
-                size={isMobile ? 'small' : 'middle'}
-                icon={<UploadOutlined />}
-                onClick={() => setUploadOpen(true)}
-              >
-                上传插件
-              </Button>
-            </div>
-          </div>
-        }
-      >
+      <ListHeading title="插件列表">
+        <Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={loadPlugins} />
+        <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>上传插件</Button>
+      </ListHeading>
         <Table
+          locale={{ emptyText: '暂无插件，上传 JAR 文件后可在此启用。' }}
           rowKey="id"
           loading={loading}
           columns={displayColumns}
@@ -283,7 +255,6 @@ const PluginManagementPage = () => {
           scroll={{ x: isMobile ? 300 : undefined }}
           size={isMobile ? 'small' : 'middle'}
         />
-      </Card>
 
       {isMobile ? (
         <M5BottomSheet

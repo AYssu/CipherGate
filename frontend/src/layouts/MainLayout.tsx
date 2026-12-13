@@ -20,6 +20,7 @@ import {
   MenuUnfoldOutlined,
   ClockCircleOutlined,
 } from '@ant-design/icons';
+import './MainLayout.css';
 import iconSvg from '../assets/icons/icon.svg';
 import { userApi } from '../services/userService';
 import { activityApi } from '../services/activityService';
@@ -31,7 +32,7 @@ import ThemeSwitcher from '../components/ThemeSwitcher';
 import type { User, Menu as UserMenu } from '../services/userService';
 
 const { Header, Sider, Content } = Layout;
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 type SidebarItem = { key: string; icon?: React.ReactNode; label: React.ReactNode; onClick?: () => void } & ({ children: SidebarItem[] } | { children?: undefined });
 
@@ -616,203 +617,50 @@ const MainLayout: React.FC = () => {
 
   const sidebarMenuItems = userInfo?.menus ? generateSidebarMenus(userInfo.menus) : [];
 
-  // 移动端：点击菜单项后关闭抽屉
-  const mobileDrawerMenuItems = sidebarMenuItems.map(item => {
-    if (item.children) {
-      return {
-        ...item,
-        children: item.children.map((child) => ({
-          ...child,
-          onClick: () => {
-            child.onClick?.();
-            setMobileDrawerOpen(false);
-          },
-        })),
-      };
-    }
-    return {
-      ...item,
-      onClick: () => {
-        item.onClick?.();
-        setMobileDrawerOpen(false);
-      },
-    };
-  });
-
+  const parentTitle = sidebarMenuItems.find(item => item.key === parentMenuKey)?.label;
   const siderContent = (
     <>
-      <div className="sider-logo" style={{
-        padding: collapsed && !isMobile ? '24px 8px' : '24px 16px',
-        borderBottom: '1px solid #f0f0f0',
-        textAlign: 'center',
-        transition: 'all 0.2s'
-      }}>
-        <img
-          src={iconSvg}
-          alt="CipherGate"
-          style={{
-            width: 32,
-            height: 32,
-            marginBottom: collapsed && !isMobile ? 0 : 8
-          }}
-        />
-        {(!collapsed || isMobile) && (
-          <Title level={4} style={{ margin: 0, color: '#1a1a2e' }}>
-            CipherGate
-          </Title>
-        )}
-      </div>
-
-      <Menu
-        mode="inline"
-        selectedKeys={[selectedMenu]}
-        openKeys={isMobile ? undefined : (collapsed ? [] : openKeys)}
-        onOpenChange={isMobile ? undefined : handleOpenChange}
-        inlineCollapsed={isMobile ? false : collapsed}
-        items={isMobile ? mobileDrawerMenuItems : sidebarMenuItems}
-        style={{
-          border: 'none',
-          padding: '16px 0',
-          fontSize: '14px'
-        }}
-        className="dashboard-sidebar-menu"
-      />
+      <button type="button" className="sider-logo" aria-label="返回控制台" onClick={() => { navigate('/dashboard'); setMobileDrawerOpen(false); }}>
+        <img src={iconSvg} alt="" width={32} height={32} />
+        {(!collapsed || isMobile) && 'CipherGate'}
+      </button>
+      <Menu mode="inline" inlineIndent={18} selectedKeys={[selectedMenu]}
+        openKeys={!isMobile && collapsed ? undefined : openKeys}
+        onOpenChange={!isMobile && collapsed ? undefined : handleOpenChange}
+        inlineCollapsed={!isMobile && collapsed} items={sidebarMenuItems}
+        onClick={() => setMobileDrawerOpen(false)} className="dashboard-sidebar-menu" />
     </>
   );
 
   return (
-    <Layout style={{ minHeight: '100vh' }}>
-      {/* 桌面端：固定侧边栏 */}
-      {!isMobile && (
-        <Sider
-          theme="light"
-          width={250}
-          collapsed={collapsed}
-          style={{
-            boxShadow: '2px 0 8px rgba(0,0,0,0.1)',
-            borderRight: '1px solid #f0f0f0'
-          }}
-        >
-          {siderContent}
-        </Sider>
-      )}
-
-      {/* 移动端：侧边栏抽屉 */}
-      {isMobile && (
-        <Drawer
-          placement="left"
-          open={mobileDrawerOpen}
-          onClose={() => setMobileDrawerOpen(false)}
-          width={280}
-          styles={{ body: { padding: 0 } }}
-          closable={false}
-        >
-          {siderContent}
-        </Drawer>
-      )}
-
+    <Layout className="workspace">
+      {!isMobile && <Sider width={216} theme="light" collapsed={collapsed} className="workspace-nav">{siderContent}</Sider>}
+      {isMobile && <Drawer placement="left" open={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)}
+        width="min(86vw, 290px)" styles={{ body: { padding: 0 } }} rootClassName="workspace-drawer" closable={false}>
+        {siderContent}
+      </Drawer>}
       <Layout>
-        <Header style={{
-          background: '#fff',
-          padding: isMobile ? '0 16px' : '0 24px',
-          height: isMobile ? 56 : 64,
-          boxShadow: '0 2px 8px rgba(0,0,0,0.06)',
-          borderBottom: '1px solid #f0f0f0',
-          display: 'flex',
-          alignItems: 'center',
-          position: 'relative'
-        }}>
-          {/* 左侧区域 */}
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            position: 'absolute',
-            left: isMobile ? 16 : 24
-          }}>
-            <Button
-              type="text"
-              icon={isMobile ? <MenuOutlined /> : (collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />)}
-              onClick={() => isMobile ? setMobileDrawerOpen(true) : setCollapsed(!collapsed)}
-              style={{
-                fontSize: isMobile ? 18 : 16,
-                width: isMobile ? 40 : 32,
-                height: isMobile ? 40 : 32,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
-            />
-            <Title
-              level={4}
-              style={{
-                margin: '0 0 0 8px',
-                color: '#1a1a2e',
-                fontSize: isMobile ? 16 : 18,
-                fontWeight: 500,
-                lineHeight: 1,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                maxWidth: isMobile ? 120 : undefined
-              }}
-            >
-              {pageTitle}
-            </Title>
-          </div>
-
-          {/* 右侧区域 */}
-          <div style={{
-            position: 'absolute',
-            right: isMobile ? 16 : 24,
-            top: '50%',
-            transform: 'translateY(-50%)'
-          }}>
-            <Space size={isMobile ? 8 : 12} align="center">
-              <ThemeSwitcher />
-
-              <div className="notification-trigger" onClick={handleOpenNotification}>
-                <Badge
-                  count={unreadCount}
-                  size="small"
-                  dot={showBadge && unreadCount === 0}
-                  offset={isMobile ? [-2, 0] : [-4, 4]}
-                  overflowCount={99}
-                  className={isMobile ? 'mobile-bell-badge' : undefined}
-                  style={isMobile ? { '--ant-badge-font-size': '10px', '--ant-badge-size-height': '16px', '--ant-badge-dot-size': '6px' } as React.CSSProperties : undefined}
-                >
-                  <BellOutlined style={{
-                    fontSize: isMobile ? 16 : 20,
-                    color: showBadge ? '#ff4d4f' : undefined
-                  }}
-                  />
-                </Badge>
-              </div>
-
-              <Dropdown
-                menu={{ items: userMenuItems }}
-                placement="bottomRight"
-              >
-                <Space style={{ cursor: 'pointer' }} size={isMobile ? 4 : 8} align="center">
-                  <Avatar
-                    src={userInfo?.avatarUrl}
-                    icon={<UserOutlined />}
-                    size={isMobile ? 28 : 32}
-                  />
-                  {!isMobile && (
-                    <Text strong style={{ fontSize: '14px' }}>
-                      {userInfo?.name || userInfo?.login}
-                    </Text>
-                  )}
-                </Space>
-              </Dropdown>
-            </Space>
-          </div>
+        <Header className="workspace-bar">
+          <Button type="text" aria-label={isMobile ? '打开导航菜单' : collapsed ? '展开导航' : '收起导航'}
+            icon={isMobile ? <MenuOutlined /> : collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+            onClick={() => isMobile ? setMobileDrawerOpen(true) : setCollapsed(!collapsed)} />
+          <div className="workspace-path">{!isMobile && parentTitle && <span>{parentTitle} / </span>}{isMobile ? 'CipherGate' : pageTitle}</div>
+          <ThemeSwitcher />
+          <Button type="text" aria-label="系统消息" onClick={handleOpenNotification}>
+            <Badge count={unreadCount} size="small" dot={showBadge && unreadCount === 0} overflowCount={99}>
+              <BellOutlined style={{ fontSize: 18 }} />
+            </Badge>
+          </Button>
+          <Dropdown menu={{ items: userMenuItems }} placement="bottomRight" trigger={['click']}>
+            <button type="button" className="workspace-profile" aria-label="个人菜单">
+              <Avatar src={userInfo?.avatarUrl} size={30} icon={!userInfo?.name && !userInfo?.login && <UserOutlined />}>
+                {(userInfo?.name || userInfo?.login)?.slice(0, 1).toUpperCase()}
+              </Avatar>
+              {!isMobile && <span>{userInfo?.name || userInfo?.login}</span>}
+            </button>
+          </Dropdown>
         </Header>
-
-        <Content style={{
-          padding: isMobile ? '12px' : '24px',
-          background: '#f5f5f5'
-        }}>
+        <Content className="workspace-body">
           <Outlet context={{ userInfo }} />
         </Content>
       </Layout>

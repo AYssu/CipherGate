@@ -85,16 +85,36 @@ test('settings keep nickname saving and password change session invalidation', a
   await page.route('**/api/portal/settings/nickname', async route => { nickname = route.request().postDataJSON(); await route.fulfill({ json: ok(null) }); });
   await page.route('**/api/portal/settings/password', async route => { password = route.request().postDataJSON(); await route.fulfill({ json: ok(null) }); });
   await page.goto('/portal/settings');
+  await page.getByRole('button', { name: '修改昵称', exact: true }).click();
   await expect(page.getByLabel('昵称', { exact: true })).toHaveValue('测试昵称');
   await page.getByLabel('昵称', { exact: true }).fill('新昵称');
   await page.getByRole('button', { name: '保存昵称', exact: true }).click();
   await expect.poll(() => nickname).toEqual({ nickname: '新昵称' });
   await expect(page.getByText('昵称更新成功', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '修改密码', exact: true }).click();
   await page.getByLabel('当前密码', { exact: true }).first().fill('old-password');
   await page.getByLabel('新密码', { exact: true }).fill('new-password');
   await page.getByLabel('确认新密码', { exact: true }).fill('new-password');
-  await page.getByRole('button', { name: /修改密码$/ }).click();
+  await page.getByRole('button', { name: '确认修改密码', exact: true }).click();
   await expect.poll(() => password).toEqual({ oldPassword: 'old-password', newPassword: 'new-password' });
   await expect(page).toHaveURL(/\/portal\/login$/);
   expect(await page.evaluate(() => localStorage.getItem('portal_token'))).toBeNull();
+});
+
+test('account overview shows the current application and lifetime membership above the statistics', async ({ page }) => {
+  await setup(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('portal_app_id', '40');
+    localStorage.setItem('portal_app_name', '测试应用');
+  });
+  await page.route('**/api/portal/membership/info', route => route.fulfill({ json: ok({ appId: 40,
+    memberStatus: 'ACTIVE', memberActive: true, memberExpiresAt: '2099-01-01T00:00:00' }) }));
+  await page.goto('/portal/dashboard');
+  const overview = page.getByRole('region', { name: '当前会员状态' });
+  await expect(overview.getByText('永久会员')).toBeInViewport();
+  await expect(overview.getByText('测试应用')).toBeVisible();
+  await expect(overview.getByRole('button', { name: '充值续费' })).toBeInViewport();
+  await page.goto('/portal/orders');
+  await expect(page.getByRole('link', { name: '查看会员方案' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '下一页' })).toHaveCount(0);
 });

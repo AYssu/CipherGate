@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Col, Row, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, Col, List, Row, Space, Statistic, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { LoginOutlined, ReloadOutlined } from '@ant-design/icons';
+import { LoginOutlined, ReloadOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import { dashboardApi, type DashboardAccessStats, type DashboardAccessRecord, type DashboardAccessPage } from '../services';
 
 const { Text } = Typography;
@@ -90,32 +90,40 @@ export default function LoginAccessPanel({ isMobile }: { isMobile: boolean }) {
   ];
 
   return <Card
-    title={<Space><LoginOutlined /><span>登录与访客统计</span></Space>}
+    title={<Space><LoginOutlined /><span>登录与访客统计</span><Tooltip trigger={['hover', 'focus', 'click']} title="访客和设备按应用去重。近期活跃不代表实时在线，设备数也不等于人数。"><Button aria-label="查看访问统计说明" size="small" type="text" icon={<InfoCircleOutlined />} /></Tooltip></Space>}
     extra={<Button size="small" icon={<ReloadOutlined />} loading={loading}
       onClick={() => setRefreshKey(value => value + 1)}>刷新</Button>}
     style={{ marginBottom: isMobile ? 12 : 24 }}
   >
     {failed && <Alert type="error" showIcon message="访问统计加载失败，请稍后刷新；以下已加载的数据可能不是最新。" style={{ marginBottom: 12 }} />}
-    <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-      成功登录即记录，无需心跳。访客和设备按应用去重；近期活跃不代表实时在线，设备数也不等于真实人数。
-    </Text>
     <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
       {tiles.map(tile => <Col key={tile.title} xs={12} lg={6}>
         <Statistic title={tile.title} value={tile.value ?? '-'} suffix={tile.suffix} />
       </Col>)}
     </Row>
-    {stats && <Space size={[16, 8]} wrap style={{ marginBottom: 16 }}>
+    {stats && <details className="access-details"><summary>查看详细统计</summary><Space direction="vertical" size={4}>
       <Text>HTTP 用户登录：{(stats.userLoginToday ?? 0).toLocaleString()} 次 / 今日活跃 {(stats.activeUserToday ?? 0).toLocaleString()} 个账号</Text>
       <Text>HTTP 用户活跃：近 7 日 {(stats.activeUser7d ?? 0).toLocaleString()} 个 / 最近 5 分钟 {stats.recentUserCount ?? 0} 个</Text>
       <Text>今日卡密登录：{stats.paidCardLoginToday.toLocaleString()} 次</Text>
       <Text>7 日活跃：{stats.activeCard7d.toLocaleString()} 张卡密 / {stats.activeVisitor7d.toLocaleString()} 个免费访客 / {stats.activeDevice7d.toLocaleString()} 台设备</Text>
       <Text type="secondary">最近 5 分钟登录：{stats.recentCardCount} 张卡密 / {stats.recentVisitorCount} 个免费访客</Text>
-    </Space>}
+    </Space></details>}
     {!!stats?.unidentifiedFreeLogin7d && <Alert type="info" showIcon
       message={`近 7 天有 ${stats.unidentifiedFreeLogin7d} 次历史免费登录未记录设备，保留登录次数，但不能补算独立访客。`}
       style={{ marginBottom: 16 }} />}
     <Text strong style={{ display: 'block', marginBottom: 12 }}>近 7 天成功登录记录</Text>
-    <Table<DashboardAccessRecord>
+    {isMobile ? <List dataSource={records} loading={loading} locale={{ emptyText: '近 7 天暂无成功登录记录' }}
+      pagination={total > size && { current: page, pageSize: size, total, simple: true, onChange: setPage }}
+      renderItem={record => <List.Item style={{ overflowWrap: 'anywhere' }}>
+        <div>
+          <strong>{record.appName || `应用 #${record.appId}`}</strong> · {record.identityType === 'USER' ? '用户账号' : record.identityType === 'CARD' ? '卡密' : '免费访客'}
+          <div>{record.clientIp || '—'} · {record.createdAt.replace('T', ' ')}</div>
+          <details className="access-details"><summary>身份与设备</summary>
+            <div>统计身份：{record.identityId ? <Text copyable>{record.identityId}</Text> : '未记录'}</div>
+            <div>设备摘要：{record.deviceHash || '未记录'}</div>
+          </details>
+        </div>
+      </List.Item>} /> : <Table<DashboardAccessRecord>
       rowKey="id" columns={columns} dataSource={records} loading={loading}
       size={isMobile ? 'small' : 'middle'} scroll={{ x: 1020 }}
       locale={{ emptyText: '近 7 天暂无成功登录记录' }}
@@ -126,6 +134,6 @@ export default function LoginAccessPanel({ isMobile }: { isMobile: boolean }) {
           setPage(nextSize !== size ? 1 : nextPage); setSize(nextSize);
         },
       }}
-    />
+    />}
   </Card>;
 }

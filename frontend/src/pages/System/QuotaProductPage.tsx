@@ -46,10 +46,10 @@ const QuotaProductPage: React.FC = () => {
   ];
 
   return (
-    <div style={{ padding: isMobile ? 12 : 24 }}>
+    <div className="workspace-collection">
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isMobile ? 12 : 16 }}>
-          <Title level={isMobile ? 5 : 4} style={{ margin: 0 }}>额度商品管理</Title>
+          <Title level={1} className="collection-title">额度商品管理</Title>
           <Button type="primary" size={isMobile ? 'small' : 'middle'} icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); setEditVisible(true); }}>新增商品</Button>
         </div>
         <Table

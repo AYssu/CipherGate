@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios';
 import { getErrorMessage } from '../services/apiResponse';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import M5BottomSheet from './M5BottomSheet';
 import {
   Card,
@@ -26,7 +26,7 @@ import {
   TimePicker,
   Switch,
   Tooltip,
-  Popover,
+  Spin,
   Checkbox,
   Pagination,
   Grid,
@@ -44,9 +44,7 @@ import {
   ImportOutlined,
   DownloadOutlined,
   KeyOutlined,
-  ClockCircleOutlined,
   DisconnectOutlined,
-  FilterOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -79,7 +77,10 @@ import {
 } from '../services/licenseService';
 import { getApplicationList, type Application } from '../services/applicationService';
 
-const { Title, Text, Paragraph } = Typography;
+import { applicationScope } from '../utils/applicationScope';
+import { ListEmpty, ListFilters, ListHeading, ListSearch, SelectionBar } from './ManagementList';
+
+const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
 const { Option } = Select;
 const BATCH_FORM_PRESET_KEY = 'license.batchFormPreset.v1';
@@ -390,7 +391,7 @@ const LicenseManagementContent: React.FC = () => {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<LicenseImportResult | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
-  const [selectedBatchAction, setSelectedBatchAction] = useState<string>();
+  const [showAllColumns, setShowAllColumns] = useState(false);
   const [editingLicense, setEditingLicense] = useState<LicenseKey | null>(null);
   const [form] = Form.useForm<LicenseFormValues>();
   const [batchForm] = Form.useForm<BatchFormValues>();
@@ -406,7 +407,7 @@ const LicenseManagementContent: React.FC = () => {
     pageSize: 10,
     total: 0,
   });
-  const [filters, setFilters] = useState<LicenseKeyQuery>({});
+  const [filters, setFilters] = useState<LicenseKeyQuery>(applicationScope);
   const [keyCodeInput, setKeyCodeInput] = useState('');
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
   const [batchFormPreset, setBatchFormPreset] = useState<LicensePreset>({});
@@ -502,7 +503,9 @@ const LicenseManagementContent: React.FC = () => {
   };
 
   // 获取卡密列表
+  const listRequest = useRef(0);
   const fetchLicenses = async (page = 1, size = 10, filterParams: LicenseKeyQuery = {}) => {
+    const request = ++listRequest.current;
     setLoading(true);
     try {
       const result = await getLicenseList({
@@ -511,6 +514,7 @@ const LicenseManagementContent: React.FC = () => {
         ...filterParams,
       });
       
+      if (request !== listRequest.current) return;
       if (result.code === 200 && result.data) {
         setLicenses(result.data.records || []);
         setPagination({
@@ -520,16 +524,17 @@ const LicenseManagementContent: React.FC = () => {
         });
       }
     } catch (error) {
+      if (request !== listRequest.current) return;
       console.error('获取卡密列表失败:', error);
       message.error('获取卡密列表失败');
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchApplications();
-    fetchLicenses();
+    fetchLicenses(1, 10, applicationScope());
   }, []);
 
   useEffect(() => {
@@ -597,7 +602,6 @@ const LicenseManagementContent: React.FC = () => {
     }
     setFilters(next);
     setSelectedRowKeys([]);
-    setSelectedBatchAction(undefined);
     fetchLicenses(1, pagination.pageSize, next);
     setFilterPopoverOpen(false);
   };
@@ -613,7 +617,6 @@ const LicenseManagementContent: React.FC = () => {
     delete next.batchName;
     setFilters(next);
     setSelectedRowKeys([]);
-    setSelectedBatchAction(undefined);
     fetchLicenses(1, pagination.pageSize, next);
   };
 
@@ -627,7 +630,6 @@ const LicenseManagementContent: React.FC = () => {
     }
     setFilters(next);
     setSelectedRowKeys([]);
-    setSelectedBatchAction(undefined);
     fetchLicenses(1, pagination.pageSize, next);
   };
 
@@ -658,6 +660,7 @@ const LicenseManagementContent: React.FC = () => {
         deviceCheckEnabled: true,
         ipCheckEnabled: false,
         ...createFormPreset,
+        ...(filters.appId && { appId: filters.appId }),
       });
       form.setFieldsValue({
         deviceCheckEnabled: true,
@@ -677,6 +680,7 @@ const LicenseManagementContent: React.FC = () => {
       deviceCheckEnabled: true,
       ipCheckEnabled: false,
       ...batchFormPreset,
+      ...(filters.appId && { appId: filters.appId }),
     });
     batchForm.setFieldsValue({
       deviceCheckEnabled: true,
@@ -782,7 +786,7 @@ const LicenseManagementContent: React.FC = () => {
     }
   };
 
-  const handleBatchActionConfirm = () => {
+  const handleBatchActionConfirm = (selectedBatchAction: string) => {
     if (selectedRowKeys.length === 0) {
       message.warning('请先勾选需要操作的卡密');
       return;
@@ -844,7 +848,6 @@ const LicenseManagementContent: React.FC = () => {
       const result = await batchDeleteLicenses({ ids: selectedLicenseIds });
       if (result.code === 200 && result.data) {
         setSelectedRowKeys([]);
-        setSelectedBatchAction(undefined);
         fetchLicenses(pagination.current, pagination.pageSize, filters);
         showBatchResult('删除', result.data);
       }
@@ -871,7 +874,6 @@ const LicenseManagementContent: React.FC = () => {
         setBatchAddTimeVisible(false);
         setSelectedRowKeys([]);
         fetchLicenses(pagination.current, pagination.pageSize, filters);
-        setSelectedBatchAction(undefined);
         showBatchResult('加时', r);
       }
     } catch (error: unknown) {
@@ -900,7 +902,6 @@ const LicenseManagementContent: React.FC = () => {
         setBatchSubtractTimeVisible(false);
         setSelectedRowKeys([]);
         fetchLicenses(pagination.current, pagination.pageSize, filters);
-        setSelectedBatchAction(undefined);
         showBatchResult('扣时', r);
       }
     } catch (error: unknown) {
@@ -920,7 +921,6 @@ const LicenseManagementContent: React.FC = () => {
       });
       if (result.code === 200 && result.data) {
         setSelectedRowKeys([]);
-        setSelectedBatchAction(undefined);
         fetchLicenses(pagination.current, pagination.pageSize, filters);
         showBatchResult('封禁', result.data);
       }
@@ -945,7 +945,6 @@ const LicenseManagementContent: React.FC = () => {
       if (result.code === 200 && result.data) {
         setBatchUnbindVisible(false);
         setSelectedRowKeys([]);
-        setSelectedBatchAction(undefined);
         fetchLicenses(pagination.current, pagination.pageSize, filters);
         showBatchResult('解绑', result.data);
       }
@@ -968,7 +967,6 @@ const LicenseManagementContent: React.FC = () => {
       if (result.code === 200 && result.data) {
         setBatchUseLimitVisible(false);
         setSelectedRowKeys([]);
-        setSelectedBatchAction(undefined);
         fetchLicenses(pagination.current, pagination.pageSize, filters);
         showBatchResult('设置使用次数限制', result.data);
       }
@@ -991,7 +989,6 @@ const LicenseManagementContent: React.FC = () => {
       if (result.code === 200 && result.data) {
         setBatchUnbindLimitVisible(false);
         setSelectedRowKeys([]);
-        setSelectedBatchAction(undefined);
         fetchLicenses(pagination.current, pagination.pageSize, filters);
         showBatchResult('设置解绑次数限制', result.data);
       }
@@ -1017,7 +1014,6 @@ const LicenseManagementContent: React.FC = () => {
       if (result.code === 200 && result.data) {
         setBatchUseTimeVisible(false);
         setSelectedRowKeys([]);
-        setSelectedBatchAction(undefined);
         fetchLicenses(pagination.current, pagination.pageSize, filters);
         showBatchResult(clearTimeRange ? '清空使用时间段限制' : '设置使用时间段限制', result.data);
       }
@@ -1182,7 +1178,6 @@ const LicenseManagementContent: React.FC = () => {
       URL.revokeObjectURL(url);
       message.success('导出成功');
       setSelectedRowKeys([]);
-      setSelectedBatchAction(undefined);
     } catch (error: unknown) {
       console.error('导出失败:', error);
       let msg = '导出失败';
@@ -1263,7 +1258,7 @@ const LicenseManagementContent: React.FC = () => {
   // 表格列定义
   const columns = [
     {
-      title: '卡密码',
+      title: '卡密',
       dataIndex: 'keyCode',
       key: 'keyCode',
       width: 180,
@@ -1587,10 +1582,8 @@ const LicenseManagementContent: React.FC = () => {
     },
   ];
 
-  const MOBILE_VISIBLE_KEYS = ['keyCode', 'keyType', 'status', 'isOnline', 'action'];
-  const displayColumns = isMobile
-    ? columns.filter((c) => MOBILE_VISIBLE_KEYS.includes(c.key as string))
-    : columns;
+  const summaryColumns = ['keyCode', 'appName', 'keyType', 'status', 'expiresAt', 'isOnline', 'action'];
+  const displayColumns = showAllColumns ? columns : summaryColumns.flatMap(key => columns.filter(column => column.key === key));
 
   const getLicenseMenuItems = (record: LicenseKey): MenuProps['items'] => {
     const menuItems: MenuProps['items'] = [
@@ -1711,7 +1704,8 @@ const LicenseManagementContent: React.FC = () => {
         className="license-mobile-card"
         style={{ borderLeft: `3px solid ${statusInfo.border}` }}
       >
-        {/* Row 1: Key code + Menu */}
+        <Checkbox className="license-check" aria-label={`选择卡密 ${record.keyCode}`} checked={selectedRowKeys.includes(record.id)}
+          onChange={e => setSelectedRowKeys(keys => e.target.checked ? [...keys, record.id] : keys.filter(key => key !== record.id))} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
           <Text
             copyable={{ text: record.keyCode, tooltips: ['复制', '已复制'] }}
@@ -1750,290 +1744,109 @@ const LicenseManagementContent: React.FC = () => {
     );
   };
 
+  const empty = <ListEmpty label="卡密" filtered={!!activeAdvancedFilterCount || !!filters.keyword}
+    onCreate={() => handleOpenModal()} onReset={handleAdvancedFilterReset} />;
   return (
-    <Card>
-      <Space direction="vertical" size="large" style={{ width: '100%' }}>
-        {/* 标题和操作栏 */}
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-        }}>
-          <Title level={isMobile ? 5 : 4} style={{ margin: 0, whiteSpace: 'nowrap' }}>卡密管理</Title>
-          {isMobile ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-              <Dropdown
-                menu={{
-                  items: [
-                    { key: 'batch', icon: <KeyOutlined />, label: '批量生成', onClick: handleOpenBatchModal },
-                    { key: 'import', icon: <ImportOutlined />, label: '导入', onClick: () => { setImportVisible(true); setImportResult(null); } },
-                    { key: 'export', icon: <ExportOutlined />, label: '导出', onClick: handleExport },
-                  ],
-                }}
-                trigger={['click']}
-              >
-                <Button size="small" icon={<MoreOutlined />}>更多</Button>
-              </Dropdown>
-              <Button
-                size="small"
-                icon={<ReloadOutlined />}
-                onClick={() => fetchLicenses(pagination.current, pagination.pageSize, filters)}
-               
-              >
-                刷新
-              </Button>
-              <Button
-                type="primary"
-                size="small"
-                icon={<PlusOutlined />}
-                onClick={() => handleOpenModal()}
-               
-              >
-                创建
-              </Button>
-            </div>
-          ) : (
-            <Space>
-              <Button icon={<ExportOutlined />} onClick={handleExport}>导出</Button>
-              <Button icon={<ImportOutlined />} onClick={() => { setImportVisible(true); setImportResult(null); }}>导入</Button>
-              <Button icon={<ReloadOutlined />} onClick={() => fetchLicenses(pagination.current, pagination.pageSize, filters)}>刷新</Button>
-              <Button icon={<KeyOutlined />} onClick={handleOpenBatchModal}>批量生成</Button>
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>创建卡密</Button>
-            </Space>
-          )}
-        </div>
-
-        {/* 主搜索 + 高级筛选 */}
-        <div style={isMobile ? { display: 'flex', gap: 8, alignItems: 'center' } : undefined}>
-          {isMobile ? (
-            <>
-              <Input
-                placeholder="搜索卡密"
+    <section className="list-workspace license-list">
+      <ListHeading title="卡密管理" total={pagination.total}>
+        <Dropdown trigger={['click']} menu={{ items: [
+          { key: 'refresh', label: '刷新', icon: <ReloadOutlined />, onClick: () => fetchLicenses(pagination.current, pagination.pageSize, filters) },
+          { key: 'import', label: '导入卡密', icon: <ImportOutlined />, onClick: () => { setImportVisible(true); setImportResult(null); } },
+          { key: 'export', label: '导出卡密', icon: <ExportOutlined />, onClick: handleExport },
+        ] }}><Button type="text" aria-label="更多操作" icon={<MoreOutlined />}>{!isMobile && '更多'}</Button></Dropdown>
+        <Dropdown trigger={['click']} menu={{ items: [
+          { key: 'single', label: '创建单张', icon: <PlusOutlined />, onClick: () => handleOpenModal() },
+          { key: 'many', label: '批量生成', icon: <KeyOutlined />, onClick: handleOpenBatchModal },
+        ] }}><Button type="primary" icon={<PlusOutlined />}>生成卡密</Button></Dropdown>
+      </ListHeading>
+      <ListSearch placeholder="搜索卡密" value={keyCodeInput} onChange={setKeyCodeInput} onSearch={applyKeyCodeSearch}
+        count={activeAdvancedFilterCount} onFilter={() => { syncListFilterFormFromFilters(); setFilterPopoverOpen(true); }}>
+        {!isMobile && <Select aria-label="按应用查看" placeholder="全部应用" allowClear value={filters.appId}
+          options={applications.map(a => ({ label: a.appName, value: a.id }))} onChange={appId => {
+            const next = { ...filters, appId };
+            setSelectedRowKeys([]); setFilters(next); void fetchLicenses(1, pagination.pageSize, next);
+          }} />}
+      </ListSearch>
+      <ListFilters open={filterPopoverOpen} onClose={() => setFilterPopoverOpen(false)} onReset={handleAdvancedFilterReset} onQuery={handleAdvancedFilterQuery}>
+        <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
+        <Row gutter={16}>
+          <Col span={12}>
+            <Form.Item label="应用" name="appId">
+              <Select
                 allowClear
-                value={keyCodeInput}
-                onChange={(e) => setKeyCodeInput(e.target.value)}
-                onPressEnter={() => applyKeyCodeSearch()}
-                style={{ flex: 1, minWidth: 0 }}
-                size="small"
+                placeholder="选择应用"
+                options={applications.map((app) => ({
+                  label: app.appName,
+                  value: app.id,
+                }))}
               />
-              <Button type="primary" onClick={() => applyKeyCodeSearch()} style={{ flexShrink: 0 }}>搜索</Button>
-              <Badge count={activeAdvancedFilterCount} size="small" offset={[-2, 2]}>
-                <Button icon={<FilterOutlined />} style={{ flexShrink: 0 }} onClick={() => { setFilterPopoverOpen(true); syncListFilterFormFromFilters(); }}>筛选</Button>
-              </Badge>
-              <M5BottomSheet
-                open={filterPopoverOpen}
-                onClose={() => setFilterPopoverOpen(false)}
-                title="筛选条件"
-                footer={<>
-                  <Button onClick={handleAdvancedFilterReset} style={{ flex: 1, height: 44, borderRadius: 10, fontWeight: 500 }}>重置</Button>
-                  <Button type="primary" onClick={() => { void handleAdvancedFilterQuery(); setFilterPopoverOpen(false); }} style={{ flex: 2, height: 44, borderRadius: 10, fontWeight: 500 }}>查询</Button>
-                </>}
-              >
-                <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
-                  <Row gutter={[12, 0]}>
-                    <Col span={12}>
-                      <Form.Item label="应用" name="appId" style={{ marginBottom: 16 }}>
-                        <Select allowClear placeholder="选择应用" options={applications.map((app) => ({ label: app.appName, value: app.id }))} />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="卡密类型" name="keyType" style={{ marginBottom: 16 }}>
-                        <Select allowClear placeholder="卡密类型" options={keyTypeOptions.map((opt) => ({ label: opt.label, value: opt.value }))} />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="批次名称" name="batchName" style={{ marginBottom: 16 }}>
-                        <Input allowClear placeholder="模糊匹配" />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="备注" name="remark" style={{ marginBottom: 16 }}>
-                        <Input allowClear placeholder="模糊匹配" />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="状态" name="status" style={{ marginBottom: 16 }}>
-                        <Select allowClear placeholder="状态" options={[{ label: '未使用', value: 1 }, { label: '使用中', value: 2 }, { label: '已到期', value: 3 }, { label: '已禁用', value: 4 }]} />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="在线状态" name="isOnline" style={{ marginBottom: 16 }}>
-                        <Select allowClear placeholder="在线状态" options={[{ label: '在线', value: true }, { label: '离线', value: false }]} />
-                      </Form.Item>
-                    </Col>
-                  </Row>
-                </Form>
-              </M5BottomSheet>
-            </>
-          ) : (
-            <Space size={12}>
-              <Space.Compact style={{ width: 360, maxWidth: 'calc(100vw - 120px)' }}>
-                <Input placeholder="搜索卡密" allowClear value={keyCodeInput} onChange={(e) => setKeyCodeInput(e.target.value)} onPressEnter={() => applyKeyCodeSearch()} style={{ minWidth: 0 }} />
-                <Button type="primary" onClick={() => applyKeyCodeSearch()}>搜索</Button>
-              </Space.Compact>
-              <Popover
-                trigger="click"
-                placement="bottomLeft"
-                open={filterPopoverOpen}
-                onOpenChange={(open) => {
-                  setFilterPopoverOpen(open);
-                  if (open) {
-                    syncListFilterFormFromFilters();
-                  }
-                }}
-                content={
-                  <div style={{ width: 420, maxWidth: '90vw' }}>
-                    <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
-                      <Row gutter={16}>
-                        <Col span={12}>
-                          <Form.Item label="应用" name="appId">
-                            <Select
-                              allowClear
-                              placeholder="选择应用"
-                              options={applications.map((app) => ({
-                                label: app.appName,
-                                value: app.id,
-                              }))}
-                            />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="卡密类型" name="keyType">
-                            <Select
-                              allowClear
-                              placeholder="卡密类型"
-                              options={keyTypeOptions.map((opt) => ({
-                                label: opt.label,
-                                value: opt.value,
-                              }))}
-                            />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="批次名称" name="batchName">
-                            <Input allowClear placeholder="模糊匹配批次名称" />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="备注" name="remark">
-                            <Input allowClear placeholder="模糊匹配备注" />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="状态" name="status">
-                            <Select
-                              allowClear
-                              placeholder="状态"
-                              options={[
-                                { label: '未使用', value: 1 },
-                                { label: '使用中', value: 2 },
-                                { label: '已到期', value: 3 },
-                                { label: '已禁用', value: 4 },
-                              ]}
-                            />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="在线状态" name="isOnline">
-                            <Select
-                              allowClear
-                              placeholder="在线状态"
-                              options={[
-                                { label: '在线', value: true },
-                                { label: '离线', value: false },
-                              ]}
-                            />
-                          </Form.Item>
-                        </Col>
-                      </Row>
-                      <Row justify="end" gutter={8} style={{ marginTop: 8 }}>
-                        <Col>
-                          <Button onClick={handleAdvancedFilterReset}>重置</Button>
-                        </Col>
-                        <Col>
-                          <Button type="primary" onClick={() => void handleAdvancedFilterQuery()}>
-                            查询
-                          </Button>
-                        </Col>
-                      </Row>
-                    </Form>
-                  </div>
-                }
-              >
-                <Badge count={activeAdvancedFilterCount} size="small" offset={[-2, 2]}>
-                  <Button icon={<FilterOutlined />}>筛选</Button>
-                </Badge>
-              </Popover>
-            </Space>
-          )}
-        </div>
-
-        {/* 卡密列表 */}
-        {isMobile ? (
-          <div className="license-mobile-list">
-            {loading ? (
-              <div style={{ padding: 40, textAlign: 'center', color: '#999' }}>加载中...</div>
-            ) : licenses.length === 0 ? (
-              <div style={{ padding: 40, textAlign: 'center', color: '#999' }}>暂无数据</div>
-            ) : (
-              licenses.map(renderMobileLicenseCard)
-            )}
-          </div>
-        ) : (
-          <Table
-            columns={displayColumns}
-            dataSource={licenses}
-            rowKey="id"
-            loading={loading}
-            rowSelection={{
-              selectedRowKeys,
-              onChange: setSelectedRowKeys,
-            }}
-            pagination={false}
-            scroll={{ x: 2000 }}
-            size="middle"
-          />
-        )}
-        {/* 批量操作栏 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 12, marginBottom: 12, flexWrap: 'nowrap' }}>
-          <Select
-            placeholder="批量操作"
-            allowClear
-            style={{ width: isMobile ? 100 : 220 }}
-            size={isMobile ? 'small' : 'middle'}
-            value={selectedBatchAction}
-            onChange={(value) => setSelectedBatchAction(value)}
-            options={batchActionOptions}
-          />
-          <Button
-            size={isMobile ? 'small' : 'middle'}
-            icon={<ClockCircleOutlined />}
-            disabled={selectedRowKeys.length === 0 || !selectedBatchAction}
-            onClick={handleBatchActionConfirm}
-            style={{ flexShrink: 0 }}
-          >
-            确定
-          </Button>
-          <Text type="secondary" style={{ fontSize: isMobile ? 11 : 14, whiteSpace: 'nowrap' }}>
-            已选 {selectedRowKeys.length} 条
-          </Text>
-        </div>
-        {/* 分页 */}
-        <div style={{ display: 'flex', justifyContent: isMobile ? 'center' : 'flex-end' }}>
-          <Pagination
-            {...pagination}
-            size={isMobile ? 'small' : 'default'}
-            showSizeChanger={!isMobile}
-            pageSizeOptions={['10', '20', '50', '100', '200', '400']}
-            showQuickJumper={!isMobile}
-            simple={isMobile}
-            showTotal={isMobile ? undefined : (total) => `共 ${total} 条`}
-            onChange={(page, pageSize) => {
-              fetchLicenses(page, pageSize, filters);
-            }}
-          />
-        </div>
-      </Space>
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="卡密类型" name="keyType">
+              <Select
+                allowClear
+                placeholder="卡密类型"
+                options={keyTypeOptions.map((opt) => ({
+                  label: opt.label,
+                  value: opt.value,
+                }))}
+              />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="批次名称" name="batchName">
+              <Input allowClear placeholder="模糊匹配批次名称" />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="备注" name="remark">
+              <Input allowClear placeholder="模糊匹配备注" />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="状态" name="status">
+              <Select
+                allowClear
+                placeholder="状态"
+                options={[
+                  { label: '未使用', value: 1 },
+                  { label: '使用中', value: 2 },
+                  { label: '已到期', value: 3 },
+                  { label: '已禁用', value: 4 },
+                ]}
+              />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="在线状态" name="isOnline">
+              <Select
+                allowClear
+                placeholder="在线状态"
+                options={[
+                  { label: '在线', value: true },
+                  { label: '离线', value: false },
+                ]}
+              />
+            </Form.Item>
+          </Col>
+        </Row>
+        </Form>
+      </ListFilters>
+      <SelectionBar ids={licenses.map(license => license.id)} selected={selectedRowKeys} onChange={setSelectedRowKeys}
+        options={batchActionOptions} onAction={handleBatchActionConfirm}>
+        {!isMobile && <Button type="link" onClick={() => setShowAllColumns(v => !v)}>{showAllColumns ? '精简列' : '显示全部列'}</Button>}
+      </SelectionBar>
+      {isMobile ? <Spin spinning={loading}><div className="license-mobile-list">
+        {licenses.length ? licenses.map(renderMobileLicenseCard) : !loading && empty}
+      </div></Spin> : <Table columns={displayColumns} dataSource={licenses} rowKey="id" loading={loading}
+        locale={{ emptyText: empty }} rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys, preserveSelectedRowKeys: true, hideSelectAll: true, columnWidth: 38 }}
+        pagination={false} scroll={{ x: showAllColumns ? 2000 : 940 }} size="middle" />}
+      <div className="list-pager">
+        <Pagination {...pagination} size={isMobile ? 'small' : 'default'} showSizeChanger={!isMobile}
+          pageSizeOptions={['10', '20', '50', '100', '200', '400']} showQuickJumper={!isMobile} simple={isMobile}
+          showTotal={total => `共 ${total} 条`} onChange={(page, size) => fetchLicenses(size === pagination.pageSize ? page : 1, size, filters)} />
+      </div>
 
       {/* 创建/编辑弹窗 */}
       {isMobile ? (
@@ -2576,7 +2389,7 @@ const LicenseManagementContent: React.FC = () => {
                       <Table size="small" dataSource={importResult.failItems} rowKey="rowNumber" pagination={false}
                         columns={[
                           { title: '行号', dataIndex: 'rowNumber', width: 60 },
-                          { title: '卡密码', dataIndex: 'keyCode', width: 180 },
+                          { title: '卡密', dataIndex: 'keyCode', width: 180 },
                           { title: '失败原因', dataIndex: 'reason' },
                         ]}
                       />
@@ -2628,7 +2441,7 @@ const LicenseManagementContent: React.FC = () => {
                       <Table size="small" dataSource={importResult.failItems} rowKey="rowNumber" pagination={false}
                         columns={[
                           { title: '行号', dataIndex: 'rowNumber', width: 60 },
-                          { title: '卡密码', dataIndex: 'keyCode', width: 180 },
+                          { title: '卡密', dataIndex: 'keyCode', width: 180 },
                           { title: '失败原因', dataIndex: 'reason' },
                         ]}
                       />
@@ -2640,7 +2453,7 @@ const LicenseManagementContent: React.FC = () => {
           )}
         </Modal>
       )}
-    </Card>
+    </section>
   );
 };
 

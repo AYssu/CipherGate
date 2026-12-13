@@ -144,10 +144,10 @@ const UserTicketPage: React.FC = () => {
   ];
 
   return (
-    <div style={{ padding: isMobile ? 12 : 24 }}>
+    <div className="workspace-collection">
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <Title level={isMobile ? 5 : 4} style={{ margin: 0 }}>我的工单</Title>
+          <Title level={1} className="collection-title">我的工单</Title>
           <Button type="primary" size={isMobile ? 'small' : 'middle'} icon={<PlusOutlined />} onClick={() => setCreateVisible(true)}>创建工单</Button>
         </div>
         <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
@@ -252,7 +252,7 @@ const UserTicketPage: React.FC = () => {
                       avatar={
                         <Avatar
                           icon={msg.senderType === 'ADMIN' ? <RobotOutlined /> : <UserOutlined />}
-                          style={{ backgroundColor: msg.senderType === 'ADMIN' ? '#1890ff' : '#87d068' }}
+                          style={{ backgroundColor: msg.senderType === 'ADMIN' ? 'var(--blue)' : '#87d068' }}
                         />
                       }
                       title={
@@ -322,7 +322,7 @@ const UserTicketPage: React.FC = () => {
                       avatar={
                         <Avatar
                           icon={msg.senderType === 'ADMIN' ? <RobotOutlined /> : <UserOutlined />}
-                          style={{ backgroundColor: msg.senderType === 'ADMIN' ? '#1890ff' : '#87d068' }}
+                          style={{ backgroundColor: msg.senderType === 'ADMIN' ? 'var(--blue)' : '#87d068' }}
                         />
                       }
                       title={

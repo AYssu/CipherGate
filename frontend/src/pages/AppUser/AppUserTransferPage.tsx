@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { Alert, Badge, Button, Card, Checkbox, Collapse, Col, Empty, Form, Grid, Input, Modal, Pagination, Popover, Row,
+import { Alert, Button, Checkbox, Collapse, Col, Empty, Form, Grid, Input, Modal, Pagination, Row,
   Segmented, Select, Space, Spin, Switch, Table, Tag, Typography, message, theme } from 'antd';
-import { CopyOutlined, FilterOutlined, ReloadOutlined, SearchOutlined, SwapOutlined } from '@ant-design/icons';
+import { CopyOutlined, ReloadOutlined, SwapOutlined } from '@ant-design/icons';
 import { executeTransfer, getTransferApplications, getTransferUsers, previewTransfer } from '../../services/appUserTransferService';
-import M5BottomSheet from '../../components/M5BottomSheet';
+import { ListFilters, ListHeading, ListSearch } from '../../components/ManagementList';
 import './AppUserTransferPage.css';
 import type { TransferApplication, TransferItem, TransferRequest, TransferResult, TransferUser, TransferUserFilters } from '../../services/appUserTransferService';
 
-const { Title, Text, Paragraph } = Typography;
+const { Text, Paragraph } = Typography;
 const actionLabels: Record<TransferItem['action'], string> = { CREATE: '新建', OVERWRITE: '覆盖', RESTORE: '恢复', SKIP: '跳过', BLOCK: '阻止' };
 const filterLabels: Record<keyof TransferUserFilters, string> = { username: '用户名', nickname: '昵称', email: '邮箱', phone: '手机号', memberStatus: '会员状态' };
 const memberLabels = { ACTIVE: '未到期', EXPIRED: '已到期', NONE: '未开通' };
@@ -172,9 +172,10 @@ export default function AppUserTransferPage() {
     setCurrent(1); setFilterOpen(false);
   };
   const resetFilters = () => {
-    filterForm.resetFields(); setFilters({}); setKeyword(''); setKeywordInput(''); setCurrent(1);
+    if (filterOpen) filterForm.resetFields();
+    setFilters({}); setKeyword(''); setKeywordInput(''); setCurrent(1);
   };
-  const searchUsers = () => { setKeyword(keywordInput.trim()); setCurrent(1); };
+  const searchUsers = (value: string) => { setKeyword(value.trim()); setCurrent(1); };
   const filterFields = <Form form={filterForm} layout="vertical" onFinish={() => void applyFilters()}>
     <Row gutter={12}>
       {(['username', 'nickname', 'email', 'phone'] as const).map(field => <Col span={12} key={field}>
@@ -183,30 +184,33 @@ export default function AppUserTransferPage() {
       <Col span={24}><Form.Item label="会员状态" name="memberStatus"><Select allowClear placeholder="全部会员状态" disabled={busy}
         options={Object.entries(memberLabels).map(([value, label]) => ({ value, label }))} /></Form.Item></Col>
     </Row>
-    {!isMobile && <div className="transfer-filter-actions"><Button disabled={busy} onClick={resetFilters}>重置</Button><Button type="primary" disabled={busy} htmlType="submit">查询</Button></div>}
   </Form>;
-  const filterButton = <Badge count={activeFilters.length} size="small"><Button icon={<FilterOutlined />} disabled={!sourceId || busy}
-    onClick={isMobile ? () => openFilters(true) : undefined}>筛选</Button></Badge>;
+  const filtered = Boolean(keyword || activeFilters.length);
+  const emptyUsers = (
+    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={selectedOnly && !selected.length
+      ? '尚未选择用户' : filtered ? '没有符合条件的用户' : '源应用暂无用户'}>
+      {selectedOnly && !selected.length ? (
+        <Button disabled={busy} onClick={() => { setSelectedOnly(false); setCurrent(1); }}>返回用户列表</Button>
+      ) : filtered && <Button disabled={busy} onClick={resetFilters}>清除筛选</Button>}
+    </Empty>
+  );
 
-  return <Card className="app-user-transfer" style={{ '--transfer-border': token.colorBorderSecondary, '--transfer-selected-bg': token.colorPrimaryBg,
-    '--transfer-selected-border': token.colorPrimaryBorder, '--transfer-primary': token.colorPrimary } as CSSProperties}
-    styles={{ body: { padding: isMobile ? 12 : 24 } }}>
+  return <section className="app-user-transfer list-workspace" style={{ '--transfer-border': token.colorBorderSecondary,
+    '--transfer-selected-bg': token.colorPrimaryBg, '--transfer-selected-border': token.colorPrimaryBorder } as CSSProperties}>
+    <ListHeading title="用户迁移">
+      {sourceId && <Button icon={<ReloadOutlined />} disabled={busy} loading={listLoading}
+        aria-label="刷新用户列表" onClick={() => void loadUsers()}>刷新</Button>}
+    </ListHeading>
     <div className="transfer-page-content">
-      <div className="transfer-heading">
-        <div><Title level={isMobile ? 5 : 4} style={{ margin: 0 }}>用户迁移</Title>
-          <Text type="secondary">选择源用户，复制或迁移到指定应用。每批最多 100 位。</Text></div>
-        <Button size={isMobile ? 'small' : 'middle'} icon={<ReloadOutlined />} disabled={!sourceId || busy} loading={listLoading}
-          aria-label="刷新用户列表" onClick={() => void loadUsers()}>刷新</Button>
-      </div>
       {appError && <Alert type="error" showIcon message="应用列表加载失败" action={<Button size="small" onClick={() => void loadApps()}>重试</Button>} />}
       <div className="transfer-config">
         <Row gutter={[16, 16]}>
-          <Col xs={24} md={12}><Text strong>源应用</Text><div style={{ marginTop: 8 }}><Select {...selectProps} aria-label="源应用" placeholder="选择需要处理用户的应用" value={sourceId}
+          <Col xs={24} md={12}><Text strong>源应用</Text><div style={{ marginTop: 8 }}><Select {...selectProps} aria-label="源应用" placeholder="选择用户所在的应用" value={sourceId}
             options={options} onChange={(id: number) => { setSourceId(id); setSelected([]); setSelectedOnly(false); setCurrent(1); resetFilters(); if (targetId === id) setTargetId(undefined); invalidate(); }} /></div></Col>
           <Col xs={24} md={12}><Text strong>目标应用</Text><div style={{ marginTop: 8 }}><Select {...selectProps} aria-label="目标应用" placeholder="选择接收用户的应用" value={targetId}
             options={options.map(o => ({ ...o, disabled: o.value === sourceId }))} onChange={(id: number) => { setTargetId(id); invalidate(); }} /></div></Col>
         </Row>
-        <div className="transfer-options">
+        {sourceId && <div className="transfer-options">
           <div className="transfer-mode"><Text strong>操作方式</Text>
             <Segmented aria-label="操作类型" value={mode} disabled={busy} block
               onChange={value => { setMode(value as TransferRequest['mode']); invalidate(); }}
@@ -215,38 +219,37 @@ export default function AppUserTransferPage() {
           </div>
           <div className="transfer-overwrite"><div><Text strong>强制覆盖</Text><Switch aria-label="强制覆盖" checked={force} disabled={busy}
             onChange={value => { setForce(value); invalidate(); }} /></div><Text type="secondary">{force ? '覆盖唯一匹配的目标账号' : '默认跳过有效账号冲突，已删除匹配账号自动恢复'}</Text></div>
-        </div>
+        </div>}
         {force && <Alert type="warning" showIcon message="覆盖将替换目标账号的密码、资料和会员到期时间，不会累加会员时长" />}
-        <Collapse ghost size="small" className="transfer-rules" items={[{ key: 'rules', label: '查看迁移范围与安全规则', children:
+        {sourceId && <Collapse ghost size="small" className="transfer-rules" items={[{ key: 'rules', label: '查看迁移范围与安全规则', children:
           <Paragraph type="secondary" style={{ marginBottom: 0 }}>迁移账号资料、原密码、会员到期时间及设备限制；目标使用自己的 App Key 登录。
             订单、卡密权益、代理归属、登录历史和在线会话不转移。封禁只合并不解除，已领取试用不会重新发放。
-            强制覆盖仅处理唯一匹配的账号，保留目标 ID、代理归属和历史记录；已删除的唯一匹配账号自动恢复并按源账号更新，无需强制覆盖；歧义或不同身份冲突仍会阻止。</Paragraph> }]} />
+            强制覆盖仅处理唯一匹配的账号，保留目标 ID、代理归属和历史记录；已删除的唯一匹配账号自动恢复并按源账号更新，无需强制覆盖；歧义或不同身份冲突仍会阻止。</Paragraph> }]} />}
       </div>
-      <div className="transfer-user-section">
+      {sourceId && <div className="transfer-user-section">
         <div className="transfer-list-heading"><Text strong>选择用户</Text><Text type="secondary">共 {total} 位{selectedOnly ? '已选匹配' : '匹配'}用户</Text></div>
-        <div className="transfer-search-row">
-          <Input placeholder="搜索用户名 / 邮箱" aria-label="搜索源用户" allowClear disabled={!sourceId || busy} value={keywordInput}
-            onChange={e => { setKeywordInput(e.target.value); if (!e.target.value) { setKeyword(''); setCurrent(1); } }} onPressEnter={searchUsers} />
-          <Button type="primary" icon={isMobile ? undefined : <SearchOutlined />} disabled={!sourceId || busy} onClick={searchUsers}>搜索</Button>
-          {isMobile ? filterButton : <Popover trigger="click" placement="bottomRight" open={filterOpen} onOpenChange={openFilters}
-            content={<div style={{ width: 360 }}>{filterFields}</div>} title="筛选条件">{filterButton}</Popover>}
-        </div>
-        {isMobile && <M5BottomSheet open={filterOpen} onClose={() => setFilterOpen(false)} title="筛选条件"
-          footer={<><Button disabled={busy} onClick={resetFilters} style={{ flex: 1 }}>重置</Button><Button type="primary" disabled={busy} onClick={() => void applyFilters()} style={{ flex: 2 }}>查询</Button></>}>{filterFields}</M5BottomSheet>}
-        {(keyword || activeFilters.length > 0) && <div className="transfer-active-filters">
+        <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <ListSearch placeholder="搜索用户名 / 邮箱" value={keywordInput} count={activeFilters.length}
+            onFilter={() => openFilters(true)} onSearch={searchUsers}
+            onChange={value => { setKeywordInput(value); if (!value) searchUsers(''); }} />
+        </fieldset>
+        <ListFilters open={filterOpen} onClose={() => setFilterOpen(false)} onReset={resetFilters} onQuery={() => void applyFilters()}>
+          {filterFields}
+        </ListFilters>
+        {filtered && <div className="transfer-active-filters">
           {keyword && <Tag closable onClose={() => { setKeyword(''); setKeywordInput(''); setCurrent(1); }}>搜索：{keyword}</Tag>}
           {activeFilters.map(([key, value]) => <Tag key={key} closable onClose={() => { setFilters(previous => ({ ...previous, [key]: undefined })); setCurrent(1); }}>
             {filterLabels[key]}：{key === 'memberStatus' ? memberLabels[value as keyof typeof memberLabels] : value}</Tag>)}
           <Button type="link" size="small" disabled={busy} onClick={resetFilters}>重置筛选</Button>
         </div>}
         <div className="transfer-selection-bar">
-          <div><Checkbox checked={selectedOnly} disabled={!sourceId || busy} onChange={e => { setSelectedOnly(e.target.checked); setCurrent(1); }}>仅看已选</Checkbox>
+          <div><Checkbox checked={selectedOnly} disabled={busy} onChange={e => { setSelectedOnly(e.target.checked); setCurrent(1); }}>仅看已选</Checkbox>
             <Text>已选 {selected.length} / 100</Text></div>
           <Button type="link" size="small" disabled={!selected.length || busy} onClick={() => changeSelection([])}>清空选择</Button>
         </div>
       {listError ? <Alert type="error" showIcon message="源用户加载失败" action={<Button size="small" onClick={() => void loadUsers()}>重试</Button>} /> :
         isMobile ? <Spin spinning={listLoading}><div className="mgmt-mobile-list">
-          {!rows.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={sourceId ? selectedOnly && !selected.length ? '尚未选择用户，取消「仅看已选」后勾选' : '暂无匹配用户，请调整筛选条件' : '先选择源应用'} />}
+          {!rows.length && !listLoading && emptyUsers}
           {rows.map(user => <div className="mgmt-mobile-card" key={user.id} style={{ overflowWrap: 'anywhere' }}>
             <Checkbox checked={selected.includes(user.id)} disabled={busy || (!selected.includes(user.id) && selected.length >= 100)}
               onChange={e => changeSelection(e.target.checked ? [...selected, user.id] : selected.filter(id => id !== user.id))}>
@@ -255,9 +258,9 @@ export default function AppUserTransferPage() {
               {user.nickname && <><Text type="secondary">昵称：{user.nickname}</Text><br /></>}
               <Text>会员到期：{user.memberExpiresAt?.replace('T', ' ') || '未开通'}</Text></div>
           </div>)}
-          {sourceId && <Pagination simple current={current} pageSize={size} total={total} disabled={busy} onChange={page => setCurrent(page)} style={{ marginTop: 16, textAlign: 'center' }} />}
+          {total > size && <Pagination simple current={current} pageSize={size} total={total} disabled={busy} onChange={page => setCurrent(page)} style={{ marginTop: 16, textAlign: 'center' }} />}
         </div></Spin> : <Table<TransferUser> rowKey="id" dataSource={rows} loading={listLoading} size="middle" scroll={{ x: 800 }}
-          locale={{ emptyText: sourceId ? selectedOnly && !selected.length ? '尚未选择用户，取消「仅看已选」后勾选' : '暂无匹配用户，请调整筛选条件' : '先选择源应用' }}
+          locale={{ emptyText: listLoading ? null : emptyUsers }}
           rowSelection={{ selectedRowKeys: selected, preserveSelectedRowKeys: true, onChange: keys => changeSelection(keys.map(Number)),
             getCheckboxProps: user => ({ disabled: busy || (!selected.includes(user.id) && selected.length >= 100) }) }}
           columns={[{ title: 'ID', dataIndex: 'id', width: 90 }, { title: '用户名', dataIndex: 'username' },
@@ -265,9 +268,9 @@ export default function AppUserTransferPage() {
             { title: '会员到期时间', dataIndex: 'memberExpiresAt', render: (value?: string) => value?.replace('T', ' ') || '未开通' }]}
           pagination={{ current, pageSize: size, total, showSizeChanger: true, pageSizeOptions: [20, 50, 100],
             showTotal: count => `共 ${count} 位用户`, onChange: (page, pageSize) => { setCurrent(pageSize === size ? page : 1); setSize(pageSize); } }} />}
-      </div>
+      </div>}
       <div className="transfer-footer">
-        <Text type="secondary">筛选和翻页会保留勾选，切换源应用会清空。实际处理范围以已选用户为准。</Text>
+        <Text type="secondary">{sourceId ? '筛选和翻页保留已选用户，切换源应用会清空选择。' : '先选择源应用，再勾选要复制或迁移的用户。每批最多 100 位。'}</Text>
         <Button type="primary" icon={mode === 'MOVE' ? <SwapOutlined /> : <CopyOutlined />} loading={busy}
           disabled={!sourceId || !targetId || sourceId === targetId || !selected.length || listError}
           onClick={() => void check()}>预检查{mode === 'MOVE' ? '迁移' : '复制'}</Button>
@@ -298,5 +301,5 @@ export default function AppUserTransferPage() {
         {preview.executed && <Alert type="success" showIcon message="已完成，账号使用目标应用的登录配置；请重新登录验证" />}
       </Space>}
     </Modal>
-  </Card>;
+  </section>;
 }

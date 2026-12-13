@@ -1,0 +1,43 @@
+.list-heading, .list-actions, .list-search, .selection-bar, .selection-tools, .list-pager { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.list-heading { margin-bottom: 20px; }
+.list-heading h1 { margin: 0; font-size: 24px; line-height: 1.45; font-weight: 650; letter-spacing: -.5px; }
+.list-count, .selection-bar { color: var(--muted); font-size: 13px; }
+.list-actions, .list-pager { margin-left: auto; justify-content: flex-end; }
+.list-actions .ant-btn { flex-shrink: 0; }
+.list-search { margin: 0 0 12px; }
+.list-search > .ant-input-affix-wrapper { max-width: 320px; min-width: 120px; flex: 1; }
+.list-search-submit { color: var(--muted); background: transparent; padding: 0 4px; font-size: 17px; cursor: pointer; border: none; }
+.list-search .ant-select { width: 160px; }
+.selection-bar { padding: 6px 0 10px; min-height: 52px; gap: 8px; }
+.selection-tools { margin-left: auto; gap: 6px; }
+.selection-tools.is-selected { color: var(--blue); }
+.list-pager { margin-top: 16px; }
+.list-workspace:has(.is-selected) .selection-bar { position: sticky; z-index: 6; top: 0; background: white; border-bottom: 1px solid var(--line); }
+.list-workspace .ant-table-cell { overflow-wrap: anywhere; }
+.list-workspace .ant-table-cell .ant-btn-link { padding: 0 4px; }
+.list-workspace .ant-empty { margin-block: 50px; }
+.list-detail .ant-descriptions-item-content { overflow-wrap: anywhere; }
+.list-detail .ant-descriptions-item-label { width: 110px; }
+.list-detail .ant-descriptions-title { margin-top: 16px; }
+@media(max-width:767px) {
+  .list-heading { gap: 6px; margin-bottom: 14px; }
+  .list-heading h1 { font-size: 20px; }
+  .list-heading .list-actions { gap: 4px; }
+  .list-actions .ant-btn { padding-inline: 9px; }
+  .list-count, .list-search .ant-select { display: none; }
+  .list-search { gap: 8px; margin-bottom: 4px; }
+  .list-search > .ant-input-affix-wrapper, .list-search .ant-btn { min-height: 40px; max-width: none; }
+  .selection-bar { border-bottom: 1px solid var(--line); }
+  .selection-bar > .ant-select { margin-left: auto; }
+  .selection-tools.is-selected { position: fixed; inset: auto 0 0; background: #fff; border-top: 1px solid var(--line); padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 18px #172b4208; z-index: 8; }
+  .selection-tools.is-selected .ant-btn-link { padding-inline: 3px; }
+  .selection-tools.is-selected .ant-dropdown-trigger { margin-left: auto; height: 40px; padding-inline: 10px; }
+  .list-workspace:has(.is-selected) { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .list-workspace:has(.is-selected) .selection-bar { position: static; }
+  .list-pager { justify-content: center; }
+  .list-workspace .ant-checkbox-wrapper { min-height: 40px; align-items: center; }
+}
+.license-list .license-mobile-card { position: relative; padding: 10px 0 12px 35px; border-radius: 0; }
+.license-list .license-check { position: absolute; left: 8px; top: 6px; }
+.license-list .license-mobile-key { overflow-wrap: anywhere; }
+.license-list .license-mobile-meta { color: var(--muted); font-size: 12px; }

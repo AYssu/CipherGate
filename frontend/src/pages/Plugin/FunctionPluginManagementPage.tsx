@@ -1,3 +1,4 @@
+import { ListHeading } from '../../components/ManagementList';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
@@ -504,41 +505,12 @@ const FunctionPluginManagementPage = () => {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Alert
-        type="info"
-        showIcon
-        message="函数插件管理"
-        description="管理 WebSocket 函数执行插件。上传 JAR 包后启用，客户端可通过 FUNC_CALL 消息调用插件中的函数。支持在线测试函数执行。"
-      />
-      <Card
-        title={
-          <div style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}>
-            <Typography.Title level={isMobile ? 5 : 4} style={{ margin: 0, whiteSpace: 'nowrap' }}>函数插件列表</Typography.Title>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-              <Button
-                size={isMobile ? 'small' : 'middle'}
-                icon={<ReloadOutlined />}
-                onClick={loadPlugins}
-              >
-                {!isMobile && '刷新'}
-              </Button>
-              <Button
-                type="primary"
-                size={isMobile ? 'small' : 'middle'}
-                icon={<UploadOutlined />}
-                onClick={() => setUploadOpen(true)}
-              >
-                上传插件
-              </Button>
-            </div>
-          </div>
-        }
-      >
+      <ListHeading title="函数插件">
+        <Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={loadPlugins} />
+        <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>上传插件</Button>
+      </ListHeading>
         <Table
+          locale={{ emptyText: '暂无插件，上传 JAR 文件后可在此启用。' }}
           rowKey="id"
           loading={loading}
           columns={displayColumns}
@@ -547,7 +519,6 @@ const FunctionPluginManagementPage = () => {
           scroll={{ x: isMobile ? 300 : undefined }}
           size={isMobile ? 'small' : 'middle'}
         />
-      </Card>
 
       {/* 上传弹窗 */}
       {isMobile ? (

@@ -162,12 +162,12 @@ const AdminTicketPage: React.FC = () => {
               {record.status === 0 ? '接单处理' : record.status === 2 ? '查看回复' : '查看'}
             </Button>
             {record.status === 0 && (
-              <Button type="link" size="small" style={{ color: '#1890ff' }} onClick={() => { setSelectedTicket(record); handleStatusChange(record.ticketNo, 1); }}>
+              <Button type="link" size="small" style={{ color: 'var(--blue)' }} onClick={() => { setSelectedTicket(record); handleStatusChange(record.ticketNo, 1); }}>
                 接单
               </Button>
             )}
             {record.status === 1 && (
-              <Button type="link" size="small" style={{ color: '#52c41a' }} icon={<CheckCircleOutlined />} onClick={() => { setSelectedTicket(record); showResolveModal(3); }}>解决</Button>
+              <Button type="link" size="small" style={{ color: 'var(--success)' }} icon={<CheckCircleOutlined />} onClick={() => { setSelectedTicket(record); showResolveModal(3); }}>解决</Button>
             )}
           </Space>
         );
@@ -190,10 +190,10 @@ const AdminTicketPage: React.FC = () => {
   ];
 
   return (
-    <div style={{ padding: isMobile ? 12 : 24 }}>
+    <div className="workspace-collection">
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <Title level={isMobile ? 5 : 4} style={{ margin: 0 }}>工单管理</Title>
+          <Title level={1} className="collection-title">工单管理</Title>
         </div>
         <Tabs activeKey={activeTab} onChange={setActiveTab} items={tabItems} />
         <Table columns={columns} dataSource={getFilteredTickets()} rowKey="id" loading={loading} pagination={{ pageSize: 15, simple: isMobile, showTotal: isMobile ? undefined : (total) => `共 ${total} 条` }} scroll={{ x: isMobile ? 300 : undefined }} size={isMobile ? 'small' : 'middle'} />
@@ -224,7 +224,7 @@ const AdminTicketPage: React.FC = () => {
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <Button type="primary" ghost size="small" style={{ flex: 1, height: 44, borderRadius: 10, color: '#52c41a', borderColor: '#52c41a' }} onClick={() => showResolveModal(3)}>
+                    <Button type="primary" ghost size="small" style={{ flex: 1, height: 44, borderRadius: 10, color: 'var(--success)', borderColor: 'var(--success)' }} onClick={() => showResolveModal(3)}>
                       <CheckCircleOutlined /> 标记已解决
                     </Button>
                     <Button danger size="small" style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => showResolveModal(4)}>
@@ -253,7 +253,7 @@ const AdminTicketPage: React.FC = () => {
                     avatar={
                       <Avatar
                         icon={msg.senderType === 'ADMIN' ? <RobotOutlined /> : <UserOutlined />}
-                        style={{ backgroundColor: msg.senderType === 'ADMIN' ? '#1890ff' : '#87d068' }}
+                        style={{ backgroundColor: msg.senderType === 'ADMIN' ? 'var(--blue)' : '#87d068' }}
                       />
                     }
                     title={
@@ -312,7 +312,7 @@ const AdminTicketPage: React.FC = () => {
                     )}
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    <Button type="primary" ghost style={{ color: '#52c41a', borderColor: '#52c41a' }} onClick={() => showResolveModal(3)}>
+                    <Button type="primary" ghost style={{ color: 'var(--success)', borderColor: 'var(--success)' }} onClick={() => showResolveModal(3)}>
                       <CheckCircleOutlined /> 标记已解决
                     </Button>
                     <Button danger onClick={() => showResolveModal(4)}>
@@ -338,7 +338,7 @@ const AdminTicketPage: React.FC = () => {
                     avatar={
                       <Avatar
                         icon={msg.senderType === 'ADMIN' ? <RobotOutlined /> : <UserOutlined />}
-                        style={{ backgroundColor: msg.senderType === 'ADMIN' ? '#1890ff' : '#87d068' }}
+                        style={{ backgroundColor: msg.senderType === 'ADMIN' ? 'var(--blue)' : '#87d068' }}
                       />
                     }
                     title={

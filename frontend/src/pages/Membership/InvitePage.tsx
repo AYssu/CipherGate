@@ -91,7 +91,7 @@ const InvitePage: React.FC = () => {
   ];
 
   return (
-    <div style={{ padding: isMobile ? 12 : 24 }}>
+    <div className="workspace-account">
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         {stats.enabled === false ? (
           <Card>
@@ -130,7 +130,7 @@ const InvitePage: React.FC = () => {
                   <Statistic title="已邀请" value={stats.inviteCount || 0} suffix={`/ ${stats.maxInviteCount || 0}`} />
                 </Col>
                 <Col>
-                  <Statistic title="累计奖励" value={(stats.totalReward || 0) / 100} prefix="¥" valueStyle={{ color: '#52c41a' }} />
+                  <Statistic title="累计奖励" value={(stats.totalReward || 0) / 100} prefix="¥" valueStyle={{ color: 'var(--success)' }} />
                 </Col>
                 <Col>
                   <Statistic title="剩余名额" value={(stats.maxInviteCount || 0) - (stats.inviteCount || 0)} />
@@ -163,7 +163,7 @@ const InvitePage: React.FC = () => {
         ) : (
           <Card size="small">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <CheckCircleOutlined style={{ fontSize: 16, color: '#52c41a' }} />
+              <CheckCircleOutlined style={{ fontSize: 16, color: 'var(--success)' }} />
               <Text>您已通过邀请注册</Text>
             </div>
           </Card>

@@ -407,7 +407,7 @@ const DocManagementContent: React.FC = () => {
           }
         >
           {selectedCategoryId === null ? (
-            <Empty description="请在左侧选择一个分类查看文档" image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ padding: '60px 0' }} />
+            <Empty description={categories.length ? '选择分类后查看文档' : '新增分类后即可创建文档'} image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ padding: '60px 0' }} />
           ) : (
             <Table
               columns={[
