@@ -54,10 +54,10 @@ const MembershipInfoPage: React.FC = () => {
   if (!membership || !level) return <Card><Text>加载失败</Text></Card>;
 
   const quotaItems = [
-    { icon: <AppstoreOutlined />, name: '应用创建', used: membership.appUsed || 0, total: level.appQuota === -1 ? -1 : (level.appQuota || 0) + (membership.extraAppQuota || 0), color: '#1890ff' },
-    { icon: <KeyOutlined />, name: '卡密额度', used: membership.licenseUsed || 0, total: level.licenseQuota === -1 ? -1 : (level.licenseQuota || 0) + (membership.extraLicenseQuota || 0), color: '#52c41a' },
-    { icon: <TeamOutlined />, name: '终端用户', used: membership.userRegisterUsed || 0, total: level.userRegisterQuota === -1 ? -1 : (level.userRegisterQuota || 0) + (membership.extraUserRegisterQuota || 0), color: '#722ed1' },
-    { icon: <CloudOutlined />, name: '流量额度', used: membership.trafficUsed || 0, total: level.trafficQuota === -1 ? -1 : (level.trafficQuota || 0) + (membership.extraTrafficQuota || 0), color: '#fa8c16', isBytes: true },
+    { icon: <AppstoreOutlined />, name: '应用创建', used: membership.appUsed || 0, total: level.appQuota === -1 ? -1 : (level.appQuota || 0) + (membership.extraAppQuota || 0), color: 'var(--blue)' },
+    { icon: <KeyOutlined />, name: '卡密额度', used: membership.licenseUsed || 0, total: level.licenseQuota === -1 ? -1 : (level.licenseQuota || 0) + (membership.extraLicenseQuota || 0), color: 'var(--blue)' },
+    { icon: <TeamOutlined />, name: '终端用户', used: membership.userRegisterUsed || 0, total: level.userRegisterQuota === -1 ? -1 : (level.userRegisterQuota || 0) + (membership.extraUserRegisterQuota || 0), color: 'var(--blue)' },
+    { icon: <CloudOutlined />, name: '流量额度', used: membership.trafficUsed || 0, total: level.trafficQuota === -1 ? -1 : (level.trafficQuota || 0) + (membership.extraTrafficQuota || 0), color: 'var(--blue)', isBytes: true },
   ];
 
   const formatBytes = (bytes: number) => {
@@ -74,7 +74,7 @@ const MembershipInfoPage: React.FC = () => {
   };
 
   return (
-    <div style={{ padding: isMobile ? 12 : 24 }}>
+    <div className="workspace-account">
       {/* 会员等级 + 余额 */}
       <Card bordered={false} style={{ marginBottom: 16 }}>
         <Row gutter={[24, 16]} align="middle">
@@ -84,7 +84,7 @@ const MembershipInfoPage: React.FC = () => {
                 width: 56,
                 height: 56,
                 borderRadius: 12,
-                background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+                background: 'var(--blue)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -96,7 +96,7 @@ const MembershipInfoPage: React.FC = () => {
                   <Text style={{ fontSize: 20, fontWeight: 600 }}>{level.levelName}</Text>
                   <Tooltip title="点击查看等级对比">
                     <Tag
-                      color="purple"
+                      color="blue"
                       style={{ margin: 0, cursor: 'pointer' }}
                       onClick={() => setShowLevelCompare(true)}
                     >
@@ -115,7 +115,7 @@ const MembershipInfoPage: React.FC = () => {
           <Col xs={24} sm={8} style={{ textAlign: isMobile ? 'left' : 'right' }}>
             <div>
               <Text type="secondary" style={{ fontSize: 13 }}>账户余额</Text>
-              <div style={{ fontSize: 28, fontWeight: 600, color: '#1890ff', lineHeight: 1.2 }}>
+              <div style={{ fontSize: 28, fontWeight: 600, color: 'var(--blue)', lineHeight: 1.2 }}>
                 <span style={{ fontSize: 16, fontWeight: 400 }}>¥</span>
                 {((membership.balance || 0) / 100).toFixed(2)}
               </div>
@@ -151,7 +151,7 @@ const MembershipInfoPage: React.FC = () => {
         </Col>
         <Col xs={12} sm={inviteEnabled ? 6 : 8}>
           <Card bordered={false} size="small" hoverable onClick={() => setShowLevelCompare(true)} style={{ cursor: 'pointer' }}>
-            <Statistic title="会员等级" value={`Lv.${level.level}`} valueStyle={{ fontSize: 20, color: '#722ed1' }} prefix={<CrownOutlined />} />
+            <Statistic title="会员等级" value={`Lv.${level.level}`} valueStyle={{ fontSize: 20, color: 'var(--blue)' }} prefix={<CrownOutlined />} />
           </Card>
         </Col>
       </Row>
@@ -161,8 +161,8 @@ const MembershipInfoPage: React.FC = () => {
         <Row gutter={[24, 24]}>
           {quotaItems.map((item) => {
             const isUnlimited = item.total === -1;
-            const percent = isUnlimited ? 0 : Math.min(100, Math.round((item.used / item.total) * 100));
-            const remaining = isUnlimited ? '不限' : formatValue(item.total - item.used, item.isBytes);
+            const percent = isUnlimited || !item.total ? 0 : Math.min(100, Math.round((item.used / item.total) * 100));
+            const remaining = isUnlimited ? '不限' : formatValue(Math.max(0, item.total - item.used), item.isBytes);
 
             return (
               <Col xs={24} sm={12} key={item.name}>
@@ -203,7 +203,7 @@ const MembershipInfoPage: React.FC = () => {
       <Modal
         title={
           <Space>
-            <CrownOutlined style={{ color: '#722ed1' }} />
+            <CrownOutlined style={{ color: 'var(--blue)' }} />
             <span>会员等级对比</span>
           </Space>
         }
@@ -246,7 +246,7 @@ const MembershipInfoPage: React.FC = () => {
                 const isCurrent = l.id === level?.id;
                 const isHigher = l.level > (level?.level || 0);
                 const rowBg = isCurrent ? '#f6f0ff' : isHigher ? '#f6ffed' : '#fafafa';
-                const rowBorder = isCurrent ? '2px solid #722ed1' : '1px solid #f0f0f0';
+                const rowBorder = isCurrent ? '2px solid var(--blue)' : '1px solid #f0f0f0';
 
                 const formatQuota = (v: number) => v === -1 ? '不限' : v?.toLocaleString() || '0';
                 const formatBytes = (bytes: number) => {
@@ -266,14 +266,14 @@ const MembershipInfoPage: React.FC = () => {
                           Lv.{l.level}
                         </Tag>
                         <Text strong={isCurrent}>{l.levelName}</Text>
-                        {isCurrent && <Tag color="purple" style={{ margin: 0, fontSize: 11 }}>当前</Tag>}
+                        {isCurrent && <Tag color="blue" style={{ margin: 0, fontSize: 11 }}>当前</Tag>}
                       </Space>
                     </td>
                     <td style={{ padding: '12px 8px', textAlign: 'center' }}>
                       <div>
                         {l.price > 0 ? (
                           <>
-                            <Text strong style={{ color: '#52c41a', fontSize: 16 }}>
+                            <Text strong style={{ color: 'var(--success)', fontSize: 16 }}>
                               ¥{Math.max(0, l.price - (inviteConfig.rewardAmount / 100 * inviteConfig.maxInviteCount))}
                             </Text>
                             <Text type="secondary" style={{ textDecoration: 'line-through', marginLeft: 4, fontSize: 12 }}>
@@ -281,34 +281,34 @@ const MembershipInfoPage: React.FC = () => {
                             </Text>
                           </>
                         ) : (
-                          <Text strong style={{ color: '#52c41a', fontSize: 16 }}>免费</Text>
+                          <Text strong style={{ color: 'var(--success)', fontSize: 16 }}>免费</Text>
                         )}
                       </div>
                     </td>
                     <td style={{ padding: '12px 8px', textAlign: 'center' }}>
                       {l.appQuota === -1 ? (
-                        <Text style={{ color: '#52c41a', fontWeight: 600 }}>不限</Text>
+                        <Text style={{ color: 'var(--success)', fontWeight: 600 }}>不限</Text>
                       ) : (
                         <Text>{l.appQuota || 0}</Text>
                       )}
                     </td>
                     <td style={{ padding: '12px 8px', textAlign: 'center' }}>
                       {l.licenseQuota === -1 ? (
-                        <Text style={{ color: '#52c41a', fontWeight: 600 }}>不限</Text>
+                        <Text style={{ color: 'var(--success)', fontWeight: 600 }}>不限</Text>
                       ) : (
                         <Text>{formatQuota(l.licenseQuota)}</Text>
                       )}
                     </td>
                     <td style={{ padding: '12px 8px', textAlign: 'center' }}>
                       {l.userRegisterQuota === -1 ? (
-                        <Text style={{ color: '#52c41a', fontWeight: 600 }}>不限</Text>
+                        <Text style={{ color: 'var(--success)', fontWeight: 600 }}>不限</Text>
                       ) : (
                         <Text>{formatQuota(l.userRegisterQuota)}</Text>
                       )}
                     </td>
                     <td style={{ padding: '12px 8px', textAlign: 'center' }}>
                       {l.trafficQuota === -1 ? (
-                        <Text style={{ color: '#52c41a', fontWeight: 600 }}>不限</Text>
+                        <Text style={{ color: 'var(--success)', fontWeight: 600 }}>不限</Text>
                       ) : (
                         <Text>{formatBytes(l.trafficQuota)}</Text>
                       )}

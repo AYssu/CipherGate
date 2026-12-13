@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Button,
-  Card,
+  Alert,
+  Checkbox,
+  Spin,
   Col,
   Drawer,
+  Empty,
   Dropdown,
   Form,
   Input,
@@ -20,27 +23,25 @@ import {
   Typography,
   Divider,
   Badge,
-  Popover,
   Pagination,
   Grid,
   type MenuProps,
   type TableColumnsType,
 } from 'antd';
 import M5BottomSheet from './M5BottomSheet';
+import { ListEmpty, ListFilters, ListHeading, ListSearch, SelectionBar } from './ManagementList';
 import { getErrorMessage } from '../services/apiResponse';
 import {
   DownOutlined,
   RightOutlined,
   CopyOutlined,
   DeleteOutlined,
-  EditOutlined,
   HistoryOutlined,
   ImportOutlined,
   EyeOutlined,
   MoreOutlined,
   PlusOutlined,
   ReloadOutlined,
-  FilterOutlined,
 } from '@ant-design/icons';
 import CodeMirror from '@uiw/react-codemirror';
 import { json } from '@codemirror/lang-json';
@@ -62,7 +63,7 @@ import {
   type VariableType,
 } from '../services/appVariableService';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const { TextArea } = Input;
 
 const VARIABLE_TYPE_OPTIONS: Array<{ value: VariableType; label: string }> = [
@@ -146,7 +147,9 @@ const VARIABLE_TEMPLATE_GROUPS: Array<{ title: string; items: VariableTemplateIt
 const AppVariableManagementContent: React.FC = () => {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const listSequence = React.useRef(0);
   const [variables, setVariables] = useState<AppVariable[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
@@ -171,15 +174,17 @@ const AppVariableManagementContent: React.FC = () => {
   const [historyVariable, setHistoryVariable] = useState<AppVariable | null>(null);
 
   const [importVisible, setImportVisible] = useState(false);
-  const [exportVisible, setExportVisible] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importAppId, setImportAppId] = useState<number>();
   const [importText, setImportText] = useState('');
-  const [exportText] = useState('');
   const [previewVisible, setPreviewVisible] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const previewSequence = React.useRef(0);
+  const historySequence = React.useRef(0);
   const [previewText, setPreviewText] = useState('');
   const [previewAppId, setPreviewAppId] = useState<number | null>(null);
   const [variableNameInput, setVariableNameInput] = useState('');
-  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [templateGroupTitle, setTemplateGroupTitle] = useState<string>(VARIABLE_TEMPLATE_GROUPS[0].title);
   const [templatePanelOpen, setTemplatePanelOpen] = useState(false);
   const currentVariableValue = Form.useWatch('variableValue', editForm) as string | undefined;
@@ -209,7 +214,9 @@ const AppVariableManagementContent: React.FC = () => {
     size = pagination.pageSize,
     opts?: FetchVariablesOpts
   ) => {
+    const sequence = ++listSequence.current;
     setLoading(true);
+    setLoadError('');
     try {
       const lf = opts?.listFiltersOverride ?? listFilters;
       const nameTrim =
@@ -225,6 +232,7 @@ const AppVariableManagementContent: React.FC = () => {
       };
 
       const res = await getVariableList(params);
+      if (sequence !== listSequence.current) return;
       if (res.code === 200 && res.data) {
         setVariables(res.data.records || []);
         setPagination({
@@ -232,12 +240,13 @@ const AppVariableManagementContent: React.FC = () => {
           pageSize: res.data.size || size,
           total: res.data.total || 0,
         });
+      } else {
+        setLoadError(res.message || '变量列表加载失败');
       }
     } catch (e) {
-      console.error(e);
-      message.error(getErrorMessage(e, '获取变量列表失败'));
+      if (sequence === listSequence.current) setLoadError(getErrorMessage(e, '变量列表加载失败'));
     } finally {
-      setLoading(false);
+      if (sequence === listSequence.current) setLoading(false);
     }
   };
 
@@ -254,33 +263,17 @@ const AppVariableManagementContent: React.FC = () => {
     });
   };
 
-  const handleAdvancedFilterQuery = async () => {
-    const v = await listFilterForm.validateFields();
-    const next: Pick<AppVariableQuery, 'appId' | 'variableType'> = {};
-    if (v.appId != null) {
-      next.appId = v.appId;
-    }
-    if (v.variableType) {
-      next.variableType = v.variableType;
-    }
+  const applyFilters = (next: typeof listFilters, name = variableNameInput) => {
     setListFilters(next);
+    setVariableNameInput(name);
     setSelectedRowKeys([]);
-    fetchVariables(1, pagination.pageSize, { listFiltersOverride: next });
-    setFilterPopoverOpen(false);
+    fetchVariables(1, pagination.pageSize, { listFiltersOverride: next, variableNameOverride: name });
+    setFiltersOpen(false);
   };
 
-  const handleAdvancedFilterReset = () => {
-    listFilterForm.resetFields();
-    setListFilters({});
-    setSelectedRowKeys([]);
-    fetchVariables(1, pagination.pageSize, { listFiltersOverride: {} });
-  };
-
-  const applyVariableNameSearch = () => {
-    setSelectedRowKeys([]);
-    fetchVariables(1, pagination.pageSize, {
-      variableNameOverride: variableNameInput,
-    });
+  const openFilters = () => {
+    syncListFilterFormFromListFilters();
+    setFiltersOpen(true);
   };
 
   const appOptions = useMemo(
@@ -292,17 +285,7 @@ const AppVariableManagementContent: React.FC = () => {
     [applications]
   );
 
-  const getTypeTag = (type: VariableType) => {
-    const map: Record<VariableType, { color: string; text: string }> = {
-      STRING: { color: 'blue', text: 'STRING' },
-      NUMBER: { color: 'purple', text: 'NUMBER' },
-      BOOLEAN: { color: 'green', text: 'BOOLEAN' },
-      JSON: { color: 'orange', text: 'JSON' },
-      ARRAY: { color: 'magenta', text: 'ARRAY' },
-    };
-    const item = map[type] || { color: 'default', text: type };
-    return <Tag color={item.color}>{item.text}</Tag>;
-  };
+  const getTypeTag = (type: VariableType) => <Tag>{VARIABLE_TYPE_OPTIONS.find(option => option.value === type)?.label ?? type}</Tag>;
 
   const formatTime = (text?: string) => {
     if (!text) return '-';
@@ -369,6 +352,8 @@ const AppVariableManagementContent: React.FC = () => {
     } else {
       editForm.resetFields();
       editForm.setFieldsValue({
+        appId: listFilters.appId,
+        variableType: listFilters.variableType ?? 'STRING',
         enabled: true,
         required: false,
         sortOrder: 0,
@@ -412,7 +397,8 @@ const AppVariableManagementContent: React.FC = () => {
       const res = await deleteVariable(id);
       if (res.code === 200) {
         message.success('删除成功');
-        fetchVariables(pagination.current, pagination.pageSize);
+        setSelectedRowKeys(previous => previous.filter(key => key !== id));
+        fetchVariables(variables.length === 1 ? Math.max(1, pagination.current - 1) : pagination.current);
       } else {
         message.error(res.message || '删除失败');
       }
@@ -437,7 +423,7 @@ const AppVariableManagementContent: React.FC = () => {
           if (res.code === 200) {
             message.success('批量删除成功');
             setSelectedRowKeys([]);
-            fetchVariables(pagination.current, pagination.pageSize);
+            fetchVariables(1);
           } else {
             message.error(res.message || '批量删除失败');
           }
@@ -481,15 +467,18 @@ const AppVariableManagementContent: React.FC = () => {
   };
 
   const openHistory = async (record: AppVariable) => {
+    setHistoryRecords([]);
     setHistoryVariable(record);
     setHistoryVisible(true);
     await fetchHistory(record, 1, historyPagination.pageSize);
   };
 
   const fetchHistory = async (record: AppVariable, current = 1, size = 10) => {
+    const sequence = ++historySequence.current;
     setHistoryLoading(true);
     try {
       const res = await getVariableHistory(record.id, current, size);
+      if (sequence !== historySequence.current) return;
       if (res.code === 200 && res.data) {
         setHistoryRecords(res.data.records || []);
         setHistoryPagination({
@@ -502,21 +491,25 @@ const AppVariableManagementContent: React.FC = () => {
       console.error(e);
       message.error(getErrorMessage(e, '获取历史记录失败'));
     } finally {
-      setHistoryLoading(false);
+      if (sequence === historySequence.current) setHistoryLoading(false);
     }
   };
 
-  const handlePreviewVariables = async () => {
-    const appId = listFilters.appId;
+  const handlePreviewVariables = async (appId = listFilters.appId) => {
+    setPreviewVisible(true);
+    setPreviewAppId(appId ?? null);
     if (!appId) {
-      message.warning('请先在筛选条件中选择应用');
+      ++previewSequence.current;
+      setPreviewText('');
+      setPreviewLoading(false);
       return;
     }
+    const sequence = ++previewSequence.current;
+    setPreviewText('');
     setPreviewLoading(true);
-    setPreviewVisible(true);
-    setPreviewAppId(appId);
     try {
       const res = await exportAppVariables(appId, { format: 'json' });
+      if (sequence !== previewSequence.current) return;
       if (res.code === 200) {
         const raw = res.data || '{}';
         try {
@@ -530,155 +523,104 @@ const AppVariableManagementContent: React.FC = () => {
         setPreviewText('');
       }
     } catch (e) {
-      console.error(e);
+      if (sequence !== previewSequence.current) return;
       message.error(getErrorMessage(e, '预览加载失败'));
       setPreviewText('');
     } finally {
-      setPreviewLoading(false);
+      if (sequence === previewSequence.current) setPreviewLoading(false);
     }
   };
 
   const handleImport = async () => {
-    const appId = listFilters.appId;
+    if (importing) return;
+    const appId = importAppId;
     if (!appId) {
-      message.warning('请先在筛选条件中选择应用');
+      message.warning('请选择应用');
       return;
     }
     if (!importText.trim()) {
       message.warning('请输入要导入的配置内容');
       return;
     }
+    setImporting(true);
     try {
       const res = await importAppVariables(appId, importText, { format: 'json' });
       if (res.code === 200) {
-        message.success('导入成功（已执行批量更新）');
+        message.success('导入成功');
         setImportVisible(false);
         setImportText('');
-        fetchVariables(pagination.current, pagination.pageSize);
+        applyFilters({ appId }, '');
       } else {
         message.error(res.message || '导入失败');
       }
     } catch (e) {
       console.error(e);
       message.error(getErrorMessage(e, '导入失败'));
+    } finally {
+      setImporting(false);
     }
   };
 
-  const columns: TableColumnsType<AppVariable> = [
-    {
-      title: '应用',
-      dataIndex: 'appName',
-      key: 'appName',
-      width: 220,
-      render: (_: unknown, record: AppVariable) => (
-        <div>
-          <div>
-            <Text strong>{record.appName || `AppID:${record.appId}`}</Text>
-          </div>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            AppID: {record.appId}
-          </Text>
-        </div>
-      ),
-    },
-    {
-      title: '变量名',
-      dataIndex: 'variableName',
-      key: 'variableName',
-      width: 220,
-      render: (text: string) => (
-        <Text copyable={{ text, tooltips: ['复制', '已复制'] }} style={{ fontFamily: 'Consolas, Monaco, monospace' }}>
-          {text}
-        </Text>
-      ),
-    },
-    {
-      title: '显示名',
-      dataIndex: 'displayName',
-      key: 'displayName',
-      width: 220,
-      ellipsis: true as const,
-    },
-    {
-      title: '类型',
-      dataIndex: 'variableType',
-      key: 'variableType',
-      width: 110,
-      align: 'center' as const,
-      render: (t: VariableType) => getTypeTag(t),
-    },
-    {
-      title: '状态',
-      key: 'status',
-      width: 90,
-      align: 'center' as const,
-      render: (_: unknown, record: AppVariable) => (
-        <Tag color={record.enabled ? 'success' : 'default'}>{record.enabled ? '启用' : '停用'}</Tag>
-      ),
-    },
-    {
-      title: '更新时间',
-      dataIndex: 'updatedAt',
-      key: 'updatedAt',
-      width: 160,
-      render: (t: string) => <Text style={{ fontSize: 12 }}>{formatTime(t)}</Text>,
-    },
-    {
-      title: '操作',
-      key: 'action',
-      width: 180,
-      fixed: 'right' as const,
-      render: (_: unknown, record: AppVariable) => {
-        const items: MenuProps['items'] = [
-          {
-            key: 'edit',
-            icon: <EditOutlined />,
-            label: '编辑',
-            onClick: () => handleOpenEdit(record),
-          },
-          {
-            key: 'copy',
-            icon: <CopyOutlined />,
-            label: '复制',
-            onClick: () => handleCopyVariable(record),
-          },
-          {
-            key: 'history',
-            icon: <HistoryOutlined />,
-            label: '历史记录',
-            onClick: () => openHistory(record),
-          },
-          { type: 'divider' },
-          {
-            key: 'delete',
-            icon: <DeleteOutlined />,
-            label: '删除',
-            danger: true,
-            onClick: () => {
-              Modal.confirm({
-                title: '删除变量',
-                content: `确定要删除变量 "${record.variableName}" 吗？`,
-                okText: '确定',
-                okType: 'danger',
-                cancelText: '取消',
-                onOk: () => handleDelete(record.id),
-              });
-            },
-          },
-        ];
-
-        return (
-          <Space size="small">
-            <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleOpenEdit(record)}>
-              编辑
-            </Button>
-            <Dropdown menu={{ items }} trigger={['click']}>
-              <Button type="text" size="small" icon={<MoreOutlined />} />
-            </Dropdown>
-          </Space>
-        );
+  const renderActions = (record: AppVariable) => {
+    const items: MenuProps['items'] = [
+      {
+        key: 'copy',
+        icon: <CopyOutlined />,
+        label: '复制',
+        onClick: () => handleCopyVariable(record),
       },
-    },
+      {
+        key: 'history',
+        icon: <HistoryOutlined />,
+        label: '历史记录',
+        onClick: () => openHistory(record),
+      },
+      { type: 'divider' },
+      {
+        key: 'delete',
+        icon: <DeleteOutlined />,
+        label: '删除',
+        danger: true,
+        onClick: () => {
+          Modal.confirm({
+            title: '删除变量',
+            content: `确定要删除变量 "${record.variableName}" 吗？`,
+            okText: '确定',
+            okType: 'danger',
+            cancelText: '取消',
+            onOk: () => handleDelete(record.id),
+          });
+        },
+      },
+    ];
+
+    return (
+      <Space size={0}>
+        <Button type="link" aria-label={`编辑 ${record.variableName}`} onClick={() => handleOpenEdit(record)}>编辑</Button>
+        <Dropdown menu={{ items }} trigger={['click']} placement="bottomRight">
+          <Button type="text" aria-label={`${record.variableName} 更多操作`} icon={<MoreOutlined />} />
+        </Dropdown>
+      </Space>
+    );
+  };
+
+  const renderName = (record: AppVariable) => (
+    <div style={{ overflowWrap: 'anywhere' }}>
+      <Text strong copyable={{ text: record.variableName, tooltips: ['复制变量名', '已复制'] }}>{record.variableName}</Text>
+      {record.displayName && <div><Text type="secondary">{record.displayName}</Text></div>}
+    </div>
+  );
+  const renderStatus = (record: AppVariable) => (
+    <Badge status={record.enabled ? 'success' : 'default'} text={record.enabled ? '启用' : '停用'} />
+  );
+  const appLabel = (id: number) => appOptions.find(option => option.value === id)?.label ?? `应用 #${id}`;
+  const columns: TableColumnsType<AppVariable> = [
+    { title: '变量名 / 显示名', key: 'name', render: (_, record) => renderName(record) },
+    { title: '应用', key: 'appName', width: '21%', render: (_, record) => record.appName ? `${record.appName} #${record.appId}` : appLabel(record.appId) },
+    { title: '类型', dataIndex: 'variableType', width: 96, render: getTypeTag },
+    { title: '状态', key: 'status', width: 86, render: (_, record) => renderStatus(record) },
+    { title: '更新时间', dataIndex: 'updatedAt', width: 166, render: formatTime },
+    { title: '操作', key: 'action', fixed: 'right', width: 125, render: (_, record) => renderActions(record) },
   ];
 
   const historyColumns: TableColumnsType<AppVariableHistory> = [
@@ -689,9 +631,9 @@ const AppVariableManagementContent: React.FC = () => {
       width: 90,
       render: (t: AppVariableHistory['operationType']) => {
         const map: Record<string, { color: string; text: string }> = {
-          CREATE: { color: 'green', text: 'CREATE' },
-          UPDATE: { color: 'blue', text: 'UPDATE' },
-          DELETE: { color: 'red', text: 'DELETE' },
+          CREATE: { color: 'green', text: '新建' },
+          UPDATE: { color: 'blue', text: '更新' },
+          DELETE: { color: 'red', text: '删除' },
         };
         const item = map[t] || { color: 'default', text: t };
         return <Tag color={item.color}>{item.text}</Tag>;
@@ -713,197 +655,299 @@ const AppVariableManagementContent: React.FC = () => {
     },
   ];
 
-  return (
-    <Card styles={{ body: { padding: isMobile ? 12 : 24 } }}>
-      <Space direction="vertical" size={isMobile ? 12 : 'large'} style={{ width: '100%' }}>
-        {/* 标题栏 */}
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-        }}>
-          <Title level={isMobile ? 5 : 4} style={{ margin: 0, whiteSpace: 'nowrap' }}>变量管理</Title>
-          {isMobile ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-              <Dropdown
-                menu={{
-                  items: [
-                    { key: 'import', icon: <ImportOutlined />, label: '导入', onClick: () => setImportVisible(true) },
-                    { key: 'preview', icon: <EyeOutlined />, label: '变量预览', onClick: () => void handlePreviewVariables() },
-                    { type: 'divider' },
-                    { key: 'batchDelete', icon: <DeleteOutlined />, label: '批量删除', danger: true, disabled: selectedRowKeys.length === 0, onClick: handleBatchDelete },
-                  ],
-                }}
-                trigger={['click']}
-              >
-                <Button size="small" icon={<MoreOutlined />}>更多</Button>
-              </Dropdown>
-              <Button
-                size="small"
-                icon={<ReloadOutlined />}
-                onClick={() => fetchVariables(pagination.current, pagination.pageSize)}
-               
-              >
-                刷新
-              </Button>
-              <Button
-                type="primary"
-                size="small"
-                icon={<PlusOutlined />}
-                onClick={() => handleOpenEdit()}
-               
-              >
-                新建
-              </Button>
+  const variableForm = (
+    <Form
+      form={editForm}
+      layout="vertical"
+      colon={false}
+      initialValues={{
+        enabled: true,
+        required: false,
+        sortOrder: 0,
+        variableType: 'STRING',
+      }}
+    >
+      <Divider orientation="left" style={{ marginTop: 0 }}>基本信息</Divider>
+      <Row gutter={16}>
+        <Col span={24}>
+          <Form.Item
+            label="应用"
+            name="appId"
+            rules={[{ required: true, message: '请选择应用' }]}
+          >
+            <Select
+              showSearch
+              optionFilterProp="label"
+              placeholder="选择应用"
+              options={appOptions}
+              disabled={!!editingVariable}
+            />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Row gutter={16}>
+        <Col span={12}>
+          <Form.Item
+            label="变量名"
+            name="variableName"
+            rules={[
+              { required: true, message: '请输入变量名' },
+            ]}
+          >
+            <Input placeholder="如：API_URL" disabled={!!editingVariable} />
+          </Form.Item>
+        </Col>
+        <Col span={12}>
+          <Form.Item label="显示名" name="displayName" rules={[{ required: true, message: '请输入显示名' }]}>
+            <Input placeholder="用于界面展示" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Divider orientation="left">配置</Divider>
+      <Row gutter={16}>
+        <Col xs={24} sm={8}>
+          <Form.Item label="类型" name="variableType" rules={[{ required: true, message: '请选择类型' }]}>
+            <Select options={VARIABLE_TYPE_OPTIONS} />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8}>
+          <Form.Item label="排序" name="sortOrder">
+            <InputNumber min={0} placeholder="0" style={{ width: '100%' }} />
+          </Form.Item>
+        </Col>
+        <Col xs={12} sm={8}>
+          <Form.Item label="启用" name="enabled">
+            <Select
+              options={[
+                { value: true, label: '启用' },
+                { value: false, label: '停用' },
+              ]}
+            />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Form.Item label="变量值" name="variableValue">
+        <TextArea
+          placeholder="请输入变量值"
+          autoSize={{ minRows: 3, maxRows: 10 }}
+          style={{ fontFamily: 'Consolas, Monaco, monospace', backgroundColor: '#fafafa' }}
+        />
+      </Form.Item>
+      <div
+        style={{
+          marginTop: -6,
+          marginBottom: 12,
+          border: '1px solid #e5e7eb',
+          borderRadius: 8,
+          background: '#fafbfc',
+          padding: 12,
+        }}
+      >
+        <Row justify="space-between" align="middle" style={{ marginBottom: 10 }}>
+          <Button
+            type="text"
+            size="small"
+            icon={templatePanelOpen ? <DownOutlined /> : <RightOutlined />}
+            onClick={() => setTemplatePanelOpen((v) => !v)}
+            style={{ paddingInline: 0, fontWeight: 600 }}
+          >
+            快捷插入
+          </Button>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {templatePanelOpen ? '点击项可追加到变量值' : '点击左侧展开'}
+          </Text>
+        </Row>
+        {templatePanelOpen ? (
+          <>
+            {isMobile ? (
+              <Select aria-label="模板类型" value={templateGroupTitle} style={{ width: '100%' }}
+                options={VARIABLE_TEMPLATE_GROUPS.map(group => ({ label: group.title, value: group.title }))}
+                onChange={setTemplateGroupTitle} />
+            ) : (
+              <Segmented block value={templateGroupTitle}
+                options={VARIABLE_TEMPLATE_GROUPS.map(group => ({ label: group.title, value: group.title }))}
+                onChange={setTemplateGroupTitle} />
+            )}
+            <div
+              style={{
+                marginTop: 10,
+                maxHeight: 130,
+                overflowY: 'auto',
+                paddingRight: 4,
+              }}
+            >
+              <Space size={[8, 8]} wrap>
+                {activeTemplateGroup.items.map((item) => (
+                  <Tooltip key={item.token} title={`${item.description} | ${item.token}`}>
+                    <Tag
+                      color="blue"
+                      style={{
+                        cursor: 'pointer',
+                        userSelect: 'none',
+                        borderRadius: 4,
+                        paddingInline: 8,
+                      }}
+                      onClick={() => insertTemplateToVariableValue(item.token)}
+                    >
+                      {item.label}
+                    </Tag>
+                  </Tooltip>
+                ))}
+              </Space>
             </div>
+          </>
+        ) : null}
+      </div>
+      <div
+        style={{
+          marginTop: -6,
+          marginBottom: 12,
+          border: '1px dashed #d0d7de',
+          borderRadius: 8,
+          padding: 10,
+          background: '#fff',
+        }}
+      >
+        <Row justify="space-between" align="middle" style={{ marginBottom: 6 }}>
+          <Text strong style={{ fontSize: 13 }}>
+            变量值预览
+          </Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            变量按原始模板保存
+          </Text>
+        </Row>
+        <div style={{ minHeight: 26, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
+          {variableValuePreviewParts.length === 0 ? (
+            <Text type="secondary">暂无内容</Text>
           ) : (
-            <Space>
-              <Tooltip title="预览当前筛选应用的变量 JSON">
-                <Button icon={<EyeOutlined />} onClick={() => void handlePreviewVariables()}>变量预览</Button>
-              </Tooltip>
-              <Tooltip title="导入配置会执行批量更新（JSON）">
-                <Button icon={<ImportOutlined />} onClick={() => setImportVisible(true)}>导入</Button>
-              </Tooltip>
-              <Button icon={<ReloadOutlined />} onClick={() => fetchVariables(pagination.current, pagination.pageSize)}>刷新</Button>
-              <Button danger disabled={selectedRowKeys.length === 0} onClick={handleBatchDelete}>批量删除</Button>
-              <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenEdit()}>新建变量</Button>
-            </Space>
+            variableValuePreviewParts.map((part, idx) =>
+              part.type === 'token' ? (
+                <Tag key={`${part.value}-${idx}`} color="geekblue" style={{ marginInlineEnd: 4 }}>
+                  {part.value}
+                </Tag>
+              ) : (
+                <span key={`${part.value}-${idx}`}>{part.value}</span>
+              )
+            )
           )}
         </div>
+      </div>
 
-        {/* 搜索和筛选 */}
-        <div style={isMobile ? { display: 'flex', gap: 8, alignItems: 'center' } : undefined}>
-          {isMobile ? (
-            <>
-              <Input
-                size="small"
-                placeholder="变量名模糊匹配"
-                allowClear
-                value={variableNameInput}
-                onChange={(e) => setVariableNameInput(e.target.value)}
-                onPressEnter={() => applyVariableNameSearch()}
-                style={{ flex: 1, minWidth: 0 }}
-              />
-              <Button type="primary" onClick={() => applyVariableNameSearch()} style={{ flexShrink: 0 }}>搜索</Button>
-              <Badge count={activeAdvancedFilterCount} size="small" offset={[-2, 2]}>
-                <Button icon={<FilterOutlined />} style={{ flexShrink: 0 }} onClick={() => { setFilterPopoverOpen(true); syncListFilterFormFromListFilters(); }}>筛选</Button>
-              </Badge>
-              <M5BottomSheet open={filterPopoverOpen} onClose={() => setFilterPopoverOpen(false)} title="筛选条件" footer={<><Button onClick={handleAdvancedFilterReset} style={{ flex: 1, height: 44, borderRadius: 10 }}>重置</Button><Button type="primary" onClick={() => { void handleAdvancedFilterQuery(); setFilterPopoverOpen(false); }} style={{ flex: 2, height: 44, borderRadius: 10 }}>查询</Button></>}>
-                <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
-                  <Row gutter={12}>
-                    <Col span={24}>
-                      <Form.Item label="应用" name="appId">
-                        <Select allowClear showSearch optionFilterProp="label" placeholder="选择应用" options={appOptions} />
-                      </Form.Item>
-                    </Col>
-                    <Col span={24}>
-                      <Form.Item label="类型" name="variableType">
-                        <Select allowClear placeholder="变量类型" options={VARIABLE_TYPE_OPTIONS} />
-                      </Form.Item>
-                    </Col>
-                  </Row>
-                </Form>
-              </M5BottomSheet>
-            </>
-          ) : (
-            <Space size={12}>
-              <Space.Compact style={{ width: 360, maxWidth: 'calc(100vw - 120px)' }}>
-                <Input placeholder="变量名模糊匹配" allowClear value={variableNameInput} onChange={(e) => setVariableNameInput(e.target.value)} onPressEnter={() => applyVariableNameSearch()} style={{ minWidth: 0 }} />
-                <Button type="primary" onClick={() => applyVariableNameSearch()}>搜索</Button>
-              </Space.Compact>
-              <Popover
-                trigger="click"
-                placement="bottomLeft"
-                open={filterPopoverOpen}
-                onOpenChange={(open) => { setFilterPopoverOpen(open); if (open) syncListFilterFormFromListFilters(); }}
-                content={
-                  <div style={{ width: 420, maxWidth: '90vw' }}>
-                    <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
-                      <Row gutter={16}>
-                        <Col span={24}>
-                          <Form.Item label="应用" name="appId">
-                            <Select allowClear showSearch optionFilterProp="label" placeholder="选择应用" options={appOptions} />
-                          </Form.Item>
-                        </Col>
-                        <Col span={24}>
-                          <Form.Item label="类型" name="variableType">
-                            <Select allowClear placeholder="变量类型" options={VARIABLE_TYPE_OPTIONS} />
-                          </Form.Item>
-                        </Col>
-                      </Row>
-                      <Row justify="end" gutter={8} style={{ marginTop: 8 }}>
-                        <Col><Button onClick={handleAdvancedFilterReset}>重置</Button></Col>
-                        <Col><Button type="primary" onClick={() => void handleAdvancedFilterQuery()}>查询</Button></Col>
-                      </Row>
-                    </Form>
-                  </div>
-                }
-              >
-                <Badge count={activeAdvancedFilterCount} size="small" offset={[-2, 2]}>
-                  <Button icon={<FilterOutlined />}>筛选</Button>
-                </Badge>
-              </Popover>
-            </Space>
-          )}
-        </div>
+      <Divider orientation="left">附加信息</Divider>
+      <Form.Item label="描述" name="description">
+        <TextArea placeholder="可选" autoSize={{ minRows: 2, maxRows: 6 }} />
+      </Form.Item>
 
-        {/* 列表 */}
+      <Row gutter={16}>
+        <Col span={12}>
+          <Form.Item label="标签" name="tags">
+            <Input placeholder="如：core,release（可选）" />
+          </Form.Item>
+        </Col>
+        <Col span={12}>
+          <Form.Item label="版本号" name="version">
+            <Input placeholder="如：v1.0.0（可选）" />
+          </Form.Item>
+        </Col>
+      </Row>
+
+      <Form.Item label="变更原因" name="changeReason" tooltip="用于历史记录备注（建议填写）">
+        <Input placeholder="如：上线配置/修复问题/调参等" />
+      </Form.Item>
+    </Form>
+  );
+
+  const openImport = () => {
+    if (!importText.trim()) setImportAppId(listFilters.appId);
+    setImportVisible(true);
+  };
+  const copyPreview = async () => {
+    if (!previewText || previewLoading) return;
+    try {
+      await navigator.clipboard.writeText(previewText);
+      message.success('已复制到剪贴板');
+    } catch {
+      message.error('复制失败，请手动复制');
+    }
+  };
+
+  return (
+    <section className="list-workspace">
+      <ListHeading title="应用变量" total={loadError ? undefined : pagination.total}>
         {isMobile ? (
-          <div className="mgmt-mobile-list">
-            {loading && <div style={{ textAlign: 'center', padding: 24, color: '#999' }}>加载中...</div>}
-            {!loading && variables.length === 0 && <div style={{ textAlign: 'center', padding: 24, color: '#999' }}>暂无数据</div>}
-            {variables.map((record) => (
-              <div key={record.id} className="mgmt-mobile-card">
+          <Dropdown trigger={['click']} menu={{ items: [
+            { key: 'preview', icon: <EyeOutlined />, label: '变量预览', onClick: () => void handlePreviewVariables() },
+            { key: 'import', icon: <ImportOutlined />, label: '导入', onClick: openImport },
+          ] }}>
+            <Button aria-label="更多操作" icon={<MoreOutlined />} />
+          </Dropdown>
+        ) : (
+          <>
+            <Button icon={<EyeOutlined />} onClick={() => void handlePreviewVariables()}>变量预览</Button>
+            <Button icon={<ImportOutlined />} onClick={openImport}>导入</Button>
+          </>
+        )}
+        <Button icon={<ReloadOutlined />} aria-label="刷新" title="刷新" disabled={loading} onClick={() => fetchVariables()} />
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenEdit()}>新建变量</Button>
+      </ListHeading>
+      <ListSearch placeholder="搜索变量名" value={variableNameInput} onChange={setVariableNameInput}
+        onSearch={value => applyFilters(listFilters, value)} count={activeAdvancedFilterCount} onFilter={openFilters}>
+        {!isMobile && <Select aria-label="筛选应用" value={listFilters.appId} options={appOptions} placeholder="全部应用" allowClear
+          showSearch optionFilterProp="label" onChange={appId => applyFilters({ ...listFilters, appId })} />}
+      </ListSearch>
+      <ListFilters open={filtersOpen} onClose={() => setFiltersOpen(false)} onQuery={() => listFilterForm.submit()} onReset={() => applyFilters({})}>
+        <Form form={listFilterForm} layout="vertical" onFinish={values => applyFilters(values)}>
+          <Form.Item label="应用" name="appId">
+            <Select showSearch optionFilterProp="label" allowClear placeholder="全部应用" options={appOptions} />
+          </Form.Item>
+          <Form.Item label="类型" name="variableType">
+            <Select allowClear placeholder="全部类型" options={VARIABLE_TYPE_OPTIONS} />
+          </Form.Item>
+        </Form>
+      </ListFilters>
+      {!loadError && variables.length > 0 && (
+        <SelectionBar ids={variables.map(record => record.id)} selected={selectedRowKeys} onChange={setSelectedRowKeys}
+          options={[{ value: 'delete', label: '批量删除' }]} onAction={() => void handleBatchDelete()} />
+      )}
+      {loadError ? (
+        <Alert type="error" showIcon message={loadError} action={<Button onClick={() => fetchVariables()}>重试</Button>} />
+      ) : !loading && !variables.length ? (
+        <ListEmpty filtered={Boolean(variableNameInput.trim() || activeAdvancedFilterCount)} label="变量"
+          onReset={() => applyFilters({}, '')} onCreate={() => handleOpenEdit()} />
+      ) : isMobile ? (
+        <Spin spinning={loading}>
+          <div className="mgmt-mobile-list" style={{ minHeight: loading ? 100 : undefined }}>
+            {variables.map(record => (
+              <article className="mgmt-mobile-card" key={record.id} style={{ overflowWrap: 'anywhere' }}>
                 <div className="mgmt-mobile-card-header">
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      <Text strong style={{ fontSize: 14 }} ellipsis={{ tooltip: record.variableName }}>{record.variableName}</Text>
-                      {getTypeTag(record.variableType)}
-                      <Tag color={record.enabled ? 'success' : 'default'} style={{ margin: 0, fontSize: 10, padding: '0 4px' }}>{record.enabled ? '启用' : '停用'}</Tag>
-                    </div>
-                    <Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 2 }}>{record.appName || `AppID:${record.appId}`}</Text>
-                    <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 2 }}>{formatTime(record.updatedAt)}</Text>
-                  </div>
-                  <Space size={0}>
-                    <Button type="link" size="small" icon={<EditOutlined />} style={{ fontSize: 12 }}>编辑</Button>
-                    <Dropdown menu={{ items: [
-                      { key: 'copy', icon: <CopyOutlined />, label: '复制', onClick: () => handleCopyVariable(record) },
-                      { key: 'history', icon: <HistoryOutlined />, label: '历史记录', onClick: () => openHistory(record) },
-                      { type: 'divider' },
-                      { key: 'delete', icon: <DeleteOutlined />, label: '删除', danger: true, onClick: () => { Modal.confirm({ title: '删除变量', content: `确定要删除变量 "${record.variableName}" 吗？`, okText: '确定', okType: 'danger', cancelText: '取消', onOk: () => handleDelete(record.id) }); } },
-                    ] }} trigger={['click']}>
-                      <Button type="text" size="small" icon={<MoreOutlined />} style={{ width: 32, height: 32 }} />
-                    </Dropdown>
-                  </Space>
+                  <Checkbox aria-label={`选择 ${record.variableName}`} checked={selectedRowKeys.includes(record.id)}
+                    style={{ flexShrink: 0, marginRight: 12 }} onChange={event => setSelectedRowKeys(event.target.checked
+                      ? [...selectedRowKeys, record.id] : selectedRowKeys.filter(id => id !== record.id))} />
+                  <div style={{ minWidth: 0, flex: 1 }}>{renderName(record)}</div>
+                  {renderActions(record)}
                 </div>
-              </div>
+                <div><Text type="secondary">{record.appName ? `${record.appName} #${record.appId}` : appLabel(record.appId)}</Text></div>
+                <Space wrap style={{ marginTop: 8 }}>
+                  {getTypeTag(record.variableType)}{renderStatus(record)}<Text type="secondary">{formatTime(record.updatedAt)}</Text>
+                </Space>
+              </article>
             ))}
           </div>
-        ) : (
-          <Table
-            columns={columns}
-            dataSource={variables}
-            rowKey="id"
-            loading={loading}
-            size="middle"
-            rowSelection={{ selectedRowKeys, onChange: (keys) => setSelectedRowKeys(keys) }}
-            pagination={{
-              ...pagination,
-              showSizeChanger: true,
-              showTotal: (total) => `共 ${total} 条`,
-              onChange: (page, pageSize) => fetchVariables(page, pageSize),
-            }}
-            scroll={{ x: 1400 }}
-          />
-        )}
-
-        {/* 移动端分页 */}
-        {isMobile && pagination.total > 0 && (
-          <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <Pagination current={pagination.current} pageSize={pagination.pageSize} total={pagination.total} onChange={(page, pageSize) => fetchVariables(page, pageSize)} size="small" simple />
-          </div>
-        )}
-      </Space>
+        </Spin>
+      ) : (
+        <Table<AppVariable> columns={columns} dataSource={variables} rowKey="id" loading={loading} size="middle"
+          rowSelection={{ selectedRowKeys, hideSelectAll: true, preserveSelectedRowKeys: true, onChange: setSelectedRowKeys }}
+          pagination={false} tableLayout="fixed" scroll={{ x: 850 }} locale={{ emptyText: null }} />
+      )}
+      {!loadError && pagination.total > 0 && (
+        <div className="list-pager">
+          <Pagination {...pagination} showSizeChanger={!isMobile} simple={isMobile} disabled={loading}
+            size={isMobile ? 'small' : 'default'} onChange={(page, size) => fetchVariables(page, size)} />
+        </div>
+      )}
 
       {isMobile ? (
         <M5BottomSheet
@@ -917,207 +961,7 @@ const AppVariableManagementContent: React.FC = () => {
             </>
           }
         >
-          <Form
-            form={editForm}
-            layout="vertical"
-            colon={false}
-            initialValues={{
-              enabled: true,
-              required: false,
-              sortOrder: 0,
-              variableType: 'STRING',
-            }}
-          >
-            <Divider orientation="left" style={{ marginTop: 0 }}>基本信息</Divider>
-            <Row gutter={16}>
-              <Col span={24}>
-                <Form.Item
-                  label="应用"
-                  name="appId"
-                  rules={[{ required: true, message: '请选择应用' }]}
-                  tooltip="建议先在筛选中选好应用，再创建变量"
-                >
-                  <Select
-                    showSearch
-                    optionFilterProp="label"
-                    placeholder="选择应用"
-                    options={appOptions}
-                    disabled={!!editingVariable}
-                  />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Row gutter={16}>
-              <Col span={12}>
-                <Form.Item
-                  label="变量名"
-                  name="variableName"
-                  rules={[
-                    { required: true, message: '请输入变量名' },
-                  ]}
-                >
-                  <Input placeholder="如：API_URL" disabled={!!editingVariable} />
-                </Form.Item>
-              </Col>
-              <Col span={12}>
-                <Form.Item label="显示名" name="displayName" rules={[{ required: true, message: '请输入显示名' }]}>
-                  <Input placeholder="用于界面展示" />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Divider orientation="left">配置</Divider>
-            <Row gutter={16}>
-              <Col span={8}>
-                <Form.Item label="类型" name="variableType" rules={[{ required: true, message: '请选择类型' }]}>
-                  <Select options={VARIABLE_TYPE_OPTIONS} />
-                </Form.Item>
-              </Col>
-              <Col span={8}>
-                <Form.Item label="排序" name="sortOrder">
-                  <InputNumber min={0} placeholder="0" style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col span={8}>
-                <Form.Item label="启用" name="enabled">
-                  <Select
-                    options={[
-                      { value: true, label: '启用' },
-                      { value: false, label: '停用' },
-                    ]}
-                  />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Form.Item label="变量值" name="variableValue">
-              <TextArea
-                placeholder="STRING/NUMBER/BOOLEAN/JSON/ARRAY"
-                autoSize={{ minRows: 3, maxRows: 10 }}
-                style={{ fontFamily: 'Consolas, Monaco, monospace', backgroundColor: '#fafafa' }}
-              />
-            </Form.Item>
-            <div
-              style={{
-                marginTop: -6,
-                marginBottom: 12,
-                border: '1px solid #e5e7eb',
-                borderRadius: 8,
-                background: '#fafbfc',
-                padding: 12,
-              }}
-            >
-              <Row justify="space-between" align="middle" style={{ marginBottom: 10 }}>
-                <Button
-                  type="text"
-                  size="small"
-                  icon={templatePanelOpen ? <DownOutlined /> : <RightOutlined />}
-                  onClick={() => setTemplatePanelOpen((v) => !v)}
-                  style={{ paddingInline: 0, fontWeight: 600 }}
-                >
-                  快捷插入
-                </Button>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {templatePanelOpen ? '点击项可追加到变量值' : '点击左侧展开'}
-                </Text>
-              </Row>
-              {templatePanelOpen ? (
-                <>
-                  <Segmented
-                    size="small"
-                    block
-                    value={templateGroupTitle}
-                    options={VARIABLE_TEMPLATE_GROUPS.map((group) => ({ label: group.title, value: group.title }))}
-                    onChange={(value) => setTemplateGroupTitle(String(value))}
-                  />
-                  <div
-                    style={{
-                      marginTop: 10,
-                      maxHeight: 130,
-                      overflowY: 'auto',
-                      paddingRight: 4,
-                    }}
-                  >
-                    <Space size={[8, 8]} wrap>
-                      {activeTemplateGroup.items.map((item) => (
-                        <Tooltip key={item.token} title={`${item.description} | ${item.token}`}>
-                          <Tag
-                            color="blue"
-                            style={{
-                              cursor: 'pointer',
-                              userSelect: 'none',
-                              borderRadius: 4,
-                              paddingInline: 8,
-                            }}
-                            onClick={() => insertTemplateToVariableValue(item.token)}
-                          >
-                            {item.label}
-                          </Tag>
-                        </Tooltip>
-                      ))}
-                    </Space>
-                  </div>
-                </>
-              ) : null}
-            </div>
-            <div
-              style={{
-                marginTop: -6,
-                marginBottom: 12,
-                border: '1px dashed #d0d7de',
-                borderRadius: 8,
-                padding: 10,
-                background: '#fff',
-              }}
-            >
-              <Row justify="space-between" align="middle" style={{ marginBottom: 6 }}>
-                <Text strong style={{ fontSize: 13 }}>
-                  变量值渲染预览
-                </Text>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  原始值仍为 `${'{...}'}` 模板
-                </Text>
-              </Row>
-              <div style={{ minHeight: 26, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
-                {variableValuePreviewParts.length === 0 ? (
-                  <Text type="secondary">暂无内容</Text>
-                ) : (
-                  variableValuePreviewParts.map((part, idx) =>
-                    part.type === 'token' ? (
-                      <Tag key={`${part.value}-${idx}`} color="geekblue" style={{ marginInlineEnd: 4 }}>
-                        {part.value}
-                      </Tag>
-                    ) : (
-                      <span key={`${part.value}-${idx}`}>{part.value}</span>
-                    )
-                  )
-                )}
-              </div>
-            </div>
-
-            <Divider orientation="left">附加信息</Divider>
-            <Form.Item label="描述" name="description">
-              <TextArea placeholder="可选" autoSize={{ minRows: 2, maxRows: 6 }} />
-            </Form.Item>
-
-            <Row gutter={16}>
-              <Col span={12}>
-                <Form.Item label="标签" name="tags" tooltip="后端按字符串 like 查询">
-                  <Input placeholder="如：core,release（可选）" />
-                </Form.Item>
-              </Col>
-              <Col span={12}>
-                <Form.Item label="版本号" name="version">
-                  <Input placeholder="如：v1.0.0（可选）" />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Form.Item label="变更原因" name="changeReason" tooltip="用于历史记录备注（建议填写）">
-              <Input placeholder="如：上线配置/修复问题/调参等" />
-            </Form.Item>
-          </Form>
+          {variableForm}
         </M5BottomSheet>
       ) : (
         <Modal
@@ -1130,207 +974,7 @@ const AppVariableManagementContent: React.FC = () => {
           width={780}
           styles={{ body: { maxHeight: '70vh', overflowY: 'auto', paddingRight: 8 } }}
         >
-          <Form
-            form={editForm}
-            layout="vertical"
-            colon={false}
-            initialValues={{
-              enabled: true,
-              required: false,
-              sortOrder: 0,
-              variableType: 'STRING',
-            }}
-          >
-            <Divider orientation="left" style={{ marginTop: 0 }}>基本信息</Divider>
-            <Row gutter={16}>
-              <Col span={24}>
-                <Form.Item
-                  label="应用"
-                  name="appId"
-                  rules={[{ required: true, message: '请选择应用' }]}
-                  tooltip="建议先在筛选中选好应用，再创建变量"
-                >
-                  <Select
-                    showSearch
-                    optionFilterProp="label"
-                    placeholder="选择应用"
-                    options={appOptions}
-                    disabled={!!editingVariable}
-                  />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Row gutter={16}>
-              <Col span={12}>
-                <Form.Item
-                  label="变量名"
-                  name="variableName"
-                  rules={[
-                    { required: true, message: '请输入变量名' },
-                  ]}
-                >
-                  <Input placeholder="如：API_URL" disabled={!!editingVariable} />
-                </Form.Item>
-              </Col>
-              <Col span={12}>
-                <Form.Item label="显示名" name="displayName" rules={[{ required: true, message: '请输入显示名' }]}>
-                  <Input placeholder="用于界面展示" />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Divider orientation="left">配置</Divider>
-            <Row gutter={16}>
-              <Col span={8}>
-                <Form.Item label="类型" name="variableType" rules={[{ required: true, message: '请选择类型' }]}>
-                  <Select options={VARIABLE_TYPE_OPTIONS} />
-                </Form.Item>
-              </Col>
-              <Col span={8}>
-                <Form.Item label="排序" name="sortOrder">
-                  <InputNumber min={0} placeholder="0" style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col span={8}>
-                <Form.Item label="启用" name="enabled">
-                  <Select
-                    options={[
-                      { value: true, label: '启用' },
-                      { value: false, label: '停用' },
-                    ]}
-                  />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Form.Item label="变量值" name="variableValue">
-              <TextArea
-                placeholder="STRING/NUMBER/BOOLEAN/JSON/ARRAY"
-                autoSize={{ minRows: 3, maxRows: 10 }}
-                style={{ fontFamily: 'Consolas, Monaco, monospace', backgroundColor: '#fafafa' }}
-              />
-            </Form.Item>
-            <div
-              style={{
-                marginTop: -6,
-                marginBottom: 12,
-                border: '1px solid #e5e7eb',
-                borderRadius: 8,
-                background: '#fafbfc',
-                padding: 12,
-              }}
-            >
-              <Row justify="space-between" align="middle" style={{ marginBottom: 10 }}>
-                <Button
-                  type="text"
-                  size="small"
-                  icon={templatePanelOpen ? <DownOutlined /> : <RightOutlined />}
-                  onClick={() => setTemplatePanelOpen((v) => !v)}
-                  style={{ paddingInline: 0, fontWeight: 600 }}
-                >
-                  快捷插入
-                </Button>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  {templatePanelOpen ? '点击项可追加到变量值' : '点击左侧展开'}
-                </Text>
-              </Row>
-              {templatePanelOpen ? (
-                <>
-                  <Segmented
-                    size="small"
-                    block
-                    value={templateGroupTitle}
-                    options={VARIABLE_TEMPLATE_GROUPS.map((group) => ({ label: group.title, value: group.title }))}
-                    onChange={(value) => setTemplateGroupTitle(String(value))}
-                  />
-                  <div
-                    style={{
-                      marginTop: 10,
-                      maxHeight: 130,
-                      overflowY: 'auto',
-                      paddingRight: 4,
-                    }}
-                  >
-                    <Space size={[8, 8]} wrap>
-                      {activeTemplateGroup.items.map((item) => (
-                        <Tooltip key={item.token} title={`${item.description} | ${item.token}`}>
-                          <Tag
-                            color="blue"
-                            style={{
-                              cursor: 'pointer',
-                              userSelect: 'none',
-                              borderRadius: 4,
-                              paddingInline: 8,
-                            }}
-                            onClick={() => insertTemplateToVariableValue(item.token)}
-                          >
-                            {item.label}
-                          </Tag>
-                        </Tooltip>
-                      ))}
-                    </Space>
-                  </div>
-                </>
-              ) : null}
-            </div>
-            <div
-              style={{
-                marginTop: -6,
-                marginBottom: 12,
-                border: '1px dashed #d0d7de',
-                borderRadius: 8,
-                padding: 10,
-                background: '#fff',
-              }}
-            >
-              <Row justify="space-between" align="middle" style={{ marginBottom: 6 }}>
-                <Text strong style={{ fontSize: 13 }}>
-                  变量值渲染预览
-                </Text>
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  原始值仍为 `${'{...}'}` 模板
-                </Text>
-              </Row>
-              <div style={{ minHeight: 26, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
-                {variableValuePreviewParts.length === 0 ? (
-                  <Text type="secondary">暂无内容</Text>
-                ) : (
-                  variableValuePreviewParts.map((part, idx) =>
-                    part.type === 'token' ? (
-                      <Tag key={`${part.value}-${idx}`} color="geekblue" style={{ marginInlineEnd: 4 }}>
-                        {part.value}
-                      </Tag>
-                    ) : (
-                      <span key={`${part.value}-${idx}`}>{part.value}</span>
-                    )
-                  )
-                )}
-              </div>
-            </div>
-
-            <Divider orientation="left">附加信息</Divider>
-            <Form.Item label="描述" name="description">
-              <TextArea placeholder="可选" autoSize={{ minRows: 2, maxRows: 6 }} />
-            </Form.Item>
-
-            <Row gutter={16}>
-              <Col span={12}>
-                <Form.Item label="标签" name="tags" tooltip="后端按字符串 like 查询">
-                  <Input placeholder="如：core,release（可选）" />
-                </Form.Item>
-              </Col>
-              <Col span={12}>
-                <Form.Item label="版本号" name="version">
-                  <Input placeholder="如：v1.0.0（可选）" />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <Form.Item label="变更原因" name="changeReason" tooltip="用于历史记录备注（建议填写）">
-              <Input placeholder="如：上线配置/修复问题/调参等" />
-            </Form.Item>
-          </Form>
+          {variableForm}
         </Modal>
       )}
 
@@ -1340,7 +984,7 @@ const AppVariableManagementContent: React.FC = () => {
             <HistoryOutlined />
             <span>历史记录</span>
             {historyVariable ? (
-              <Tag color="blue" style={{ marginLeft: 8 }}>
+              <Tag color="blue" style={{ marginLeft: 8, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
                 {historyVariable.variableName}
               </Tag>
             ) : null}
@@ -1350,7 +994,22 @@ const AppVariableManagementContent: React.FC = () => {
         onClose={() => setHistoryVisible(false)}
         width={isMobile ? '100%' : 720}
       >
-        <Table
+        {isMobile ? (
+          <Spin spinning={historyLoading}>
+            {!historyLoading && historyRecords.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无历史记录" />}
+            {historyRecords.map(record => (
+              <article key={record.id} className="mgmt-mobile-card" style={{ overflowWrap: 'anywhere' }}>
+                <Space wrap>
+                  <Text strong>{{ CREATE: '新建', UPDATE: '更新', DELETE: '删除' }[record.operationType] ?? record.operationType}</Text>
+                  <Text type="secondary">{formatTime(record.operatedAt)}</Text>
+                </Space>
+                {record.changeReason && <div>{record.changeReason}</div>}
+              </article>
+            ))}
+            {historyPagination.total > historyPagination.pageSize && <Pagination simple {...historyPagination}
+              onChange={(page, size) => historyVariable && void fetchHistory(historyVariable, page, size)} />}
+          </Spin>
+        ) : <Table
           columns={historyColumns}
           dataSource={historyRecords}
           rowKey="id"
@@ -1364,197 +1023,36 @@ const AppVariableManagementContent: React.FC = () => {
               fetchHistory(historyVariable, page, pageSize);
             },
           }}
-        />
+        />}
       </Drawer>
 
-      {isMobile ? (
-        <M5BottomSheet
-          open={importVisible}
-          onClose={() => setImportVisible(false)}
-          title="导入变量配置（JSON）"
-          footer={
-            <>
-              <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => setImportVisible(false)}>取消</Button>
-              <Button type="primary" style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={handleImport}>导入</Button>
-            </>
-          }
-        >
-          <Text type="secondary">
-            导入会按变量名执行 upsert：已存在则更新，不存在则自动新增。
-          </Text>
-          <div style={{ height: 12 }} />
-          <div style={{ border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
-            <CodeMirror
-              value={importText}
-              height="320px"
-              extensions={[json()]}
-              theme="light"
-              style={{
-                fontSize: 14,
-                fontFamily: 'Consolas, Monaco, monospace',
-                fontWeight: 500,
-              }}
-              basicSetup={{
-                lineNumbers: true,
-                highlightActiveLine: true,
-                foldGutter: true,
-              }}
-              onChange={(value: string) => setImportText(value)}
-            />
+      <Modal title="导入变量配置（JSON）" open={importVisible} onOk={handleImport}
+        onCancel={() => { if (!importing) setImportVisible(false); }} confirmLoading={importing} cancelButtonProps={{ disabled: importing }}
+        okText="导入" cancelText="取消" width={800}
+        okButtonProps={{ disabled: !importAppId || !importText.trim() }}>
+        <Space direction="vertical" style={{ width: '100%' }} size={12}>
+          <Select disabled={importing} aria-label="导入应用" style={{ width: '100%' }} showSearch optionFilterProp="label" placeholder="选择导入应用"
+            value={importAppId} options={appOptions} onChange={setImportAppId} />
+          <Text type="secondary">同名变量将被更新，其余变量会新增。</Text>
+          <div style={{ border: '1px solid var(--line)', borderRadius: 8, overflow: 'hidden' }}>
+            <CodeMirror editable={!importing} value={importText} height="min(44dvh, 320px)" extensions={[json()]} theme="light"
+              basicSetup={{ lineNumbers: true, highlightActiveLine: true, foldGutter: true }} onChange={setImportText} />
           </div>
-        </M5BottomSheet>
-      ) : (
-        <Modal
-          title="导入变量配置（JSON）"
-          open={importVisible}
-          onOk={handleImport}
-          onCancel={() => setImportVisible(false)}
-          okText="导入"
-          cancelText="取消"
-          width={800}
-        >
-          <Text type="secondary">
-            导入会按变量名执行 upsert：已存在则更新，不存在则自动新增。
-          </Text>
-          <div style={{ height: 12 }} />
-          <div style={{ border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
-            <CodeMirror
-              value={importText}
-              height="320px"
-              extensions={[json()]}
-              theme="light"
-              style={{
-                fontSize: 14,
-                fontFamily: 'Consolas, Monaco, monospace',
-                fontWeight: 500,
-              }}
-              basicSetup={{
-                lineNumbers: true,
-                highlightActiveLine: true,
-                foldGutter: true,
-              }}
-              onChange={(value: string) => setImportText(value)}
-            />
+        </Space>
+      </Modal>
+      <Modal title="变量预览" open={previewVisible} onOk={copyPreview} okText="复制" cancelText="关闭" width={860}
+        okButtonProps={{ disabled: !previewText || previewLoading }} onCancel={() => setPreviewVisible(false)}>
+        <Select aria-label="预览应用" style={{ width: '100%', marginBottom: 12 }} showSearch optionFilterProp="label"
+          placeholder="选择预览应用" value={previewAppId ?? undefined} options={appOptions} onChange={id => void handlePreviewVariables(id)} />
+        {previewAppId && <Spin spinning={previewLoading}>
+          <div style={{ border: '1px solid var(--line)', borderRadius: 8, overflow: 'hidden' }}>
+            <CodeMirror value={previewText} height="min(50dvh, 360px)" extensions={[json()]} theme="light" editable={false}
+              basicSetup={{ lineNumbers: true, highlightActiveLine: true, foldGutter: true }} />
           </div>
-        </Modal>
-      )}
-
-      {isMobile ? (
-        <M5BottomSheet
-          open={previewVisible}
-          onClose={() => setPreviewVisible(false)}
-          title={previewAppId ? `变量预览（AppID: ${previewAppId}）` : '变量预览'}
-          footer={
-            <>
-              <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => setPreviewVisible(false)}>关闭</Button>
-              <Button type="primary" style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { navigator.clipboard.writeText(previewText || '').then(() => message.success('已复制到剪贴板')); }}>复制</Button>
-            </>
-          }
-        >
-          <Text type="secondary">以下为当前应用变量转换后的 JSON 预览。</Text>
-          <div style={{ height: 12 }} />
-          <div style={{ border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
-            <CodeMirror
-              value={previewText || (previewLoading ? '// 加载中...' : '{}')}
-              height="360px"
-              extensions={[json()]}
-              theme="light"
-              editable={false}
-              style={{
-                fontSize: 14,
-                fontFamily: 'Consolas, Monaco, monospace',
-                fontWeight: 500,
-              }}
-              basicSetup={{
-                lineNumbers: true,
-                highlightActiveLine: true,
-                foldGutter: true,
-              }}
-            />
-          </div>
-        </M5BottomSheet>
-      ) : (
-        <Modal
-          title={previewAppId ? `变量预览（AppID: ${previewAppId}）` : '变量预览'}
-          open={previewVisible}
-          onOk={() => {
-            navigator.clipboard.writeText(previewText || '').then(() => message.success('已复制到剪贴板'));
-          }}
-          onCancel={() => setPreviewVisible(false)}
-          okText="复制"
-          cancelText="关闭"
-          width={860}
-        >
-          <Text type="secondary">以下为当前应用变量转换后的 JSON 预览。</Text>
-          <div style={{ height: 12 }} />
-          <div style={{ border: '1px solid #d9d9d9', borderRadius: 8, overflow: 'hidden' }}>
-            <CodeMirror
-              value={previewText || (previewLoading ? '// 加载中...' : '{}')}
-              height="360px"
-              extensions={[json()]}
-              theme="light"
-              editable={false}
-              style={{
-                fontSize: 14,
-                fontFamily: 'Consolas, Monaco, monospace',
-                fontWeight: 500,
-              }}
-              basicSetup={{
-                lineNumbers: true,
-                highlightActiveLine: true,
-                foldGutter: true,
-              }}
-            />
-          </div>
-        </Modal>
-      )}
-
-      {isMobile ? (
-        <M5BottomSheet
-          open={exportVisible}
-          onClose={() => setExportVisible(false)}
-          title="导出变量配置（JSON）"
-          footer={
-            <>
-              <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => setExportVisible(false)}>关闭</Button>
-              <Button type="primary" style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { navigator.clipboard.writeText(exportText || '').then(() => message.success('已复制到剪贴板')); }}>复制</Button>
-            </>
-          }
-        >
-          <Text type="secondary">你可以复制后保存到本地，或作为导入模板。</Text>
-          <div style={{ height: 12 }} />
-          <TextArea
-            value={exportText}
-            readOnly
-            autoSize={{ minRows: 12, maxRows: 18 }}
-            style={{ fontFamily: 'Consolas, Monaco, monospace' }}
-          />
-        </M5BottomSheet>
-      ) : (
-        <Modal
-          title="导出变量配置（JSON）"
-          open={exportVisible}
-          onOk={() => {
-            navigator.clipboard.writeText(exportText || '').then(() => message.success('已复制到剪贴板'));
-          }}
-          onCancel={() => setExportVisible(false)}
-          okText="复制"
-          cancelText="关闭"
-          width={800}
-        >
-          <Text type="secondary">你可以复制后保存到本地，或作为导入模板。</Text>
-          <div style={{ height: 12 }} />
-          <TextArea
-            value={exportText}
-            readOnly
-            autoSize={{ minRows: 12, maxRows: 18 }}
-            style={{ fontFamily: 'Consolas, Monaco, monospace' }}
-          />
-        </Modal>
-      )}
-    </Card>
+        </Spin>}
+      </Modal>
+    </section>
   );
 };
 
 export default AppVariableManagementContent;
-

@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
-  Card,
+  Tabs,
   Checkbox,
   Typography,
-  Tooltip,
+  Spin,
+  Popover,
   Space,
   Button,
   Table,
@@ -18,8 +19,7 @@ import {
   Row,
   Col,
   Dropdown,
-  Badge,
-  Popover,
+
   Pagination,
   Grid,
   type MenuProps,
@@ -31,13 +31,13 @@ import {
   DeleteOutlined,
   ReloadOutlined,
   MoreOutlined,
+  ClockCircleOutlined,
   LockOutlined,
   StopOutlined,
   DisconnectOutlined,
   MobileOutlined,
   CrownOutlined,
-  FilterOutlined,
-  ClockCircleOutlined,
+
 } from '@ant-design/icons';
 import {
   getAppUserList,
@@ -68,38 +68,17 @@ import { getApplicationList, type Application } from '../services/applicationSer
 import M5BottomSheet from './M5BottomSheet';
 import { getErrorMessage } from '../services/apiResponse';
 
+import { ListEmpty, ListFilters, ListHeading, ListSearch, SelectionBar } from './ManagementList';
+import { MemberLabel, OnlineLabel, UserSummary } from './UserSummary';
+import { applicationScope } from '../utils/applicationScope';
+import './AppUserManagementContent.css';
+
 type AppUserFormValues = Omit<AppUserDTO, 'memberExpiresAt'> & { memberExpiresAt?: string | Dayjs };
 type DurationFormValues = { unit?: MemberExtendUnit; amount?: number; days?: number; appId?: number };
 type UserFilterFormValues = AppUserQueryDTO & { expiresFilter?: 'not_expired' | 'expired' | 'permanent' };
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 const { Option } = Select;
-
-function formatOnlineSeconds(sec?: number | null): string {
-  if (sec == null || sec < 0) return '-';
-  const h = Math.floor(sec / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  const s = Math.floor(sec % 60);
-  if (h > 0) return `${h}时${m}分`;
-  if (m > 0) return `${m}分${s}秒`;
-  return `${s}秒`;
-}
-
-function getUserAvatar(record: AppUser): string {
-  if (record.avatarUrl) {
-    return record.avatarUrl;
-  }
-  if (record.email && record.email.endsWith('@qq.com')) {
-    const qqNumber = record.email.split('@')[0];
-    return `http://q.qlogo.cn/headimg_dl?dst_uin=${qqNumber}&spec=640&img_type=jpg`;
-  }
-  return '';
-}
-
-function getUserInitial(record: AppUser): string {
-  const name = record.nickname || record.username;
-  return name ? name.charAt(0).toUpperCase() : '?';
-}
 
 const AppUserManagementContent: React.FC = () => {
   const screens = Grid.useBreakpoint();
@@ -122,7 +101,7 @@ const AppUserManagementContent: React.FC = () => {
   const [batchSubtractVisible, setBatchSubtractVisible] = useState(false);
   const [notExpiredAddVisible, setNotExpiredAddVisible] = useState(false);
   const [notExpiredSubtractVisible, setNotExpiredSubtractVisible] = useState(false);
-  const [selectedBatchAction, setSelectedBatchAction] = useState<string>();
+  const [detailId, setDetailId] = useState<number>();
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [memberExpModalVisible, setMemberExpModalVisible] = useState(false);
   const [memberExpUser, setMemberExpUser] = useState<AppUser | null>(null);
@@ -139,19 +118,19 @@ const AppUserManagementContent: React.FC = () => {
     pageSize: 10,
     total: 0,
   });
-  const [filters, setFilters] = useState<AppUserQueryDTO>({});
+  const [filters, setFilters] = useState<AppUserQueryDTO>(applicationScope);
   const [usernameInput, setUsernameInput] = useState('');
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
 
   const batchActionOptions = [
-    { label: '批量加时（选中用户）', value: 'batch-add' },
-    { label: '批量扣时（选中用户）', value: 'batch-subtract' },
-    { label: '批量下线（选中用户）', value: 'batch-kick' },
-    { label: '批量封禁（选中用户）', value: 'batch-ban' },
-    { label: '批量解禁（选中用户）', value: 'batch-unban' },
+    { label: '批量加时', value: 'batch-add' },
+    { label: '批量扣时', value: 'batch-subtract' },
+    { label: '批量下线', value: 'batch-kick' },
+    { label: '批量封禁', value: 'batch-ban' },
+    { label: '批量解禁', value: 'batch-unban' },
     { label: '未到期批量加时（按应用）', value: 'app-not-expired-add' },
     { label: '未到期批量扣时（按应用）', value: 'app-not-expired-subtract' },
-    { label: '批量删除（选中用户）', value: 'batch-delete' },
+    { label: '批量删除', value: 'batch-delete' },
   ];
 
   const activeAdvancedFilterCount = [
@@ -178,7 +157,9 @@ const AppUserManagementContent: React.FC = () => {
   };
 
   // 获取用户列表
+  const listRequest = useRef(0);
   const fetchUsers = async (page = 1, size = 10, filterParams: AppUserQueryDTO = {}) => {
+    const request = ++listRequest.current;
     setLoading(true);
     try {
       const result = await getAppUserList({
@@ -187,6 +168,7 @@ const AppUserManagementContent: React.FC = () => {
         ...filterParams,
       });
 
+      if (request !== listRequest.current) return;
       if (result.code === 200 && result.data) {
         setUsers(result.data.records || []);
         setPagination({
@@ -196,16 +178,17 @@ const AppUserManagementContent: React.FC = () => {
         });
       }
     } catch (error) {
+      if (request !== listRequest.current) return;
       message.error('获取用户列表失败');
       console.error('获取用户列表失败:', error);
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchApplications();
-    fetchUsers();
+    fetchUsers(1, 10, applicationScope());
   }, []);
 
   useEffect(() => {
@@ -273,15 +256,9 @@ const AppUserManagementContent: React.FC = () => {
       delete next.banned;
     }
 
-    if (v.memberStatus) {
-      next.memberStatus = v.memberStatus;
-    } else {
-      delete next.memberStatus;
-    }
-
     if (v.expiresFilter) {
       next.memberStatus = v.expiresFilter === 'not_expired' ? 'ACTIVE' : v.expiresFilter === 'permanent' ? 'PERMANENT' : 'EXPIRED';
-    } else if (!v.memberStatus) {
+    } else {
       delete next.memberStatus;
     }
 
@@ -292,6 +269,7 @@ const AppUserManagementContent: React.FC = () => {
     }
 
     setFilters(next);
+    setSelectedRowKeys([]);
     fetchUsers(1, pagination.pageSize, next);
     setFilterPopoverOpen(false);
   };
@@ -309,6 +287,7 @@ const AppUserManagementContent: React.FC = () => {
     delete next.memberStatus;
     delete next.online;
     setFilters(next);
+    setSelectedRowKeys([]);
     fetchUsers(1, pagination.pageSize, next);
   };
 
@@ -321,6 +300,7 @@ const AppUserManagementContent: React.FC = () => {
       delete next.keyword;
     }
     setFilters(next);
+    setSelectedRowKeys([]);
     fetchUsers(1, pagination.pageSize, next);
   };
 
@@ -348,6 +328,7 @@ const AppUserManagementContent: React.FC = () => {
       });
     } else {
       form.resetFields();
+      if (filters.appId) form.setFieldValue('appId', filters.appId);
     }
   };
 
@@ -651,7 +632,7 @@ const AppUserManagementContent: React.FC = () => {
     }
     Modal.confirm({
       title: '确认批量下线',
-      content: `确定要下线当前勾选的 ${selectedRowKeys.length} 位用户吗？客户端将收到 MEMBER_EXPIRED。`,
+      content: `确定要下线当前勾选的 ${selectedRowKeys.length} 位用户吗？`,
       okText: '下线',
       cancelText: '取消',
       okType: 'danger',
@@ -765,7 +746,7 @@ const AppUserManagementContent: React.FC = () => {
     }
   };
 
-  const handleBatchActionConfirm = () => {
+  const handleBatchActionConfirm = (selectedBatchAction: string) => {
     switch (selectedBatchAction) {
       case 'batch-add':
         openBatchExtendModal();
@@ -876,7 +857,7 @@ const AppUserManagementContent: React.FC = () => {
   const handleKickWs = (userId: number, username: string) => {
     Modal.confirm({
       title: '确认下线',
-      content: `确定要强制下线用户 "${username}" 吗？客户端将收到 MEMBER_EXPIRED。`,
+      content: `确定要强制下线用户 "${username}" 吗？`,
       okText: '下线',
       cancelText: '取消',
       okType: 'danger',
@@ -966,677 +947,126 @@ const AppUserManagementContent: React.FC = () => {
     ],
   });
 
-  // 表格列定义
+  const applyScope = (patch: AppUserQueryDTO) => {
+    const next = { ...filters, ...patch };
+    setFilters(next);
+    setSelectedRowKeys([]);
+    void fetchUsers(1, pagination.pageSize, next);
+  };
+  const userActions = (record: AppUser) => (
+    <Dropdown menu={getActionMenu(record)} trigger={['click']}>
+      <Button aria-label={`${record.username} 的更多操作`} type="text" icon={<MoreOutlined />} />
+    </Dropdown>
+  );
   const columns = [
-    {
-      title: '用户名',
-      dataIndex: 'username',
-      key: 'username',
-      width: 180,
-      render: (_: string, record: AppUser) => {
-        const avatarUrl = getUserAvatar(record);
-        const initial = getUserInitial(record);
-        return (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{
-              width: 28,
-              height: 28,
-              borderRadius: '50%',
-              background: avatarUrl ? 'transparent' : '#1890ff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#fff',
-              fontSize: 12,
-              fontWeight: 500,
-              flexShrink: 0,
-              overflow: 'hidden',
-            }}>
-              {avatarUrl ? (
-                <img
-                  src={avatarUrl}
-                  alt={record.username}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).style.display = 'none';
-                    (e.target as HTMLImageElement).parentElement!.innerHTML = initial;
-                  }}
-                />
-              ) : (
-                initial
-              )}
-            </div>
-            <Text
-              strong
-              copyable={{ text: record.username, tooltips: ['复制用户名', '已复制'] }}
-              ellipsis={{ tooltip: record.username }}
-              style={{ display: 'block', maxWidth: 110 }}
-            >
-              {record.username}
-            </Text>
-          </div>
-        );
-      },
-    },
-    {
-      title: '昵称',
-      dataIndex: 'nickname',
-      key: 'nickname',
-      width: 120,
-      render: (text: string) => text || '-',
-    },
-    {
-      title: '邮箱',
-      dataIndex: 'email',
-      key: 'email',
-      width: 200,
-      render: (text: string) => text || '-',
-    },
-    {
-      title: '手机号',
-      dataIndex: 'phone',
-      key: 'phone',
-      width: 130,
-      render: (text: string) => text || '-',
-    },
-    {
-      title: '所属应用',
-      dataIndex: 'appName',
-      key: 'appName',
-      width: 150,
-      render: (text: string) => <Tag color="blue">{text || '-'}</Tag>,
-    },
-    {
-      title: '创建来源',
-      key: 'creatorType',
-      width: 200,
-      render: (_: unknown, record: AppUser) => {
-        if (record.creatorType === 'AGENT') {
-          return <Text>{record.agentDisplayName || '-'}</Text>;
-        }
-        return <Tag color="blue">自己创建</Tag>;
-      },
-    },
-    {
-      title: '绑定设备',
-      dataIndex: 'bindingCount',
-      key: 'bindingCount',
-      width: 100,
-      align: 'center' as const,
-      render: (count: number, record: AppUser) => (
-        <Button
-          type="link"
-          size="small"
-          onClick={() => handleOpenBindingsModal(record.id, record.username)}
-          style={{ padding: 0 }}
-        >
-          <Tag color={count > 0 ? 'green' : 'default'}>{count || 0}</Tag>
-        </Button>
-      ),
-    },
-    {
-      title: '封禁',
-      key: 'banStatus',
-      width: 88,
-      align: 'center' as const,
-      render: (_: unknown, record: AppUser) =>
-        record.isBanned ? (
-          <Tag color="red">已封禁</Tag>
-        ) : (
-          <Tag color="default">正常</Tag>
-        ),
-    },
-    {
-      title: '会员',
-      key: 'member',
-      width: 156,
-      render: (_: unknown, record: AppUser) => {
-        const active = record.memberActive;
-        const exp = record.memberExpiresAt;
-        return (
-          <div style={{ minWidth: 0, lineHeight: 1.45 }}>
-            <Tag color={active ? 'gold' : exp ? 'default' : 'blue'} style={{ marginInlineEnd: 0 }}>
-              {active ? '会员有效' : exp ? '已过期' : '未开通'}
-            </Tag>
-            {exp ? (
-              <div style={{ marginTop: 6 }}>
-                <Text type="secondary" style={{ fontSize: 12, display: 'block', whiteSpace: 'nowrap' }}>
-                  到期 {dayjs(exp).format('YYYY-MM-DD HH:mm')}
-                </Text>
-              </div>
-            ) : null}
-          </div>
-        );
-      },
-    },
-    {
-      title: '试用',
-      key: 'trial',
-      width: 156,
-      render: (_: unknown, record: AppUser) => {
-        const applied = !!record.trialApplied;
-        const active = !!record.trialActive;
-        const exp = record.trialExpiresAt;
-        return (
-          <div style={{ minWidth: 0, lineHeight: 1.45 }}>
-            <Tag color={!applied ? 'default' : active ? 'success' : 'warning'} style={{ marginInlineEnd: 0 }}>
-              {!applied ? '未申请' : active ? '试用有效' : '已过期'}
-            </Tag>
-            {exp ? (
-              <div style={{ marginTop: 6 }}>
-                <Text type="secondary" style={{ fontSize: 12, display: 'block', whiteSpace: 'nowrap' }}>
-                  到期 {dayjs(exp).format('YYYY-MM-DD HH:mm')}
-                </Text>
-              </div>
-            ) : null}
-          </div>
-        );
-      },
-    },
-    {
-      title: '在线状态',
-      dataIndex: 'online',
-      key: 'online',
-      width: 120,
-      align: 'center' as const,
-      render: (online: boolean | undefined, record: AppUser) => (
-        <Space direction="vertical" size={0} style={{ fontSize: 11 }}>
-          <Tooltip title="WS 为实时连接；HTTP 为最近 5 分钟成功登录，不累计在线时长">
-            <Tag color={(online ?? record.wsOnline) ? 'success' : 'default'}>
-              {record.wsOnline ? 'WS 在线' : record.httpOnline ? 'HTTP 近期在线' : '离线'}
-            </Tag>
-          </Tooltip>
-          {record.wsOnline && record.wsSessionCount != null && record.wsSessionCount > 1 ? (
-            <Text type="secondary">{record.wsSessionCount} 会话</Text>
-          ) : null}
-        </Space>
-      ),
-    },
-    {
-      title: 'WS 在线时长',
-      dataIndex: 'wsOnlineSeconds',
-      key: 'wsOnlineSeconds',
-      width: 140,
-      align: 'center' as const,
-      render: (_: unknown, record: AppUser) => (
-        <Space direction="vertical" size={0} style={{ fontSize: 11 }}>
-          <Text style={{ fontSize: 12 }}>
-            {record.wsOnline ? formatOnlineSeconds(record.wsOnlineSeconds) : '-'}
-          </Text>
-          <Text type="secondary" style={{ fontSize: 11 }}>
-            今日 {formatOnlineSeconds(record.wsTodayOnlineSeconds)}
-          </Text>
-        </Space>
-      ),
-    },
-    {
-      title: '登录次数',
-      dataIndex: 'loginCount',
-      key: 'loginCount',
-      width: 100,
-      align: 'center' as const,
-      render: (count: number) => <Text>{count || 0}</Text>,
-    },
-    {
-      title: '最后登录',
-      dataIndex: 'lastLoginAt',
-      key: 'lastLoginAt',
-      width: 160,
-      render: (text: string) => (
-        text ? (
-          <Text style={{ fontSize: 12 }}>
-            {new Date(text).toLocaleString('zh-CN', {
-              year: 'numeric',
-              month: '2-digit',
-              day: '2-digit',
-              hour: '2-digit',
-              minute: '2-digit'
-            })}
-          </Text>
-        ) : '-'
-      ),
-    },
-    {
-      title: '最后登录IP',
-      dataIndex: 'lastLoginIp',
-      key: 'lastLoginIp',
-      width: 200,
-      render: (ip: string) =>
-        ip ? (
-          <Popover
-            trigger="click"
-            placement="topLeft"
-            content={
-              <div style={{ maxWidth: 420 }}>
-                <Text
-                  copyable={{ text: ip, tooltips: ['复制IP', '已复制'] }}
-                  style={{ fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace', fontSize: 12 }}
-                >
-                  {ip}
-                </Text>
-              </div>
-            }
-          >
-            <Text
-              copyable={{ text: ip, tooltips: ['复制IP', '已复制'] }}
-              ellipsis={{ tooltip: '点击查看完整IP' }}
-              style={{
-                display: 'block',
-                maxWidth: '100%',
-                fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
-                fontSize: 12,
-                cursor: 'pointer',
-              }}
-            >
-              {ip}
-            </Text>
-          </Popover>
-        ) : (
-          '-'
-        ),
-    },
-    {
-      title: 'IP区域',
-      dataIndex: 'lastLoginIpRegion',
-      key: 'lastLoginIpRegion',
-      width: 170,
-      ellipsis: true as const,
-      render: (text: string) => text || '-',
-    },
-    {
-      title: '最后登录设备',
-      dataIndex: 'lastDeviceId',
-      key: 'lastDeviceId',
-      width: 200,
-      ellipsis: true,
-      render: (id: string) =>
-        id ? (
-          <Popover
-            trigger="click"
-            placement="topLeft"
-            content={
-              <div style={{ maxWidth: 520 }}>
-                <Text
-                  copyable={{ text: id, tooltips: ['复制设备 ID', '已复制'] }}
-                  style={{ fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace', fontSize: 12 }}
-                >
-                  {id}
-                </Text>
-              </div>
-            }
-          >
-            <Text
-              copyable={{ text: id, tooltips: ['复制设备 ID', '已复制'] }}
-              ellipsis={{ tooltip: '点击查看完整设备 ID' }}
-              style={{
-                display: 'block',
-                maxWidth: '100%',
-                fontSize: 12,
-                fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace',
-                lineHeight: 1.45,
-                cursor: 'pointer',
-              }}
-            >
-              {id}
-            </Text>
-          </Popover>
-        ) : (
-          '-'
-        ),
-    },
-    {
-      title: '创建时间',
-      dataIndex: 'createdAt',
-      key: 'createdAt',
-      width: 160,
-      render: (text: string) => (
-        <Text style={{ fontSize: 12 }}>
-          {new Date(text).toLocaleString('zh-CN', {
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit'
-          })}
-        </Text>
-      ),
-    },
-    {
-      title: '操作',
-      key: 'action',
-      width: 80,
-      fixed: 'right' as const,
-      render: (_: unknown, record: AppUser) => (
-        <Dropdown menu={getActionMenu(record)} trigger={['click']}>
-          <Button type="text" icon={<MoreOutlined />} />
-        </Dropdown>
-      ),
-    },
-  ];
-
-  const MOBILE_VISIBLE_KEYS = ['username', 'member', 'online', 'action'];
-  const displayColumns = isMobile
-    ? columns.filter((c) => MOBILE_VISIBLE_KEYS.includes(c.key as string))
-    : columns;
-
-  const mobileUserCard = (record: AppUser) => {
-    const avatarUrl = getUserAvatar(record);
-    const initial = getUserInitial(record);
-
-    // 状态颜色
-    const statusColor = record.isBanned ? '#ff4d4f' : (record.online ?? record.wsOnline) ? '#52c41a' : '#d9d9d9';
-
-    return (
-      <div
-        key={record.id}
-        className="appuser-mobile-card"
-        style={{ borderLeft: `3px solid ${statusColor}` }}
-      >
-        <Checkbox aria-label={`选择用户 ${record.username}`} checked={selectedRowKeys.includes(record.id)}
-          onChange={event => setSelectedRowKeys(keys => event.target.checked ? [...keys, record.id] : keys.filter(key => key !== record.id))}
-          style={{ marginBottom: 10 }}>选择</Checkbox>
-        {/* Row 1: Avatar + Name + Tags + Menu */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div className="appuser-mobile-avatar" style={{
-            background: avatarUrl ? 'transparent' : '#1890ff',
-          }}>
-            {avatarUrl ? (
-              <img
-                src={avatarUrl}
-                alt={record.username}
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                onError={(e) => {
-                  (e.target as HTMLImageElement).style.display = 'none';
-                  (e.target as HTMLImageElement).parentElement!.innerHTML = initial;
-                }}
-              />
-            ) : (
-              initial
-            )}
-          </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-              <Text strong ellipsis style={{ fontSize: 14, maxWidth: 120 }}>{record.username}</Text>
-              {record.isBanned && <Tag color="red" className="appuser-mobile-tag">封禁</Tag>}
-              {(record.online ?? record.wsOnline) && <Tag color="success" className="appuser-mobile-tag">{record.wsOnline ? 'WS 在线' : 'HTTP 近期在线'}</Tag>}
-              {record.appName && <Tag color="blue" className="appuser-mobile-tag">{record.appName}</Tag>}
-            </div>
-          </div>
-          <Dropdown menu={getActionMenu(record)} trigger={['click']}>
-            <Button type="text" size="small" icon={<MoreOutlined />} style={{ flexShrink: 0, width: 32, height: 32 }} />
-          </Dropdown>
-        </div>
-
-        {/* Row 2: Meta info */}
-        <div className="appuser-mobile-meta">
-          {record.nickname && <span>{record.nickname}</span>}
-          {record.memberExpiresAt && (
-            <span className={record.memberActive ? 'appuser-meta-active' : 'appuser-meta-expired'}>
-              会员{record.memberActive ? '有效' : '已过期'} {dayjs(record.memberExpiresAt).format('MM/DD')}
-            </span>
-          )}
-          {record.bindingCount != null && record.bindingCount > 0 && <span>绑定 {record.bindingCount} 台</span>}
-          {record.loginCount > 0 && <span>登录 {record.loginCount} 次</span>}
-        </div>
+    { title: '账号 / 邮箱', key: 'username', render: (_: unknown, user: AppUser) => (
+      <div className="user-account">
+        <Text strong ellipsis={{ tooltip: user.username }} copyable={{ text: user.username }}>{user.username}</Text>
+        {user.isBanned && <Tag color="error">封禁</Tag>}
+        <small title={user.email}>{user.email || user.nickname || '—'}</small>
       </div>
-    );
+    ) },
+    { title: '所属应用', dataIndex: 'appName', ellipsis: true, width: '17%' },
+    { title: '会员状态', key: 'membership', width: '17%', render: (_: unknown, user: AppUser) => <MemberLabel user={user} /> },
+    { title: '在线状态', key: 'presence', width: 108, render: (_: unknown, user: AppUser) => <OnlineLabel user={user} /> },
+    { title: '最近登录', dataIndex: 'lastLoginAt', width: 132, render: (value?: string) => value ? <span title={value.replace('T', ' ')}>{dayjs(value).format('MM-DD HH:mm')}</span> : '暂无记录' },
+    { title: '操作', key: 'action', width: 110, fixed: 'right' as const, render: (_: unknown, user: AppUser) => <>
+      <Button type="link" onClick={() => setDetailId(user.id)}>详情</Button>{userActions(user)}
+    </> },
+  ];
+  const empty = <ListEmpty label="用户" filtered={!!activeAdvancedFilterCount || !!filters.keyword}
+    onCreate={() => handleOpenModal()} onReset={handleAdvancedFilterReset} />;
+  const mobileUserCard = (user: AppUser) => {
+    const selected = selectedRowKeys.includes(user.id);
+    return <div className={`user-row${selected ? ' selected' : ''}`} key={user.id}>
+      <Checkbox aria-label={`选择用户 ${user.username}`} checked={selected}
+        onChange={e => setSelectedRowKeys(keys => e.target.checked ? [...keys, user.id] : keys.filter(key => key !== user.id))} />
+      <button className="user-row-body" type="button" onClick={() => setDetailId(user.id)}>
+        <span><strong>{user.username}</strong>{user.isBanned ? <Tag color="error">封禁</Tag> : <OnlineLabel user={user} />}</span>
+        <span><span className="user-app">{user.appName || `应用 ${user.appId}`}</span><MemberLabel user={user} /></span>
+      </button>
+      {userActions(user)}
+    </div>;
   };
 
   return (
-    <Card style={isMobile ? { padding: 0 } : undefined} styles={isMobile ? { body: { padding: 12 } } : undefined}>
-      <Space direction="vertical" size={isMobile ? 'middle' : 'large'} style={{ width: '100%' }}>
-        {/* 标题和操作栏 */}
-        <div style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: isMobile ? 12 : 16,
-        }}>
-          <Title level={isMobile ? 5 : 4} style={{ margin: 0, whiteSpace: 'nowrap' }}>终端用户管理</Title>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            <Button
-              size={isMobile ? 'small' : 'middle'}
-              icon={<ReloadOutlined />}
-              onClick={() => fetchUsers(pagination.current, pagination.pageSize, filters)}
-             
-            >
-              刷新
-            </Button>
-            <Button
-              type="primary"
-              size={isMobile ? 'small' : 'middle'}
-              icon={<PlusOutlined />}
-              onClick={() => handleOpenModal()}
-             
-            >
-              创建
-            </Button>
-          </div>
-        </div>
-
-        {/* 主搜索（用户名）+ 高级筛选 */}
-        <div style={isMobile ? { display: 'flex', gap: 8, alignItems: 'center' } : undefined}>
-          {isMobile ? (
-            <>
-              <Input
-                size="small"
-                placeholder="搜索用户名"
-                allowClear
-                value={usernameInput}
-                onChange={(e) => setUsernameInput(e.target.value)}
-                onPressEnter={() => applyUsernameSearch()}
-                style={{ flex: 1, minWidth: 0 }}
-              />
-              <Button type="primary" onClick={() => applyUsernameSearch()} style={{ flexShrink: 0 }}>搜索</Button>
-              <Badge count={activeAdvancedFilterCount} size="small" offset={[-2, 2]}>
-                <Button icon={<FilterOutlined />} style={{ flexShrink: 0 }} onClick={() => { setFilterPopoverOpen(true); syncListFilterFormFromFilters(); }}>筛选</Button>
-              </Badge>
-              <M5BottomSheet open={filterPopoverOpen} onClose={() => setFilterPopoverOpen(false)} title="筛选条件" footer={<><Button onClick={handleAdvancedFilterReset} style={{ flex: 1, height: 44, borderRadius: 10 }}>重置</Button><Button type="primary" onClick={() => { void handleAdvancedFilterQuery(); setFilterPopoverOpen(false); }} style={{ flex: 2, height: 44, borderRadius: 10 }}>查询</Button></>}>
-                <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
-                  <Row gutter={12}>
-                    <Col span={12}>
-                      <Form.Item label="应用" name="appId">
-                        <Select allowClear placeholder="选择应用" options={applications.map((app) => ({ label: app.appName, value: app.id }))} />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="用户名" name="username">
-                        <Input allowClear placeholder="模糊查询" />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="昵称" name="nickname">
-                        <Input allowClear placeholder="模糊查询" />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="邮箱" name="email">
-                        <Input allowClear placeholder="模糊查询" />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="手机号" name="phone">
-                        <Input allowClear placeholder="模糊查询" />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="封禁状态" name="banned">
-                        <Select allowClear placeholder="选择状态" options={[{ label: '已封禁', value: true }, { label: '正常', value: false }]} />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="会员状态" name="expiresFilter">
-                        <Select allowClear placeholder="到期状态" options={[{ label: '未到期', value: 'not_expired' }, { label: '已到期', value: 'expired' }, { label: '永久', value: 'permanent' }]} />
-                      </Form.Item>
-                    </Col>
-                    <Col span={12}>
-                      <Form.Item label="在线状态" name="online">
-                        <Select allowClear placeholder="在线状态" options={[{ label: '在线', value: true }, { label: '离线', value: false }]} />
-                      </Form.Item>
-                    </Col>
-                  </Row>
-                </Form>
-              </M5BottomSheet>
-            </>
-          ) : (
-            <Space size={12}>
-              <Space.Compact style={{ width: 360, maxWidth: 'calc(100vw - 120px)' }}>
-                <Input placeholder="搜索用户名" allowClear value={usernameInput} onChange={(e) => setUsernameInput(e.target.value)} onPressEnter={() => applyUsernameSearch()} style={{ minWidth: 0 }} />
-                <Button type="primary" onClick={() => applyUsernameSearch()}>搜索</Button>
-              </Space.Compact>
-              <Popover
-                trigger="click"
-                placement="bottomLeft"
-                open={filterPopoverOpen}
-                onOpenChange={(open) => { setFilterPopoverOpen(open); if (open) syncListFilterFormFromFilters(); }}
-                content={
-                  <div style={{ width: 420, maxWidth: '90vw' }}>
-                    <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
-                      <Row gutter={16}>
-                        <Col span={12}>
-                          <Form.Item label="应用" name="appId">
-                            <Select allowClear placeholder="选择应用" options={applications.map((app) => ({ label: app.appName, value: app.id }))} />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="用户名" name="username">
-                            <Input allowClear placeholder="模糊查询" />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="昵称" name="nickname">
-                            <Input allowClear placeholder="模糊查询" />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="邮箱" name="email">
-                            <Input allowClear placeholder="模糊查询" />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="手机号" name="phone">
-                            <Input allowClear placeholder="模糊查询" />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="封禁状态" name="banned">
-                            <Select allowClear placeholder="选择状态" options={[{ label: '已封禁', value: true }, { label: '正常', value: false }]} />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="会员状态" name="expiresFilter">
-                            <Select allowClear placeholder="到期状态" options={[{ label: '未到期', value: 'not_expired' }, { label: '已到期', value: 'expired' }, { label: '永久', value: 'permanent' }]} />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12}>
-                          <Form.Item label="在线状态" name="online">
-                            <Select allowClear placeholder="在线状态" options={[{ label: '在线', value: true }, { label: '离线', value: false }]} />
-                          </Form.Item>
-                        </Col>
-                      </Row>
-                      <Row justify="end" gutter={8} style={{ marginTop: 8 }}>
-                        <Col><Button onClick={handleAdvancedFilterReset}>重置</Button></Col>
-                        <Col><Button type="primary" onClick={() => void handleAdvancedFilterQuery()}>查询</Button></Col>
-                      </Row>
-                    </Form>
-                  </div>
-                }
-              >
-                <Badge count={activeAdvancedFilterCount} size="small" offset={[-2, 2]}>
-                  <Button icon={<FilterOutlined />}>筛选</Button>
-                </Badge>
-              </Popover>
-            </Space>
-          )}
-        </div>
-
-        <Space wrap>
-          <Checkbox aria-label="全选本页" disabled={!users.length || loading}
-            checked={users.length > 0 && users.every(user => selectedRowKeys.includes(user.id))}
-            indeterminate={users.some(user => selectedRowKeys.includes(user.id)) && !users.every(user => selectedRowKeys.includes(user.id))}
-            onChange={event => setSelectedRowKeys(keys => event.target.checked
-              ? Array.from(new Set([...keys, ...users.map(user => user.id)]))
-              : keys.filter(key => !users.some(user => user.id === key)))}>全选本页</Checkbox>
-          {selectedRowKeys.length > 0 && <Button type="link" onClick={() => setSelectedRowKeys([])}>清空选择</Button>}
-        </Space>
-        {/* 用户列表 */}
-        {isMobile ? (
-          <div className="appuser-mobile-list">
-            {loading ? (
-              <div style={{ padding: 40, textAlign: 'center', color: '#999' }}>加载中...</div>
-            ) : users.length === 0 ? (
-              <div style={{ padding: 40, textAlign: 'center', color: '#999' }}>暂无数据</div>
-            ) : (
-              users.map(mobileUserCard)
-            )}
-          </div>
-        ) : (
-          <Table
-            columns={displayColumns}
-            dataSource={users}
-            rowKey="id"
-            loading={loading}
-            rowSelection={{
-              selectedRowKeys,
-              onChange: setSelectedRowKeys,
-              preserveSelectedRowKeys: true,
-            }}
-            pagination={false}
-            scroll={{ x: 1920 }}
-            size="middle"
-          />
-        )}
-        {/* 批量操作栏 */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 6 : 12, marginBottom: 12, flexWrap: 'nowrap' }}>
-          {isMobile ? (
-            <Dropdown
-              menu={{
-                items: batchActionOptions.map(opt => ({ key: opt.value, label: opt.label, onClick: () => setSelectedBatchAction(opt.value) })),
-              }}
-              trigger={['click']}
-            >
-              <Button size="small" icon={<ClockCircleOutlined />}>批量操作</Button>
-            </Dropdown>
-          ) : (
-            <Select
-              placeholder="批量操作"
-              allowClear
-              style={{ width: 260 }}
-              size="middle"
-              value={selectedBatchAction}
-              onChange={(value) => setSelectedBatchAction(value)}
-              options={batchActionOptions}
-            />
-          )}
-          <Button
-            size={isMobile ? 'small' : 'middle'}
-            icon={<ClockCircleOutlined />}
-            disabled={!selectedBatchAction || (selectedRowKeys.length === 0 && !String(selectedBatchAction).startsWith('app-not-expired'))}
-            onClick={handleBatchActionConfirm}
-            style={{ flexShrink: 0 }}
-          >
-            确定
-          </Button>
-          <Text type="secondary" style={{ fontSize: isMobile ? 11 : 14, whiteSpace: 'nowrap' }}>已选 {selectedRowKeys.length} 条</Text>
-        </div>
-        {/* 分页 */}
-        <div style={{ display: 'flex', justifyContent: isMobile ? 'center' : 'flex-end', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          {isMobile && <Select aria-label="每页条数" value={pagination.pageSize} options={[10, 20, 50, 100].map(value => ({ value, label: `${value} 条/页` }))} onChange={size => { void fetchUsers(1, size, filters); }} />}
-          <Pagination
-            {...pagination}
-            size={isMobile ? 'small' : 'default'}
-            showSizeChanger={!isMobile}
-            pageSizeOptions={['10', '20', '50', '100']}
-            showQuickJumper={false}
-            simple={isMobile}
-            showTotal={isMobile ? undefined : (total) => `共 ${total} 条`}
-            onChange={(page, pageSize) => {
-              fetchUsers(pageSize !== pagination.pageSize ? 1 : page, pageSize, filters);
-            }}
-          />
-        </div>
-      </Space>
-
+    <section className="list-workspace user-list">
+      <ListHeading title="终端用户" total={pagination.total}>
+        <Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={() => fetchUsers(pagination.current, pagination.pageSize, filters)} />
+        <Dropdown trigger={['click']} menu={{ items: batchActionOptions.filter(o => o.value.startsWith('app-')).map(o => ({ key: o.value, label: o.label })),
+          onClick: ({ key }) => handleBatchActionConfirm(key) }}>
+          <Button aria-label="按应用调整会员时长" icon={<ClockCircleOutlined />}>{isMobile ? null : '按应用调时'}</Button>
+        </Dropdown>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>{isMobile ? '创建' : '创建用户'}</Button>
+      </ListHeading>
+      <Tabs activeKey={filters.memberStatus || 'ALL'} onChange={key => applyScope({ memberStatus: key === 'ALL' ? undefined : key as AppUserQueryDTO['memberStatus'] })}
+        items={[{ key: 'ALL', label: '全部' }, { key: 'ACTIVE', label: '未到期' }, { key: 'EXPIRED', label: '已到期' }, { key: 'PERMANENT', label: '永久' }]} />
+      <ListSearch placeholder="搜索用户名" value={usernameInput} onChange={setUsernameInput} onSearch={applyUsernameSearch}
+        count={activeAdvancedFilterCount} onFilter={() => { syncListFilterFormFromFilters(); setFilterPopoverOpen(true); }}>
+        {!isMobile && <Select aria-label="按应用查看" placeholder="全部应用" allowClear value={filters.appId}
+          options={applications.map(a => ({ label: a.appName, value: a.id }))} onChange={appId => applyScope({ appId })} />}
+      </ListSearch>
+      <ListFilters open={filterPopoverOpen} onClose={() => setFilterPopoverOpen(false)} onReset={handleAdvancedFilterReset} onQuery={handleAdvancedFilterQuery}>
+        <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
+        <Row gutter={16}>
+          <Col span={12}>
+            <Form.Item label="应用" name="appId">
+              <Select allowClear placeholder="选择应用" options={applications.map((app) => ({ label: app.appName, value: app.id }))} />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="用户名" name="username">
+              <Input allowClear placeholder="模糊查询" />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="昵称" name="nickname">
+              <Input allowClear placeholder="模糊查询" />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="邮箱" name="email">
+              <Input allowClear placeholder="模糊查询" />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="手机号" name="phone">
+              <Input allowClear placeholder="模糊查询" />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="封禁状态" name="banned">
+              <Select allowClear placeholder="选择状态" options={[{ label: '已封禁', value: true }, { label: '正常', value: false }]} />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="会员状态" name="expiresFilter">
+              <Select allowClear placeholder="到期状态" options={[{ label: '未到期', value: 'not_expired' }, { label: '已到期', value: 'expired' }, { label: '永久', value: 'permanent' }]} />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item label="在线状态" name="online">
+              <Select allowClear placeholder="在线状态" options={[{ label: '在线', value: true }, { label: '离线', value: false }]} />
+            </Form.Item>
+          </Col>
+        </Row>
+        </Form>
+      </ListFilters>
+      <SelectionBar ids={users.map(user => user.id)} selected={selectedRowKeys} onChange={setSelectedRowKeys}
+        options={batchActionOptions.filter(o => !o.value.startsWith('app-'))} onAction={handleBatchActionConfirm}>
+        {isMobile && <Select aria-label="每页条数" value={pagination.pageSize} options={[10, 20, 50, 100].map(value => ({ value, label: `${value} 条/页` }))} onChange={size => { void fetchUsers(1, size, filters); }} />}
+      </SelectionBar>
+      {isMobile ? <Spin spinning={loading}>{users.length ? users.map(mobileUserCard) : !loading && empty}</Spin> : (
+        <Table columns={columns} rowKey="id" dataSource={users} loading={loading} locale={{ emptyText: empty }}
+          rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys, preserveSelectedRowKeys: true, hideSelectAll: true, columnWidth: 38 }}
+          pagination={false} scroll={{ x: 800 }} size="middle" />
+      )}
+      <div className="list-pager">
+        <Pagination {...pagination} size={isMobile ? 'small' : 'default'} showSizeChanger={!isMobile}
+          pageSizeOptions={['10', '20', '50', '100']} simple={isMobile} showTotal={total => `共 ${total} 条`}
+          onChange={(page, size) => fetchUsers(size !== pagination.pageSize ? 1 : page, size, filters)} />
+      </div>
+      <UserSummary user={users.find(user => user.id === detailId)} close={() => setDetailId(undefined)} devices={handleOpenBindingsModal} />
 
       {/* 创建/编辑弹窗 */}
       {isMobile ? (
@@ -2215,7 +1645,7 @@ const AppUserManagementContent: React.FC = () => {
           </>}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-            将筛选所选应用下所有「未到期会员（memberExpiresAt &gt; 当前时间）」的用户并批量加时。
+            将筛选所选应用下所有「未到期会员」的用户并批量加时。
           </Text>
           <Form form={notExpiredForm} layout="vertical">
             <Form.Item
@@ -2274,7 +1704,7 @@ const AppUserManagementContent: React.FC = () => {
           width={560}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-            将筛选所选应用下所有「未到期会员（memberExpiresAt &gt; 当前时间）」的用户并批量加时。
+            将筛选所选应用下所有「未到期会员」的用户并批量加时。
           </Text>
           <Form form={notExpiredForm} layout="vertical">
             <Form.Item
@@ -2335,7 +1765,7 @@ const AppUserManagementContent: React.FC = () => {
           </>}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-            将筛选所选应用下所有「未到期会员（memberExpiresAt &gt; 当前时间）」的用户并批量扣时。
+            将筛选所选应用下所有「未到期会员」的用户并批量扣时。
           </Text>
           <Form form={notExpiredForm} layout="vertical">
             <Form.Item
@@ -2394,7 +1824,7 @@ const AppUserManagementContent: React.FC = () => {
           width={560}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-            将筛选所选应用下所有「未到期会员（memberExpiresAt &gt; 当前时间）」的用户并批量扣时。
+            将筛选所选应用下所有「未到期会员」的用户并批量扣时。
           </Text>
           <Form form={notExpiredForm} layout="vertical">
             <Form.Item
@@ -2820,7 +2250,7 @@ const AppUserManagementContent: React.FC = () => {
           size="small"
         />
       </Modal>
-    </Card>
+    </section>
   );
 };
 

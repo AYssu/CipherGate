@@ -1,3 +1,4 @@
+import { rememberApp } from '../services/currentApp';
 import type { PortalAppInfo } from '../services/types';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -27,7 +28,7 @@ const PortalAppSelectPage: React.FC = () => {
       const res = await portalAuthApi.selectApp(appId);
       if (res?.data) {
         localStorage.setItem('portal_token', res.data);
-        localStorage.setItem('portal_app_id', String(appId));
+        rememberApp(apps.find(app => app.appId === appId));
         localStorage.removeItem('portal_temp_token');
         localStorage.removeItem('portal_apps');
         navigate('/portal/dashboard');

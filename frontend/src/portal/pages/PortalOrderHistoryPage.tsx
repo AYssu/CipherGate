@@ -1,10 +1,11 @@
 import type { PortalOrder } from '../services/types';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Card, Typography, Table, Tag, Alert, Button, Empty, Space } from 'antd';
-import { useSearchParams } from 'react-router-dom';
+import { Card, Typography, Table, Tag, Alert, Button, Empty, Flex, Grid, Skeleton, Spin, type TableColumnsType } from 'antd';
+import { Link, useSearchParams } from 'react-router-dom';
 import { portalPaymentApi } from '../services/portalPaymentService';
 
-const { Title } = Typography;
+const { Title, Text } = Typography;
+const pageSize = 20;
 
 const statusMap: Record<number, { color: string; text: string }> = {
   0: { color: 'processing', text: '待支付' },
@@ -14,7 +15,47 @@ const statusMap: Record<number, { color: string; text: string }> = {
   4: { color: 'warning', text: '已超时' },
 };
 
+const amount = (fen: number) => `¥${(fen / 100).toFixed(2)}`;
+const dateTime = (date: string | null) => date?.replace('T', ' ').slice(0, 19) || '—';
+function statusTag(status: number) {
+  const item = statusMap[status];
+  return item ? <Tag color={item.color} style={{ margin: 0, flexShrink: 0 }}>{item.text}</Tag> : '—';
+}
+
+const columns: TableColumnsType<PortalOrder> = [
+  { title: '方案 / 订单号', dataIndex: 'planName', render: (_, order) => (
+    <Flex vertical gap={3}>
+      <Text strong>{order.planName || '—'}</Text>
+      <Text type="secondary" copyable={{ text: order.orderNo }} style={{ overflowWrap: 'anywhere' }}>{order.orderNo}</Text>
+    </Flex>
+  ) },
+  { title: '金额', dataIndex: 'amountFen', render: amount, width: 108 },
+  { title: '状态', dataIndex: 'status', render: statusTag, width: 100 },
+  { title: '创建时间', dataIndex: 'createdAt', render: dateTime, width: '21%' },
+  { title: '支付时间', dataIndex: 'paidAt', render: dateTime, width: '21%' },
+];
+
+function OrderCard({ order }: { order: PortalOrder }) {
+  return (
+    <Card className="portal-panel portal-order-card" size="small">
+      <Flex vertical gap={12}>
+        <Flex justify="space-between" align="start" gap={8}>
+          <Text strong style={{ overflowWrap: 'anywhere' }}>{order.planName || '—'}</Text>
+          {statusTag(order.status)}
+        </Flex>
+        <Text strong style={{ fontSize: 19 }}>{amount(order.amountFen)}</Text>
+        <Flex vertical gap={6}>
+          <Text type="secondary">订单号 <Text copyable={{ text: order.orderNo }} style={{ overflowWrap: 'anywhere' }}>{order.orderNo}</Text></Text>
+          <Text type="secondary">创建时间 {dateTime(order.createdAt)}</Text>
+          {order.paidAt && <Text type="secondary">支付时间 {dateTime(order.paidAt)}</Text>}
+        </Flex>
+      </Flex>
+    </Card>
+  );
+}
+
 const PortalOrderHistoryPage: React.FC = () => {
+  const screens = Grid.useBreakpoint();
   const [orders, setOrders] = useState<PortalOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
@@ -32,7 +73,7 @@ const PortalOrderHistoryPage: React.FC = () => {
     setLoading(true);
     setLoadFailed(false);
     try {
-      const res = await portalPaymentApi.getOrders(targetPage, 20);
+      const res = await portalPaymentApi.getOrders(targetPage, pageSize);
       setOrders(res?.data || []);
       setPage(targetPage);
       setLoaded(true);
@@ -58,42 +99,49 @@ const PortalOrderHistoryPage: React.FC = () => {
     }
   }, [searchParams, setSearchParams]);
 
-  const columns = [
-    { title: '订单号', dataIndex: 'orderNo', key: 'orderNo', ellipsis: true },
-    { title: '方案', dataIndex: 'planName', key: 'planName' },
-    { title: '金额', dataIndex: 'amountFen', key: 'amountFen', render: (v: number) => `¥${(v / 100).toFixed(2)}` },
-    { title: '状态', dataIndex: 'status', key: 'status', render: (v: number) => { const s = statusMap[v]; return s ? <Tag color={s.color}>{s.text}</Tag> : '-'; } },
-    { title: '创建时间', dataIndex: 'createdAt', key: 'createdAt', render: (v: string) => v?.replace('T', ' ').slice(0, 19) },
-    { title: '支付时间', dataIndex: 'paidAt', key: 'paidAt', render: (v: string) => v ? v.replace('T', ' ').slice(0, 19) : '-' },
-  ];
-
   return (
     <div className="portal-orders">
-      <div className="portal-page__header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
-        <div><Title level={4} className="portal-page__title">订单记录</Title><p className="portal-page__subtitle">查看购买记录和支付状态。</p></div>
+      <header className="portal-page__header">
+        <Title level={4} className="portal-page__title">订单记录</Title>
         <Button onClick={() => void loadOrders(page)} disabled={loading}>刷新订单</Button>
-      </div>
-      {returnedFromPayment && <Alert style={{ marginBottom: 16 }} type="info" showIcon
-        message="已返回订单页面" description="支付结果以订单状态为准。如仍显示待支付，请稍后刷新订单。" />}
-      {loadFailed && <Alert style={{ marginBottom: 16 }} type="error" showIcon message="订单加载失败"
-        description={loaded ? '刷新失败，当前订单状态可能不是最新的。' : '暂时无法获取订单记录，请重试。'}
-        action={<Button onClick={() => void loadOrders(requestedPage)}>重新加载</Button>} />}
-      <Card className="portal-panel portal-orders-panel">
-        <Table
-          dataSource={orders}
-          columns={columns}
-          rowKey="id"
-          loading={loading}
-          pagination={false}
-          locale={{ emptyText: loadFailed ? '订单尚未加载成功' : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无订单记录" /> }}
-          scroll={{ x: 700 }}
-        />
-        {loaded && <Space wrap style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-          <Typography.Text type="secondary">第 {page} 页 · 本页 {orders.length} 条</Typography.Text>
-          <Button disabled={loading || page <= 1} onClick={() => void loadOrders(page - 1)}>上一页</Button>
-          <Button disabled={loading || orders.length < 20} onClick={() => void loadOrders(page + 1)}>下一页</Button>
-        </Space>}
-      </Card>
+      </header>
+      <Flex vertical gap={16}>
+        {returnedFromPayment && <Alert type="info" showIcon
+          message="已返回订单页面" description="支付结果以订单状态为准。如仍显示待支付，请稍后刷新订单。" />}
+        {loadFailed && <Alert type="error" showIcon message="订单加载失败"
+          description={loaded ? '刷新失败，当前订单状态可能不是最新的。' : '暂时无法获取订单记录，请重试。'}
+          action={<Button onClick={() => void loadOrders(requestedPage)}>重新加载</Button>} />}
+        {loading && !orders.length && <Skeleton active paragraph={{ rows: 4 }} />}
+        {!loading && !loadFailed && !orders.length && (
+          <Card className="portal-panel">
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={page === 1 ? '暂无订单记录' : '没有更多订单'}>
+              {page === 1 ? <Link to="/portal/recharge">查看会员方案</Link> : (
+                <Button onClick={() => void loadOrders(page - 1)}>返回上一页</Button>
+              )}
+            </Empty>
+          </Card>
+        )}
+        {orders.length > 0 && <>
+          {screens.lg ? (
+            <Card className="portal-panel portal-orders-panel">
+              <Table dataSource={orders} columns={columns} rowKey="id" loading={loading} pagination={false} tableLayout="fixed" />
+            </Card>
+          ) : (
+            <Spin spinning={loading}>
+              <Flex vertical gap={12}>
+                {orders.map(order => <OrderCard key={order.id} order={order} />)}
+              </Flex>
+            </Spin>
+          )}
+          <Flex justify="space-between" align="center" gap={12} wrap>
+            <Text type="secondary">第 {page} 页 · 本页 {orders.length} 条</Text>
+            <Flex gap={8}>
+              <Button disabled={loading || page <= 1} onClick={() => void loadOrders(page - 1)}>上一页</Button>
+              <Button disabled={loading || orders.length < pageSize} onClick={() => void loadOrders(page + 1)}>下一页</Button>
+            </Flex>
+          </Flex>
+        </>}
+      </Flex>
     </div>
   );
 };

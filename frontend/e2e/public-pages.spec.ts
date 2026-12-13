@@ -76,7 +76,7 @@ test('card query binds its input, masks the secret and invalidates stale actions
   });
   await page.goto('/license?id=12');
   const unbind = page.getByRole('button', { name: /解绑设备与 IP/ });
-  await expect(unbind).toBeDisabled();
+  await expect(unbind).toHaveCount(0);
   await page.getByLabel('卡密', { exact: true }).fill('abcd1234');
   await expect(page.getByLabel('卡密', { exact: true })).toHaveAttribute('type', 'password');
   await page.getByLabel('查询验证码', { exact: true }).fill('12345');
@@ -85,7 +85,7 @@ test('card query binds its input, masks the secret and invalidates stale actions
   expect(payload).toEqual({ appId: 12, keyCode: 'ABCD1234', captchaId: 'captcha', captchaCode: '12345' });
   await expect(unbind).toBeEnabled();
   await page.getByLabel('卡密', { exact: true }).fill('changed');
-  await expect(unbind).toBeDisabled();
+  await expect(unbind).toHaveCount(0);
   await expect(page.getByText('ABCD****1234', { exact: true })).not.toBeVisible();
 });
 
@@ -232,4 +232,80 @@ test('membership and recharge tabs preserve separate forms without redeeming', a
   await page.setViewportSize({ width: 320, height: 740 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(redemptions).toEqual([]);
+});
+
+test('homepage keeps both login paths visible and links each scenario to its own guide', async ({ page, isMobile }) => {
+  await mock(page);
+  if (isMobile) await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/');
+  const hero = page.locator('.home-hero');
+  const developer = hero.getByRole('button', { name: '开发者登录', exact: true });
+  await expect(developer).toBeInViewport();
+  await expect(hero.getByRole('button', { name: '应用用户登录', exact: true })).toBeInViewport();
+  await developer.click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('tab', { name: '密码登录' }).click();
+  await expect(dialog.getByLabel('GitHub 账号名')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  if (isMobile) await page.getByRole('button', { name: '展开网站导航' }).click();
+  await page.getByRole('navigation', { name: '网站导航' }).getByRole('link', { name: '应用场景' }).click();
+  await expect(page).toHaveURL(/#scenarios$/);
+  for (const [title, result, guide] of [
+    ['应用会员续费', '已续费', 'portal/recharge.html'],
+    ['客户端版本更新', '可下载', 'developer/application.html'],
+    ['桌面软件激活', '已激活', 'developer/license.html'],
+  ]) {
+    const section = page.getByRole('region', { name: '应用场景' });
+    await section.getByRole('button', { name: title }).click();
+    await expect(section.getByRole('button', { name: title })).toHaveAttribute('aria-pressed', 'true');
+    await expect(section.getByRole('figure')).toContainText(result);
+    await expect(section.getByRole('link')).toHaveAttribute('href', `/docs/${guide}`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
+
+test('touch scroll changes the displayed use case and reduced motion keeps the diagram static', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'Touch gesture on mobile Chromium');
+  await mock(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const rail = page.locator('.scene-track');
+  await rail.scrollIntoViewIfNeeded();
+  const box = (await rail.boundingBox())!;
+  const cdp = await page.context().newCDPSession(page);
+  const point = (fraction: number) => [{ x: box.x + box.width * fraction, y: box.y + box.height / 2 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(.87) });
+  for (const x of [.78, .67, .56, .45, .34, .23, .12]) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(x) });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.getByRole('button', { name: '应用会员续费' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(rail.getByRole('figure')).toContainText('已续费');
+  await page.locator('#integration').scrollIntoViewIfNeeded();
+  await expect(page.locator('#integration')).toHaveAttribute('data-visible', 'true');
+  await expect(page.locator('.map-pulses')).toHaveCSS('animation-name', 'none');
+});
+
+test('footer links only configured site records to official query services', async ({ page }) => {
+  await mock(page);
+  await page.goto('/');
+  const footer = page.getByRole('contentinfo');
+  await expect(footer).toBeVisible();
+  await expect(footer.locator('.home-registrations')).toHaveCount(0);
+  await page.route('**/api/config/public/site-info', route => route.fulfill({ json: envelope({
+    icpRecordNo: ' 测ICP备00000000号-1 ', publicSecurityRecordNo: '测公网安备 00000000000000 号', icpLicenseNo: '测ICP证000000号',
+  }) }));
+  await page.reload();
+  for (const [name, href] of [
+    ['测ICP备00000000号-1', 'https://beian.miit.gov.cn/#/Integrated/index'],
+    ['测公网安备 00000000000000 号', 'https://beian.mps.gov.cn/#/query/webSearch?code=00000000000000'],
+    ['测ICP证000000号', 'https://dxzhgl.miit.gov.cn/'],
+  ]) {
+    const link = footer.getByRole('link', { name, exact: true });
+    await expect(link).toHaveAttribute('href', href);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', /noopener/);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

@@ -102,18 +102,18 @@ const BalancePage: React.FC = () => {
 
   const columns = [
     { title: '类型', dataIndex: 'transactionType', key: 'type', render: (v: string) => <Tag color={typeMap[v]?.color}>{typeMap[v]?.text || v}</Tag> },
-    { title: '金额', dataIndex: 'amount', key: 'amount', render: (v: number) => <span style={{ color: v > 0 ? '#52c41a' : '#ff4d4f', fontWeight: 500 }}>{v > 0 ? '+' : ''}{(v / 100).toFixed(2)}元</span> },
+    { title: '金额', dataIndex: 'amount', key: 'amount', render: (v: number) => <span style={{ color: v > 0 ? 'var(--success)' : '#ff4d4f', fontWeight: 500 }}>{v > 0 ? '+' : ''}{(v / 100).toFixed(2)}元</span> },
     ...(!isMobile ? [{ title: '余额', dataIndex: 'balanceAfter', key: 'balance', render: (v: number) => `${(v / 100).toFixed(2)}元` }] : []),
     { title: '描述', dataIndex: 'description', key: 'desc', ellipsis: true },
     { title: '时间', dataIndex: 'createdAt', key: 'time', width: isMobile ? 120 : 170, render: (v: string) => v ? new Date(v).toLocaleString('zh-CN') : '-' },
   ];
 
   return (
-    <div style={{ padding: isMobile ? 12 : 24 }}>
+    <div className="workspace-account">
       <Card style={{ marginBottom: 16 }}>
         <Row gutter={isMobile ? 12 : 24} align="middle">
           <Col flex="auto">
-            <Statistic title="当前余额" value={(balance / 100).toFixed(2)} prefix="¥" valueStyle={{ fontSize: isMobile ? 24 : 32, color: '#1890ff' }} />
+            <Statistic title="当前余额" value={(balance / 100).toFixed(2)} prefix="¥" valueStyle={{ fontSize: isMobile ? 24 : 32, color: 'var(--blue)' }} />
           </Col>
           <Col>
             <Space direction={isMobile ? 'vertical' : 'horizontal'} size={8}>
@@ -248,7 +248,7 @@ const BalancePage: React.FC = () => {
                           display: 'block',
                           padding: '6px 10px',
                           margin: '4px 0',
-                          border: selectedProduct?.id === p.id ? '2px solid #1890ff' : '1px solid #d9d9d9',
+                          border: selectedProduct?.id === p.id ? '2px solid var(--blue)' : '1px solid #d9d9d9',
                           borderRadius: 8,
                           cursor: 'pointer',
                           background: selectedProduct?.id === p.id ? '#e6f7ff' : '#fff',
@@ -256,7 +256,7 @@ const BalancePage: React.FC = () => {
                         }}
                       >
                         <div style={{ fontWeight: 500 }}>{p.productName}</div>
-                        <div style={{ color: '#1890ff', fontSize: 16, fontWeight: 600 }}>¥{(p.price / 100).toFixed(2)}</div>
+                        <div style={{ color: 'var(--blue)', fontSize: 16, fontWeight: 600 }}>¥{(p.price / 100).toFixed(2)}</div>
                       </div>
                     ))}
                   </div>
@@ -290,7 +290,7 @@ const BalancePage: React.FC = () => {
                           display: 'inline-block',
                           padding: '8px 16px',
                           margin: '4px 8px 4px 0',
-                          border: selectedProduct?.id === p.id ? '2px solid #1890ff' : '1px solid #d9d9d9',
+                          border: selectedProduct?.id === p.id ? '2px solid var(--blue)' : '1px solid #d9d9d9',
                           borderRadius: 8,
                           cursor: 'pointer',
                           background: selectedProduct?.id === p.id ? '#e6f7ff' : '#fff',
@@ -298,7 +298,7 @@ const BalancePage: React.FC = () => {
                         }}
                       >
                         <div style={{ fontWeight: 500 }}>{p.productName}</div>
-                        <div style={{ color: '#1890ff', fontSize: 16, fontWeight: 600 }}>¥{(p.price / 100).toFixed(2)}</div>
+                        <div style={{ color: 'var(--blue)', fontSize: 16, fontWeight: 600 }}>¥{(p.price / 100).toFixed(2)}</div>
                       </div>
                     ))}
                   </div>

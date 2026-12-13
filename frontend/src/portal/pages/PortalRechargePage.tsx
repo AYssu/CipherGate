@@ -121,7 +121,7 @@ const PortalRechargePage: React.FC = () => {
                 </div>
                 <h2 className="recharge-plan__name">{plan.planName}</h2>
                 <p className="recharge-plan__duration">
-                  {plan.planType === 'PERMANENT' ? '永久有效' : `有效期 ${plan.durationDays} 天`}
+                  {plan.planType === 'PERMANENT' ? '永久有效' : `有效期 ${plan.durationDays} 天${plan.durationDays && plan.durationDays >= 3650 ? `（约 ${Math.round(plan.durationDays / 365.25)} 年）` : ''}`}
                 </p>
                 <div className="recharge-plan__pricing">
                   <div className="recharge-plan__current">

@@ -52,10 +52,10 @@ const MembershipLevelPage: React.FC = () => {
   ];
 
   return (
-    <div style={{ padding: isMobile ? 12 : 24 }}>
+    <div className="workspace-collection">
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <Title level={isMobile ? 5 : 4} style={{ margin: 0 }}>会员等级管理</Title>
+          <Title level={1} className="collection-title">会员等级管理</Title>
           <Button type="primary" size={isMobile ? 'small' : 'middle'} icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); setEditVisible(true); }}>新增等级</Button>
         </div>
         <Table columns={columns} dataSource={levels} rowKey="id" loading={loading} pagination={false} scroll={{ x: isMobile ? 420 : undefined, y: isMobile ? 450 : undefined }} size={isMobile ? 'small' : 'middle'} />

@@ -1,10 +1,10 @@
 .dashboard-error { margin-bottom: 20px; }
-.dashboard-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--portal-line); border-bottom: 1px solid var(--portal-line); padding: 24px 0; margin-bottom: 24px; }
+.dashboard-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--portal-line); border-bottom: 1px solid var(--portal-line); padding: 16px 0; margin-bottom: 24px; }
 .dashboard-metric { display: flex; flex-direction: column; gap: 9px; padding: 0 24px; border-right: 1px solid var(--portal-line); }
 .dashboard-metric:first-child { padding-left: 0; }
 .dashboard-metric:last-child { border-right: 0; }
 .dashboard-metric__label { color: var(--portal-muted); font-size: 13px; }
-.dashboard-metric__value { color: var(--portal-ink); font-size: 32px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.dashboard-metric__value { color: var(--portal-ink); font-size: 23px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .dashboard-activity-grid, .dashboard-records-grid { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 20px; margin-bottom: 20px; }
 .dashboard-activity-grid > *, .dashboard-records-grid > * { min-width: 0; }
 .dashboard-caption { color: var(--portal-muted); font-size: 12px; font-weight: 400; }
@@ -31,12 +31,14 @@
 @media (max-width: 900px) { .dashboard-activity-grid, .dashboard-records-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 767px) {
   .dashboard-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; gap: 0; margin-bottom: 20px; }
-  .dashboard-metric { padding: 18px 0; }
+  .dashboard-metric { padding: 12px 0; }
   .dashboard-metric:nth-child(2n) { padding-left: 20px; border-right: 0; }
   .dashboard-metric:nth-child(-n+2) { border-bottom: 1px solid var(--portal-line); }
-  .dashboard-metric__value { font-size: 28px; }
+  .dashboard-metric__value { font-size: 20px; }
   .dashboard-metric__label { font-size: 12px; }
   .portal-content .dashboard-trend > .ant-card-body { padding: 8px; }
   .dashboard-activity-grid, .dashboard-records-grid { gap: 16px; margin-bottom: 16px; }
   .portal-content .dashboard-history > .ant-card-body { padding: 0 18px 12px; }
 }
+
+@media (max-width: 900px) { .dashboard-last-login { order: -1; } }

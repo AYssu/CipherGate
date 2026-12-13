@@ -1,3 +1,4 @@
+import { rememberApp } from '../services/currentApp';
 import { sessionFetch } from '../../utils/csrf';
 import React, { useState, useEffect } from 'react';
 import { Layout, Menu, Button, Drawer, Grid, Typography, Avatar, Dropdown } from 'antd';
@@ -66,7 +67,7 @@ const PortalLayout: React.FC = () => {
 
   const handleLogout = () => {
     localStorage.removeItem('portal_token');
-    localStorage.removeItem('portal_app_id');
+    rememberApp();
     localStorage.removeItem('portal_email');
     navigate('/portal/login');
   };
@@ -78,20 +79,8 @@ const PortalLayout: React.FC = () => {
   const siderContent = (
     <>
       <div className="portal-identity">
-        {avatarUrl ? (
-          <Avatar src={avatarUrl} size={40} style={{ flexShrink: 0 }} />
-        ) : (
-          <Avatar
-            size={40}
-            style={{ backgroundColor: '#1765d1', flexShrink: 0, fontSize: 18, fontWeight: 600 }}
-          >
-            {displayName ? displayName.charAt(0).toUpperCase() : '?'}
-          </Avatar>
-        )}
-        <div className="portal-identity__copy">
-          <Text strong style={{ display: 'block', fontSize: 14 }}>{displayName || '用户'}</Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>应用用户</Text>
-        </div>
+        <img src="/favicon.svg" alt="" width={32} height={32} />
+        <strong className="portal-identity__copy">CipherGate</strong>
       </div>
       <Menu
         mode="inline"
@@ -109,51 +98,29 @@ const PortalLayout: React.FC = () => {
   return (
     <Layout className="portal-shell" style={{ minHeight: '100vh' }}>
       {isMobile ? (
-        <Drawer rootClassName="portal-navigation-drawer" placement="left" open={drawerOpen} onClose={() => setDrawerOpen(false)} width={240} bodyStyle={{ padding: 0 }}>
+        <Drawer rootClassName="portal-navigation-drawer" placement="left" open={drawerOpen} onClose={() => setDrawerOpen(false)} width={240} styles={{ body: { padding: 0 } }}>
           {siderContent}
         </Drawer>
       ) : (
-        <Sider collapsible collapsed={collapsed} onCollapse={setCollapsed} width={220} theme="light" style={{ borderRight: '1px solid #f0f0f0' }}>
+        <Sider collapsible collapsed={collapsed} onCollapse={setCollapsed} width={216} theme="light" className="portal-side">
           {siderContent}
         </Sider>
       )}
 
       <Layout className="portal-workspace">
-        {isMobile ? (
-          <Header style={{ background: '#fff', padding: '0 8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #f0f0f0', height: 48, lineHeight: '48px', overflow: 'hidden', flexShrink: 0 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0, overflow: 'hidden' }}>
-              <Button type="text" icon={<MenuOutlined />} aria-label="打开导航菜单" onClick={() => setDrawerOpen(true)} style={{ flexShrink: 0 }} />
-              <Text strong style={{ fontSize: 14 }}>CipherGate</Text>
-            </div>
-            <Dropdown menu={{ items: [{ key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: handleLogout }] }}>
-              <div style={{ flexShrink: 0, cursor: 'pointer' }}>
-                {avatarUrl ? (
-                  <Avatar src={avatarUrl} size={28} />
-                ) : (
-                  <Avatar size={28} style={{ backgroundColor: '#1765d1', fontSize: 12 }}>
-                    {displayName ? displayName.charAt(0).toUpperCase() : '?'}
-                  </Avatar>
-                )}
-              </div>
-            </Dropdown>
-          </Header>
-        ) : (
-          <Header style={{ background: '#fff', padding: '0 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid #f0f0f0' }}>
-            <Text strong style={{ fontSize: 16 }}>CipherGate 用户中心</Text>
-            <Dropdown menu={{ items: [{ key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: handleLogout }] }}>
-              <Button type="text" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                {avatarUrl ? (
-                  <Avatar src={avatarUrl} size={24} />
-                ) : (
-                  <Avatar size={24} style={{ backgroundColor: '#1765d1', fontSize: 12 }}>
-                    {displayName ? displayName.charAt(0).toUpperCase() : '?'}
-                  </Avatar>
-                )}
-                <span>{displayName || '用户'}</span>
-              </Button>
-            </Dropdown>
-          </Header>
-        )}
+        <Header className="portal-bar">
+          {isMobile && <Button type="text" icon={<MenuOutlined />} aria-label="打开导航菜单" onClick={() => setDrawerOpen(true)} />}
+          <Text strong>{isMobile ? 'CipherGate' : '用户中心'}</Text>
+          <Dropdown trigger={['click']} menu={{ items: [
+            { key: 'settings', icon: <SettingOutlined />, label: '账号设置', onClick: () => navigate('/portal/settings') },
+            { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: handleLogout },
+          ] }}>
+            <Button type="text" className="portal-user" aria-label="个人菜单">
+              <Avatar src={avatarUrl} size={30}>{displayName?.charAt(0).toUpperCase() || '?'}</Avatar>
+              {!isMobile && <span>{displayName || '用户'}</span>}
+            </Button>
+          </Dropdown>
+        </Header>
 
         <Content className="portal-content">
           <div className="portal-content__inner"><Outlet /></div>

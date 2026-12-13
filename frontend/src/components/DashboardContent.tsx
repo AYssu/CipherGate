@@ -1,43 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Button, Empty, Grid, Modal, Pagination, Skeleton, Tag, Tooltip, message } from 'antd';
 import {
-  Card,
-  Row,
-  Col,
-  Avatar,
-  Typography,
-  Tooltip,
-  Space,
-  Statistic,
-  Button,
-  List,
-  Tag,
-  message,
-  Modal,
-  Pagination,
-  Grid
-} from 'antd';
-import {
-  UserOutlined,
-  GithubOutlined,
-  SettingOutlined,
-  TeamOutlined,
-  LockOutlined,
-  CheckCircleOutlined,
-  ClockCircleOutlined,
-  EyeOutlined,
-  BarChartOutlined,
-  KeyOutlined,
-  LoginOutlined,
-  UserAddOutlined,
-  ApiOutlined,
-  LineChartOutlined,
+  AppstoreOutlined, ApiOutlined, InfoCircleOutlined, KeyOutlined, LockOutlined,
+  LoginOutlined, ReloadOutlined, RightOutlined, SettingOutlined, TeamOutlined,
+  UserAddOutlined, UserOutlined,
 } from '@ant-design/icons';
-import ReactECharts from 'echarts-for-react';
+import ResponsiveChart from './ResponsiveChart';
 import LoginAccessPanel from './LoginAccessPanel';
-import type { User } from '../services';
-import { activityApi, dashboardApi, type ActivityLog, type DashboardOnlineStats, type DashboardOverview, type DashboardTodayStats, type DashboardTrendPoint } from '../services';
-
-const { Title, Text } = Typography;
+import {
+  activityApi, dashboardApi, type ActivityLog, type DashboardOnlineStats,
+  type DashboardOverview, type DashboardTodayStats, type DashboardTrendPoint, type User,
+} from '../services';
+import './DashboardContent.css';
 
 interface DashboardContentProps {
   userInfo?: User | null;
@@ -45,29 +19,49 @@ interface DashboardContentProps {
   setSelectedMenu: (menu: string) => void;
 }
 
-const AnimatedNumber: React.FC<{ value: number; durationMs?: number }> = ({ value, durationMs = 900 }) => {
-  const [display, setDisplay] = useState(0);
+function count(value?: number) {
+  return value?.toLocaleString() ?? '—';
+}
 
-  useEffect(() => {
-    const target = Number.isFinite(value) ? value : 0;
-    const start = performance.now();
-    let raf = 0;
-
-    const tick = (now: number) => {
-      const progress = Math.min((now - start) / durationMs, 1);
-      const next = Math.round(target * progress);
-      setDisplay(next);
-      if (progress < 1) {
-        raf = requestAnimationFrame(tick);
-      }
-    };
-
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [value, durationMs]);
-
-  return <>{display.toLocaleString()}</>;
-};
+function RegistrationTrend({ data, mobile }: { data: DashboardTrendPoint[]; mobile: boolean }) {
+  const axisLabel = { color: '#586c82', fontSize: mobile ? 11 : 12, hideOverlap: true };
+  const option = {
+    animation: false,
+    tooltip: { trigger: 'axis', confine: true },
+    legend: {
+      top: 0, left: 0, itemGap: mobile ? 10 : 18, itemWidth: 15, itemHeight: 9,
+      textStyle: { color: '#586c82', fontSize: 12 },
+    },
+    grid: { left: 2, right: 2, top: 34, bottom: 6, outerBoundsMode: 'same' },
+    xAxis: {
+      type: 'category', data: data.map(point => point.date.slice(5).replace('-', '/')),
+      axisLabel, axisTick: { show: false }, axisLine: { lineStyle: { color: '#e3e9f0' } },
+    },
+    yAxis: ['注册人数', '登录次数'].map((name, index) => ({
+      name, type: 'value', minInterval: 1, axisLabel, nameGap: 10,
+      nameLocation: 'end', nameTextStyle: { color: axisLabel.color, fontSize: axisLabel.fontSize, align: index ? 'right' : 'left' },
+      splitLine: { show: !index, lineStyle: { color: '#e3e9f0', type: 'dashed' } },
+    })),
+    series: [
+      {
+        name: '注册', type: 'bar', barMaxWidth: 28,
+        itemStyle: { color: '#adcaf3', borderRadius: [3, 3, 0, 0] },
+        data: data.map(point => point.appUserRegistered),
+      },
+      {
+        name: '终端登录', type: 'line', yAxisIndex: 1, symbol: 'circle', symbolSize: 6,
+        color: '#175bc1', lineStyle: { width: 2.5 }, data: data.map(point => point.appUserWsLogin),
+      },
+      {
+        name: '卡密登录', type: 'line', yAxisIndex: 1, symbol: 'diamond', symbolSize: 7,
+        color: '#107b80', lineStyle: { width: 2 }, data: data.map(point => point.cardLogin),
+      },
+    ],
+  };
+  return (
+    <ResponsiveChart option={option} height={mobile ? 205 : 245} />
+  );
+}
 
 const DashboardContent: React.FC<DashboardContentProps> = ({
   userInfo,
@@ -76,7 +70,9 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
 }) => {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md; // < 768px
-  const [currentTime, setCurrentTime] = useState(new Date());
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [failed, setFailed] = useState(false);
   const [recentActivities, setRecentActivities] = useState<ActivityLog[]>([]);
   const [loadingActivities, setLoadingActivities] = useState(false);
   const [allActivitiesVisible, setAllActivitiesVisible] = useState(false);
@@ -87,41 +83,33 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
   const [loadingAllActivities, setLoadingAllActivities] = useState(false);
   const [markingAllActivitiesRead, setMarkingAllActivitiesRead] = useState(false);
   const [todayStats, setTodayStats] = useState<DashboardTodayStats | null>(null);
-  const [loadingTodayStats, setLoadingTodayStats] = useState(false);
   const [overview, setOverview] = useState<DashboardOverview | null>(null);
   const [onlineStats, setOnlineStats] = useState<DashboardOnlineStats | null>(null);
   const [trend7d, setTrend7d] = useState<DashboardTrendPoint[]>([]);
-  const [loadingOverview, setLoadingOverview] = useState(false);
+  const [loadingOverview, setLoadingOverview] = useState(true);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    const loadOverview = async () => {
+    let disposed = false;
+    const load = async () => {
       setLoadingOverview(true);
-      try {
-        const [overviewRes, onlineRes, trendRes] = await Promise.all([
-          dashboardApi.getOverview(),
-          dashboardApi.getOnline(),
-          dashboardApi.getTrend7d(),
-        ]);
-        setOverview(overviewRes.data || null);
-        setOnlineStats(onlineRes.data || null);
-        setTrend7d(trendRes.data || []);
-      } catch {
-        /* 拦截器已提示 */
-      } finally {
-        setLoadingOverview(false);
-      }
+      const [today, overview, online, trend] = await Promise.allSettled([
+        dashboardApi.getTodayStats(), dashboardApi.getOverview(),
+        dashboardApi.getOnline(), dashboardApi.getTrend7d(),
+      ]);
+      if (disposed) return;
+      if (today.status === 'fulfilled') setTodayStats(today.value.data);
+      if (overview.status === 'fulfilled') setOverview(overview.value.data);
+      if (online.status === 'fulfilled') setOnlineStats(online.value.data);
+      if (trend.status === 'fulfilled') setTrend7d(trend.value.data ?? []);
+      const failed = [today, overview, online, trend].some(result => result.status === 'rejected');
+      setFailed(failed);
+      if (!failed) setUpdatedAt(new Date());
+      setLoadingOverview(false);
     };
-    void loadOverview();
-    const t = window.setInterval(() => void loadOverview(), 60_000);
-    return () => window.clearInterval(t);
-  }, []);
+    void load();
+    const interval = window.setInterval(load, 60_000);
+    return () => { disposed = true; window.clearInterval(interval); };
+  }, [refresh]);
 
   // 获取最近活动（默认5条）
   useEffect(() => {
@@ -144,33 +132,16 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
     return () => clearInterval(interval);
   }, []);
 
-  useEffect(() => {
-    const loadToday = async () => {
-      setLoadingTodayStats(true);
-      try {
-        const res = (await dashboardApi.getTodayStats()) as unknown as { data: DashboardTodayStats };
-        setTodayStats(res.data);
-      } catch {
-        /* 拦截器已提示 */
-      } finally {
-        setLoadingTodayStats(false);
-      }
-    };
-    void loadToday();
-    const t = window.setInterval(() => void loadToday(), 60_000);
-    return () => window.clearInterval(t);
-  }, []);
-
   // 格式化时间为相对时间
   const formatRelativeTime = (dateString: string) => {
     const date = new Date(dateString);
     const now = new Date();
     const diff = now.getTime() - date.getTime();
-    
+
     const minutes = Math.floor(diff / 60000);
     const hours = Math.floor(diff / 3600000);
     const days = Math.floor(diff / 86400000);
-    
+
     if (minutes < 1) return '刚刚';
     if (minutes < 60) return `${minutes}分钟前`;
     if (hours < 24) return `${hours}小时前`;
@@ -194,7 +165,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
     return ['MEDIUM', 'HIGH', 'URGENT'].includes(level);
   };
 
-  // 判断是否显示红点（只有 HIGH、URGENT 显示）
+  // 只强调重要且未读的活动
   const showImportantBadge = (level: string, isRead: boolean) => {
     return !isRead && ['HIGH', 'URGENT'].includes(level);
   };
@@ -210,6 +181,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
       if (allActivitiesVisible) {
         fetchAllActivities(currentPage, pageSize);
       }
+      window.dispatchEvent(new Event('ciphergate-unread-refresh'));
       message.success('已标记为已读');
     } catch (error) {
       console.error('标记已读失败:', error);
@@ -271,638 +243,162 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
     fetchAllActivities(page, size);
   };
 
-  // 获取操作类型的显示文本和颜色
-  const getActionDisplay = (activity: ActivityLog) => {
-    const typeMap: Record<string, { text: string; color: string }> = {
-      'LOGIN': { text: '登录操作', color: 'green' },
-      'LOGOUT': { text: '登出操作', color: 'default' },
-      'CREATE': { text: '创建操作', color: 'blue' },
-      'UPDATE': { text: '更新操作', color: 'orange' },
-      'DELETE': { text: '删除操作', color: 'red' },
-      'VIEW': { text: '查看操作', color: 'cyan' }
-    };
-    
-    return typeMap[activity.actionType] || { text: activity.actionDescription, color: 'default' };
-  };
-
+  const admin = isAdmin();
+  const metrics = [
+    { label: '今日注册', value: todayStats?.appUserRegisteredToday, unit: '人', icon: <UserAddOutlined /> },
+    { label: '今日终端登录', value: todayStats?.appUserWsLoginToday, unit: '次', icon: <LoginOutlined /> },
+    { label: '今日卡密激活', value: todayStats?.cardFirstActivatedToday, unit: '张', icon: <KeyOutlined /> },
+    { label: '在线用户', value: onlineStats?.appUserOnlineCount, unit: '人', icon: <ApiOutlined /> },
+  ];
+  const summary = [
+    { label: '今日卡密登录', value: todayStats?.cardLoginToday, unit: '次' },
+    { label: '近期活跃卡密', value: onlineStats?.cardOnlineCount, unit: '张' },
+    { label: '7 日卡密登录', value: overview?.cardLogin7d, unit: '次' },
+    { label: '7 日终端登录', value: overview?.appUserWsLogin7d, unit: '次' },
+  ];
+  const resources = [
+    { label: '应用列表', menu: 'app_list_page', value: overview?.appCount, icon: <AppstoreOutlined /> },
+    { label: '终端用户', menu: 'app_user_management', value: overview?.appUserTotal, icon: <TeamOutlined /> },
+    { label: '卡密管理', menu: 'license_management', value: overview?.licenseTotal, icon: <KeyOutlined /> },
+  ];
+  const menuCodes = new Set(userInfo?.menus?.flatMap(menu => [menu, ...(menu.children ?? [])])
+    .map(menu => menu.menuCode.toLowerCase()));
   const quickActions = [
-    { 
-      title: '用户管理', 
-      icon: <TeamOutlined />, 
-      description: '管理系统用户和权限',
-      action: () => setSelectedMenu('user_management'),
-      adminOnly: true
-    },
-    { 
-      title: '角色管理', 
-      icon: <LockOutlined />, 
-      description: '配置用户角色和权限',
-      action: () => setSelectedMenu('role_management'),
-      adminOnly: true
-    },
-    { 
-      title: '个人信息', 
-      icon: <UserOutlined />, 
-      description: '查看和编辑个人资料',
-      action: () => setSelectedMenu('profile'),
-      adminOnly: false
-    },
-    { 
-      title: '系统配置', 
-      icon: <SettingOutlined />, 
-      description: '系统参数和安全设置',
-      action: () => setSelectedMenu('system_config'),
-      adminOnly: true
-    }
+    { label: '系统用户', menu: 'user_management', icon: <TeamOutlined />, adminOnly: true },
+    { label: '角色管理', menu: 'role_management', icon: <LockOutlined />, adminOnly: true },
+    { label: '系统信息', menu: 'system_config', icon: <SettingOutlined />, adminOnly: true },
+    { label: '个人信息', menu: 'profile', icon: <UserOutlined />, adminOnly: false },
   ];
 
-  const getGreeting = () => {
-    const hour = currentTime.getHours();
-    if (hour < 12) return '早上好';
-    if (hour < 18) return '下午好';
-    return '晚上好';
-  };
+  function activityList(activities: ActivityLog[], loading: boolean) {
+    if (loading) return <Skeleton paragraph={{ rows: 2 }} />;
+    if (!activities.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无活动记录" />;
+    return (
+      <ul className="cg-activity-list">
+        {activities.map(activity => {
+          const { id, username, actionDescription, createdTime, importanceLevel, isRead } = activity;
+          const badge = getImportanceBadge(importanceLevel);
+          const unread = !isRead && needReadStatus(importanceLevel);
+          const success = activity.status === 'SUCCESS';
+          return (
+            <li key={id} className={showImportantBadge(importanceLevel, isRead) ? 'is-important' : undefined}>
+              <div className="cg-activity-subject">
+                <strong>{username}</strong> {actionDescription}
+                {unread && <Tag color="blue">未读</Tag>}
+              </div>
+              <div className="cg-activity-meta">
+                <time dateTime={createdTime} title={new Date(createdTime).toLocaleString()}>{formatRelativeTime(createdTime)}</time>
+                <Tag color={badge.color}>重要度：{badge.text}</Tag>
+                <span className={success ? 'is-success' : 'is-failed'}>{success ? '成功' : '失败'}</span>
+                {unread && <Button type="link" size="small" onClick={() => handleMarkAsRead(id)}>标记已读</Button>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
 
-  const trendOption = {
-    tooltip: { trigger: 'axis' },
-    legend: {
-      data: ['注册', '卡密登录', '终端登录'],
-      top: 8,
-      textStyle: { fontSize: isMobile ? 11 : 13 },
-      itemWidth: isMobile ? 14 : 20,
-      itemHeight: isMobile ? 8 : 12,
-    },
-    grid: {
-      left: isMobile ? 8 : 24,
-      right: isMobile ? 32 : 48,
-      top: isMobile ? 40 : 56,
-      bottom: isMobile ? 28 : 40,
-      containLabel: true
-    },
-    xAxis: {
-      type: 'category',
-      boundaryGap: false,
-      data: trend7d.map((p) => p.date.slice(5)),
-      axisLabel: { fontSize: isMobile ? 10 : 12 },
-    },
-    yAxis: [
-      {
-        type: 'value',
-        name: '注册',
-        minInterval: 1,
-        axisLabel: { fontSize: isMobile ? 10 : 12 },
-        nameTextStyle: { fontSize: isMobile ? 10 : 12 },
-        splitLine: { show: false },
-      },
-      {
-        type: 'value',
-        name: '登录',
-        minInterval: 1,
-        axisLabel: { fontSize: isMobile ? 10 : 12 },
-        nameTextStyle: { fontSize: isMobile ? 10 : 12 },
-      },
-    ],
-    series: [
-      {
-        name: '注册',
-        type: 'line',
-        yAxisIndex: 0,
-        smooth: true,
-        symbol: isMobile ? 'none' : 'circle',
-        symbolSize: 6,
-        data: trend7d.map((p) => p.appUserRegistered),
-      },
-      {
-        name: '卡密登录',
-        type: 'line',
-        yAxisIndex: 1,
-        smooth: true,
-        symbol: isMobile ? 'none' : 'circle',
-        symbolSize: 6,
-        data: trend7d.map((p) => p.cardLogin),
-      },
-      {
-        name: '终端登录',
-        type: 'line',
-        yAxisIndex: 1,
-        smooth: true,
-        symbol: isMobile ? 'none' : 'circle',
-        symbolSize: 6,
-        data: trend7d.map((p) => p.appUserWsLogin),
-      },
-    ],
-  };
-
-  const statFormatter = (value: number | string) => (
-    <AnimatedNumber value={Number(value) || 0} durationMs={1000} />
+  const markAllButton = (
+    <Button type="link" size="small" loading={markingAllActivitiesRead} onClick={handleMarkAllAsRead}>
+      一键已读
+    </Button>
   );
 
   return (
-    <div style={{ padding: 0 }}>
-      {/* 简洁的欢迎区域 */}
-      <Card style={{ marginBottom: isMobile ? 12 : 24 }} className="dashboard-welcome-card">
-        <Row align="middle" gutter={isMobile ? [12, 0] : [24, 0]}>
-          <Col xs={6} sm="auto" style={{ textAlign: isMobile ? 'center' : undefined }}>
-            <Avatar
-              src={userInfo?.avatarUrl}
-              size={isMobile ? 44 : 72}
-              icon={<UserOutlined />}
-            />
-          </Col>
-          <Col xs={18} sm={12}>
-            <Title level={isMobile ? 5 : 3} style={{ margin: '0 0 4px 0', color: '#1a1a2e', fontSize: isMobile ? 15 : undefined }}>
-              {getGreeting()}, {userInfo?.name || userInfo?.login}
-            </Title>
-            <Space size={isMobile ? 6 : 16} direction="horizontal" style={{ flexWrap: 'wrap' }}>
-              <Text type="secondary" style={{ fontSize: isMobile ? 12 : 14 }}>
-                <GithubOutlined /> @{userInfo?.login}
-              </Text>
-              {!isMobile && (
-                <Text type="secondary" style={{ fontSize: 14 }}>
-                  <ClockCircleOutlined /> {currentTime.toLocaleString()}
-                </Text>
-              )}
-            </Space>
-            <div style={{ marginTop: 4 }}>
-              <Space wrap size={2}>
-                {userInfo?.roles?.map(role => (
-                  <Tag
-                    key={role.id}
-                    color={role.roleCode === 'SUPER_ADMIN' ? 'red' :
-                           role.roleCode === 'ADMIN' ? 'blue' : 'green'}
-                    style={isMobile ? { fontSize: 10, padding: '0 4px', lineHeight: '18px', margin: 0 } : undefined}
-                  >
-                    {role.roleName}
-                  </Tag>
-                ))}
-              </Space>
-            </div>
-          </Col>
-          {!isMobile && (
-            <Col>
-              <div style={{ textAlign: 'right' }}>
-                <Text type="secondary" style={{ fontSize: 12 }}>系统状态</Text>
-                <div style={{ fontSize: 16, fontWeight: 500, color: '#52c41a' }}>
-                  <CheckCircleOutlined /> 正常运行
-                </div>
-              </div>
-            </Col>
+    <div className="cg-overview">
+      <header className="cg-overview-heading">
+        <div>
+          <h1>业务概览</h1>
+          <Tooltip trigger={['hover', 'focus', 'click']} title={
+            <>
+              仅统计你创建的应用。终端登录按 WebSocket 登录次数统计，卡密登录含免费登录。<br />
+              在线用户包括实时在线或最近 5 分钟通过 HTTP 登录的用户，同一账号只计一次。近期活跃卡密指最近 5 分钟内使用过的卡密。
+            </>
+          }>
+            <Button type="text" size="small" icon={<InfoCircleOutlined />} aria-label="查看统计口径" />
+          </Tooltip>
+        </div>
+        <div>
+          {failed ? <span role="status">部分数据未更新</span> : updatedAt && (
+            <time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 更新</time>
           )}
-        </Row>
-      </Card>
-
-      {/* 今日业务统计 */}
-      {!isMobile && (
-        <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>
-          卡密与终端用户指标仅统计您作为创建者的应用；「今日后台登录」仅管理员可见且为全平台 GitHub 登录次数。
-        </Text>
-      )}
-      <Row gutter={[isMobile ? 6 : 16, isMobile ? 6 : 16]} style={{ marginBottom: isMobile ? 12 : 24 }} wrap>
-        <Col xs={12} sm={12} lg={6}>
-          <Card loading={loadingTodayStats} className={isMobile ? 'dashboard-stat-tile' : ''}>
-            <Statistic
-              title="卡密激活"
-              value={todayStats?.cardFirstActivatedToday ?? 0}
-              formatter={statFormatter}
-              valueStyle={{ color: '#1890ff' }}
-              prefix={<KeyOutlined />}
-              suffix="张"
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} lg={6}>
-          <Card loading={loadingTodayStats} className={isMobile ? 'dashboard-stat-tile' : ''}>
-            <Statistic
-              title="卡密登录"
-              value={todayStats?.cardLoginToday ?? 0}
-              formatter={statFormatter}
-              valueStyle={{ color: '#13c2c2' }}
-              prefix={<LoginOutlined />}
-              suffix="次"
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} lg={6}>
-          <Card loading={loadingTodayStats} className={isMobile ? 'dashboard-stat-tile' : ''}>
-            <Statistic
-              title="终端注册"
-              value={todayStats?.appUserRegisteredToday ?? 0}
-              formatter={statFormatter}
-              valueStyle={{ color: '#722ed1' }}
-              prefix={<UserAddOutlined />}
-              suffix="人"
-            />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} lg={6}>
-          <Card loading={loadingTodayStats} className={isMobile ? 'dashboard-stat-tile' : ''}>
-            <Statistic
-              title="终端登录"
-              value={todayStats?.appUserWsLoginToday ?? 0}
-              formatter={statFormatter}
-              valueStyle={{ color: '#fa8c16' }}
-              prefix={<ApiOutlined />}
-              suffix="次"
-            />
-          </Card>
-        </Col>
-        {typeof todayStats?.platformLoginToday === 'number' && (
-          <Col xs={12} sm={12} lg={6}>
-            <Card loading={loadingTodayStats} className={isMobile ? 'dashboard-stat-tile' : ''}>
-              <Statistic
-                title="后台登录"
-                value={todayStats.platformLoginToday}
-                formatter={statFormatter}
-                valueStyle={{ color: '#52c41a' }}
-                prefix={<GithubOutlined />}
-                suffix="次"
-              />
-            </Card>
-          </Col>
-        )}
-      </Row>
-
-      {!isMobile && (
-        <Text type="secondary" style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>
-          总览按当前登录用户拥有的应用统计；卡密近期活跃指 5 分钟内有使用记录，不代表实时在线；终端用户为 WS 在线会话。
-        </Text>
-      )}
-      <Row gutter={[isMobile ? 6 : 16, isMobile ? 6 : 16]} style={{ marginBottom: isMobile ? 12 : 24 }} wrap>
-        <Col xs={12} sm={12} lg={6}>
-          <Card loading={loadingOverview} className={isMobile ? 'dashboard-stat-tile-sm' : ''}>
-            <Statistic title="应用" value={overview?.appCount ?? 0} formatter={statFormatter} valueStyle={{ color: '#1890ff' }} suffix="个" />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} lg={6}>
-          <Card loading={loadingOverview} className={isMobile ? 'dashboard-stat-tile-sm' : ''}>
-            <Statistic title="终端用户" value={overview?.appUserTotal ?? 0} formatter={statFormatter} valueStyle={{ color: '#722ed1' }} suffix="人" />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} lg={6}>
-          <Card loading={loadingOverview} className={isMobile ? 'dashboard-stat-tile-sm' : ''}>
-            <Statistic title="卡密" value={overview?.licenseTotal ?? 0} formatter={statFormatter} valueStyle={{ color: '#13c2c2' }} suffix="张" />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} lg={6}>
-          <Card loading={loadingOverview} className={isMobile ? 'dashboard-stat-tile-sm' : ''}>
-            <Statistic title="近期活跃卡密" value={onlineStats?.cardOnlineCount ?? 0} formatter={statFormatter} valueStyle={{ color: '#52c41a' }} suffix="张" />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} lg={6}>
-          <Card loading={loadingOverview} className={isMobile ? 'dashboard-stat-tile-sm' : ''}>
-            <Statistic title={<Tooltip title="WS 实时在线或 HTTP 最近 5 分钟成功登录，同一用户只计一次">在线用户</Tooltip>} value={onlineStats?.appUserOnlineCount ?? 0} formatter={statFormatter} valueStyle={{ color: '#fa8c16' }} suffix="人" />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} lg={6}>
-          <Card loading={loadingOverview} className={isMobile ? 'dashboard-stat-tile-sm' : ''}>
-            <Statistic title="7日卡密" value={overview?.cardLogin7d ?? 0} formatter={statFormatter} valueStyle={{ color: '#1677ff' }} suffix="次" />
-          </Card>
-        </Col>
-        <Col xs={12} sm={12} lg={6}>
-          <Card loading={loadingOverview} className={isMobile ? 'dashboard-stat-tile-sm' : ''}>
-            <Statistic title="7日终端" value={overview?.appUserWsLogin7d ?? 0} formatter={statFormatter} valueStyle={{ color: '#eb2f96' }} suffix="次" />
-          </Card>
-        </Col>
-      </Row>
-
-      <Card
-        style={{ marginBottom: isMobile ? 12 : 24 }}
-        title={<Space><LineChartOutlined style={{ color: '#1890ff' }} /><span style={{ fontSize: isMobile ? 14 : 16 }}>近7天趋势</span></Space>}
-        loading={loadingOverview}
-        className={isMobile ? 'dashboard-chart-card' : ''}
-      >
-        <ReactECharts option={trendOption} style={{ height: isMobile ? 200 : 340, width: '100%' }} notMerge />
-      </Card>
-
-      <LoginAccessPanel isMobile={isMobile} />
-
-      <Row gutter={[isMobile ? 8 : 16, isMobile ? 8 : 16]}>
-        {/* 快速操作 */}
-        <Col xs={24} md={12}>
-          <Card
-            title={
-              <Space>
-                <BarChartOutlined style={{ color: '#1890ff' }} />
-                <span>快速操作</span>
-              </Space>
-            }
-            style={{ height: '100%' }}
-          >
-            <Row gutter={[isMobile ? 8 : 12, isMobile ? 8 : 12]}>
-              {quickActions
-                .filter(action => !action.adminOnly || isAdmin())
-                .map((action, index) => (
-                <Col xs={12} key={index}>
-                  <Card
-                    size="small"
-                    hoverable
-                    onClick={action.action}
-                    style={{
-                      textAlign: 'center',
-                      cursor: 'pointer',
-                      transition: 'all 0.3s ease'
-                    }}
-                    styles={{ body: { padding: isMobile ? '12px 4px' : '16px 8px' } }}
-                  >
-                    <div style={{ fontSize: isMobile ? 20 : 24, color: '#1890ff', marginBottom: isMobile ? 4 : 8 }}>
-                      {action.icon}
-                    </div>
-                    <div style={{ fontWeight: 500, marginBottom: 4, fontSize: isMobile ? 13 : 14 }}>
-                      {action.title}
-                    </div>
-                    {!isMobile && (
-                      <Text type="secondary" style={{ fontSize: 12 }}>
-                        {action.description}
-                      </Text>
-                    )}
-                  </Card>
-                </Col>
-              ))}
-            </Row>
-          </Card>
-        </Col>
-
-        {/* 最近活动 */}
-        <Col xs={24} md={12}>
-          <Card
-            title={
-              <Space>
-                <EyeOutlined style={{ color: '#1890ff' }} />
-                <span>最近活动</span>
-              </Space>
-            }
-            extra={
-              <Space size={0}>
-                <Button
-                  type="link"
-                  size="small"
-                  loading={markingAllActivitiesRead}
-                  onClick={handleMarkAllAsRead}
-                >
-                  一键已读
-                </Button>
-                <Button type="link" size="small" onClick={handleShowAllActivities}>查看全部</Button>
-              </Space>
-            }
-            style={{ height: '100%' }}
-            loading={loadingActivities}
-          >
-            <List
-              size="small"
-              dataSource={recentActivities}
-              locale={{ emptyText: '暂无活动记录' }}
-              renderItem={(activity) => {
-                const actionDisplay = getActionDisplay(activity);
-                const importanceBadge = getImportanceBadge(activity.importanceLevel);
-                const needRead = needReadStatus(activity.importanceLevel);
-                const showBadge = showImportantBadge(activity.importanceLevel, activity.isRead);
-                
-                return (
-                  <List.Item 
-                    style={{ 
-                      padding: '12px 0', 
-                      borderBottom: '1px solid #f0f0f0',
-                      backgroundColor: showBadge ? '#fff7e6' : 'transparent',
-                      borderLeft: showBadge ? '3px solid #ff4d4f' : 'none',
-                      paddingLeft: showBadge ? '12px' : '0',
-                      transition: 'all 0.3s ease'
-                    }}
-                  >
-                    <List.Item.Meta
-                      avatar={
-                        <div style={{
-                          width: 8,
-                          height: 8,
-                          borderRadius: '50%',
-                          backgroundColor: 
-                            activity.status === 'SUCCESS' ? '#52c41a' : '#ff4d4f',
-                          marginTop: 6,
-                          position: 'relative'
-                        }}>
-                          {showBadge && (
-                            <div style={{
-                              position: 'absolute',
-                              top: -2,
-                              right: -2,
-                              width: 6,
-                              height: 6,
-                              borderRadius: '50%',
-                              backgroundColor: '#ff4d4f',
-                              border: '1px solid #fff'
-                            }} />
-                          )}
-                        </div>
-                      }
-                      title={
-                        <div style={{ fontSize: 13, lineHeight: 1.4 }}>
-                          <Text strong style={{ color: '#1a1a2e' }}>{activity.username}</Text>
-                          <Text type="secondary"> 执行了 </Text>
-                          <Text strong>{activity.actionDescription}</Text>
-                          {needRead && !activity.isRead && (
-                            <Tag color="red" style={{ fontSize: 10, marginLeft: 8 }}>未读</Tag>
-                          )}
-                        </div>
-                      }
-                      description={
-                        <div style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          marginTop: 4,
-                          flexWrap: 'wrap',
-                          gap: isMobile ? '2px 6px' : '0 8px'
-                        }}>
-                          <Text type="secondary" style={{ fontSize: isMobile ? 11 : 12 }}>
-                            {formatRelativeTime(activity.createdTime)}
-                          </Text>
-                          <Tag
-                            color={importanceBadge.color}
-                            style={{ fontSize: 10, margin: 0 }}
-                          >
-                            {importanceBadge.text}
-                          </Tag>
-                          <Tag
-                            color={actionDisplay.color}
-                            style={{ fontSize: 10, margin: 0 }}
-                          >
-                            {activity.status === 'SUCCESS' ? '成功' : '失败'}
-                          </Tag>
-                          {needRead && !activity.isRead && (
-                            <Button
-                              type="link"
-                              size="small"
-                              style={{ fontSize: isMobile ? 11 : 12, padding: 0, height: 'auto' }}
-                              onClick={() => handleMarkAsRead(activity.id)}
-                            >
-                              标记已读
-                            </Button>
-                          )}
-                        </div>
-                      }
-                    />
-                  </List.Item>
-                );
-              }}
-            />
-          </Card>
-        </Col>
-      </Row>
-
-      {/* 全部活动弹窗 */}
-      <Modal
-        title={
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-            <span>全部活动</span>
-            <Button
-              type="link"
-              size="small"
-              loading={markingAllActivitiesRead}
-              onClick={handleMarkAllAsRead}
-            >
-              一键已读
-            </Button>
+          <Button aria-label="刷新概览" icon={<ReloadOutlined />} loading={loadingOverview} onClick={() => setRefresh(v => v + 1)}>
+            {!isMobile && '刷新概览'}
+          </Button>
+        </div>
+      </header>
+      <dl aria-label="关键指标" className="cg-metrics cg-panel" aria-busy={loadingOverview}>
+        {metrics.map(({ label, value, unit, icon }) => (
+          <div key={label}>
+            <dt>{icon}{label}</dt>
+            <dd>{count(value)}<small>{unit}</small></dd>
           </div>
-        }
+        ))}
+      </dl>
+      <div className="cg-overview-columns">
+        <section className="cg-panel cg-overview-trend">
+          <header><h2>注册与登录趋势</h2><span>近 7 天</span></header>
+          {trend7d.length > 0 ? <RegistrationTrend data={trend7d} mobile={isMobile} /> : (
+            <div className="cg-trend-placeholder">
+              {loadingOverview ? <Skeleton paragraph={{ rows: 4 }} /> : (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无趋势数据" />
+              )}
+            </div>
+          )}
+          <dl className="cg-trend-summary">
+            {summary.map(({ label, value, unit }) => (
+              <div key={label}><dt>{label}</dt><dd>{count(value)} {unit}</dd></div>
+            ))}
+          </dl>
+        </section>
+        <aside className="cg-panel cg-overview-links">
+          <h2>我的应用</h2>
+          <div className="cg-resource-list">
+            {resources.map(({ label, value, menu, icon }) => {
+              const contents = <>{icon}{label}<strong>{count(value)}</strong></>;
+              return menuCodes.has(menu) ? (
+                <button key={menu} onClick={() => setSelectedMenu(menu)}>{contents}<RightOutlined /></button>
+              ) : <div key={menu}>{contents}</div>;
+            })}
+          </div>
+          <h2>快捷操作</h2>
+          <div className="cg-quick-actions">
+            {quickActions.filter(action => !action.adminOnly || admin).map(({ label, menu, icon }) => (
+              <button key={menu} onClick={() => setSelectedMenu(menu)}>{icon}{label}</button>
+            ))}
+          </div>
+          <div className="cg-account-info">
+            {userInfo?.login && <span>@{userInfo.login} {userInfo.roles?.map(role => role.roleName).join('、')}</span>}
+            {admin && typeof todayStats?.platformLoginToday === 'number' && (
+              <span>今日全站后台登录 {count(todayStats.platformLoginToday)} 次</span>
+            )}
+          </div>
+        </aside>
+      </div>
+      <section className="cg-panel cg-activities">
+        <header>
+          <h2>最近活动</h2>
+          <div>{markAllButton}<Button type="link" size="small" onClick={handleShowAllActivities}>查看全部</Button></div>
+        </header>
+        {activityList(recentActivities, loadingActivities && !recentActivities.length)}
+      </section>
+      <LoginAccessPanel isMobile={isMobile} />
+      <Modal
+        title={<div className="cg-activity-title">全部活动{markAllButton}</div>}
         open={allActivitiesVisible}
         onCancel={() => setAllActivitiesVisible(false)}
-        footer={null}
-        width={isMobile ? '95vw' : 700}
-        styles={{
-          body: {
-            maxHeight: isMobile ? '70vh' : '60vh',
-            overflowY: 'auto',
-            padding: isMobile ? '12px 16px' : '16px 24px',
-            scrollbarWidth: 'thin',
-            scrollbarColor: '#d9d9d9 transparent'
-          }
-        }}
-        className="activity-modal"
-      >
-        <style>{`
-          .activity-modal .ant-modal-body::-webkit-scrollbar {
-            width: 6px;
-          }
-          .activity-modal .ant-modal-body::-webkit-scrollbar-track {
-            background: transparent;
-          }
-          .activity-modal .ant-modal-body::-webkit-scrollbar-thumb {
-            background-color: #d9d9d9;
-            border-radius: 3px;
-          }
-          .activity-modal .ant-modal-body::-webkit-scrollbar-thumb:hover {
-            background-color: #bfbfbf;
-          }
-        `}</style>
-        <List
-          loading={loadingAllActivities}
-          dataSource={allActivities}
-          locale={{ emptyText: '暂无活动记录' }}
-          split={false}
-          renderItem={(activity, index) => {
-            const actionDisplay = getActionDisplay(activity);
-            const importanceBadge = getImportanceBadge(activity.importanceLevel);
-            const needRead = needReadStatus(activity.importanceLevel);
-            const showBadge = showImportantBadge(activity.importanceLevel, activity.isRead);
-            const isLast = index === allActivities.length - 1;
-            
-            return (
-              <List.Item 
-                style={{ 
-                  padding: '8px 0', 
-                  borderBottom: isLast ? 'none' : '1px solid #f0f0f0',
-                  backgroundColor: showBadge ? '#fff7e6' : 'transparent',
-                  borderLeft: showBadge ? '3px solid #ff4d4f' : 'none',
-                  paddingLeft: showBadge ? '8px' : '0',
-                  transition: 'all 0.3s ease'
-                }}
-              >
-                <List.Item.Meta
-                  avatar={
-                    <div style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: '50%',
-                      backgroundColor: 
-                        activity.status === 'SUCCESS' ? '#52c41a' : '#ff4d4f',
-                      marginTop: 4,
-                      position: 'relative'
-                    }}>
-                      {showBadge && (
-                        <div style={{
-                          position: 'absolute',
-                          top: -2,
-                          right: -2,
-                          width: 5,
-                          height: 5,
-                          borderRadius: '50%',
-                          backgroundColor: '#ff4d4f',
-                          border: '1px solid #fff'
-                        }} />
-                      )}
-                    </div>
-                  }
-                  title={
-                    <div style={{ fontSize: 13, lineHeight: 1.3 }}>
-                      <Text strong style={{ color: '#1a1a2e' }}>{activity.username}</Text>
-                      <Text type="secondary"> 执行了 </Text>
-                      <Text strong>{activity.actionDescription}</Text>
-                      {needRead && !activity.isRead && (
-                        <Tag color="red" style={{ fontSize: 10, marginLeft: 6, padding: '0 4px' }}>未读</Tag>
-                      )}
-                    </div>
-                  }
-                  description={
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      marginTop: 2,
-                      flexWrap: 'wrap',
-                      gap: isMobile ? '2px 6px' : '0 6px'
-                    }}>
-                      <Text type="secondary" style={{ fontSize: isMobile ? 10 : 11 }}>
-                        {formatRelativeTime(activity.createdTime)}
-                      </Text>
-                      <Tag
-                        color={importanceBadge.color}
-                        style={{ fontSize: 10, margin: 0, padding: '0 4px', lineHeight: '16px' }}
-                      >
-                        {importanceBadge.text}
-                      </Tag>
-                      <Tag
-                        color={actionDisplay.color}
-                        style={{ fontSize: 10, margin: 0, padding: '0 4px', lineHeight: '16px' }}
-                      >
-                        {activity.status === 'SUCCESS' ? '成功' : '失败'}
-                      </Tag>
-                      {needRead && !activity.isRead && (
-                        <Button
-                          type="link"
-                          size="small"
-                          style={{ fontSize: isMobile ? 10 : 11, padding: 0, height: 'auto' }}
-                          onClick={() => handleMarkAsRead(activity.id)}
-                        >
-                          标记已读
-                        </Button>
-                      )}
-                    </div>
-                  }
-                />
-              </List.Item>
-            );
-          }}
-        />
-        <div style={{ marginTop: 12, textAlign: isMobile ? 'center' : 'right', paddingTop: 12, borderTop: '1px solid #f0f0f0' }}>
+        width={isMobile ? '95vw' : 760}
+        styles={{ body: { maxHeight: '62vh', overflowY: 'auto', scrollbarWidth: 'thin' } }}
+        footer={
           <Pagination
-            current={currentPage}
-            pageSize={pageSize}
-            total={total}
-            onChange={handlePageChange}
-            showSizeChanger={!isMobile}
-            showTotal={isMobile ? undefined : (total) => `共 ${total} 条`}
-            pageSizeOptions={['10', '20', '50', '100']}
-            size="small"
-            simple={isMobile}
+            current={currentPage} pageSize={pageSize} total={total} onChange={handlePageChange}
+            showSizeChanger={!isMobile} showTotal={isMobile ? undefined : total => `共 ${total} 条`}
+            pageSizeOptions={['10', '20', '50', '100']} size="small" simple={isMobile}
           />
-        </div>
+        }
+      >
+        {activityList(allActivities, loadingAllActivities)}
       </Modal>
     </div>
   );

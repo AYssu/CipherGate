@@ -1,3 +1,4 @@
+import { rememberApp } from '../services/currentApp';
 import type { PortalLoginInput } from '../services/types';
 import CaptchaImage from '../../components/CaptchaImage';
 import PublicServiceLayout from '../../components/PublicServiceLayout';
@@ -53,9 +54,7 @@ const PortalLoginPage: React.FC = () => {
       } else {
         localStorage.setItem('portal_token', res.data.token);
         localStorage.setItem('portal_email', values.email);
-        if (res.data.apps?.[0]) {
-          localStorage.setItem('portal_app_id', String(res.data.apps[0].appId));
-        }
+        rememberApp(res.data.apps?.[0]);
         message.success('登录成功');
         navigate('/portal/dashboard');
       }

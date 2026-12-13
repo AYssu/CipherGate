@@ -167,22 +167,15 @@ const LicenseSelfServicePage: React.FC = () => {
 
             {challenge.fields}
             <Button type="primary" icon={<SearchOutlined />} htmlType="submit" loading={loading} disabled={!appId} block>查询</Button>
-            {data && unbindChallenge.fields}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12, marginBottom: 8 }}>
-              <Button
-                type="link"
-                danger
-                size="small"
-                icon={<DisconnectOutlined />}
-                onClick={() => void doUnbind()}
-                loading={unbindLoading}
-                disabled={!appId || !data || keyCode !== queriedKey || !!data.redeemedAt || !(data.boundDevice || data.boundIp) || data.unbindRemaining === 0}
-                style={{ padding: 0, minHeight: 44 }}
-              >
-                解绑设备与 IP
-              </Button>
-            </div>
-
+            {data && !data.redeemedAt && (data.boundDevice || data.boundIp) && (
+              data.unbindRemaining === 0 ? <p className="public-service-help">解绑次数已用完。</p> : <>
+                {unbindChallenge.fields}
+                <Button danger block icon={<DisconnectOutlined />} onClick={() => void doUnbind()}
+                  loading={unbindLoading} disabled={!appId || keyCode !== queriedKey}>
+                  解绑设备与 IP
+                </Button>
+              </>
+            )}
           </Form>
 
           {data && (

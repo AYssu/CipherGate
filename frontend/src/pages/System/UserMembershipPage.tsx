@@ -232,10 +232,10 @@ const UserMembershipPage: React.FC = () => {
   };
 
   return (
-    <div style={{ padding: isMobile ? 12 : 24 }}>
+    <div className="workspace-collection">
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: isMobile ? 12 : 16 }}>
-          <Title level={isMobile ? 5 : 4} style={{ margin: 0 }}>用户会员管理</Title>
+          <Title level={1} className="collection-title">用户会员管理</Title>
           <Space size="small">
             {selectedRowKeys.length > 0 && (
               <Text type="secondary" style={{ fontSize: 12 }}>已选 {selectedRowKeys.length} 项</Text>

@@ -5,7 +5,8 @@ import {
   Badge,
   Checkbox,
   Button,
-  Card,
+  Collapse,
+  Spin,
   Col,
   Form,
   Input,
@@ -27,7 +28,7 @@ import {
   Grid,
 } from 'antd';
 import { PlusOutlined, ReloadOutlined, KeyOutlined, CopyOutlined, EyeOutlined, EyeInvisibleOutlined, MoreOutlined, DeleteOutlined, EditOutlined } from '@ant-design/icons';
-import { FilterOutlined } from '@ant-design/icons';
+import { ListEmpty, ListFilters, ListHeading, ListSearch } from './ManagementList';
 import {
   createThirdPartyCredential,
   deleteThirdPartyCredential,
@@ -36,13 +37,12 @@ import {
   updateThirdPartyCredential,
   type ThirdPartyCredential,
   type ThirdPartyCredentialDTO,
-  type CredentialPage,
 } from '../services/thirdPartyCredentialService';
 import { getApplicationList, type Application } from '../services/applicationService';
-import type { ApiResponse } from '../types';
 import M5BottomSheet from './M5BottomSheet';
 
-const { Text, Title, Paragraph } = Typography;
+const { Text } = Typography;
+const statusOptions = [{ label: '启用', value: 1 }, { label: '禁用', value: 0 }];
 
 const ThirdPartyCredentialManagementContent: React.FC = () => {
   const { userInfo } = useOutletContext<{ userInfo?: UserInfo | null }>() ?? {};
@@ -51,7 +51,9 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
   const canManageCredential = (credential: ThirdPartyCredential) => isAdmin || !hasRestrictedActions(credential);
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const listSequence = React.useRef(0);
   const [saving, setSaving] = useState(false);
   const [list, setList] = useState<ThirdPartyCredential[]>([]);
   const [apps, setApps] = useState<Application[]>([]);
@@ -65,12 +67,12 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10, total: 0 });
   const [filters, setFilters] = useState<{ appId?: number; status?: number; name?: string }>({});
   const [nameInput, setNameInput] = useState('');
-  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [listFilterForm] = Form.useForm();
 
   const fetchApps = async () => {
     try {
-      const res = await getApplicationList({ current: 1, size: 1000 }) as unknown as ApiResponse<CredentialPage<Application>>;
+      const res = await getApplicationList({ current: 1, size: 1000 });
       if (res.code === 200) {
         setApps(res.data?.records || []);
       }
@@ -80,13 +82,16 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
   };
 
   const fetchData = async (page = pagination.current, size = pagination.pageSize, query = filters) => {
+    const sequence = ++listSequence.current;
     setLoading(true);
+    setLoadError('');
     try {
       const res = await getThirdPartyCredentialList({
         current: page,
         size,
         ...query,
       });
+      if (sequence !== listSequence.current) return;
       if (res.code === 200 && res.data) {
         setList(res.data.records || []);
         setPagination({
@@ -95,12 +100,12 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
           total: res.data.total || 0,
         });
       } else {
-        message.error(res.message || '查询失败');
+        setLoadError(res.message || '凭证列表加载失败');
       }
     } catch {
-      message.error('查询失败');
+      if (sequence === listSequence.current) setLoadError('凭证列表加载失败');
     } finally {
-      setLoading(false);
+      if (sequence === listSequence.current) setLoading(false);
     }
   };
 
@@ -141,7 +146,7 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
     }
     setFilters(next);
     fetchData(1, pagination.pageSize, next);
-    setFilterPopoverOpen(false);
+    setFiltersOpen(false);
   };
 
   const handleAdvancedFilterReset = () => {
@@ -151,6 +156,7 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
     delete next.status;
     setFilters(next);
     fetchData(1, pagination.pageSize, next);
+    setFiltersOpen(false);
   };
 
   const applyNameSearch = (raw?: string) => {
@@ -166,6 +172,7 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
   };
 
   const onCreate = async () => {
+    if (saving) return;
     try {
       const v = await form.validateFields();
       const payload: ThirdPartyCredentialDTO = {
@@ -230,7 +237,7 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
     const res = await deleteThirdPartyCredential(id);
     if (res.code === 200) {
       message.success('删除成功');
-      fetchData();
+      fetchData(list.length === 1 ? Math.max(1, pagination.current - 1) : pagination.current);
     } else {
       message.error(res.message || '删除失败');
     }
@@ -254,7 +261,7 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
       const row = res.data as ThirdPartyCredential;
       if (row?.apiSecret) {
         setRotatedSecretMap((prev) => ({ ...prev, [id]: row.apiSecret as string }));
-        setShowSecret((prev) => ({ ...prev, [id]: true }));
+        setShowSecret((prev) => ({ ...prev, [id]: false }));
       }
       setLatestSecret({
         apiKey: row.apiKey,
@@ -279,18 +286,14 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
     }
   };
 
-  const toggleShowSecret = (id: number) => {
-    const secret = rotatedSecretMap[id];
-    if (!secret) {
-      message.info('密钥默认不可见，请先点击"重置密钥"后查看');
-      return;
-    }
-    setShowSecret((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
   const getCredentialMenuItems = (r: ThirdPartyCredential): MenuProps['items'] => [
     { key: 'edit', disabled: !canManageCredential(r), icon: <EditOutlined />, label: '编辑', onClick: () => onEdit(r) },
-    { key: 'rotate', disabled: !canManageCredential(r), icon: <KeyOutlined />, label: '重置密钥', onClick: () => onRotate(r.id) },
+    { key: 'rotate', disabled: !canManageCredential(r), icon: <KeyOutlined />, label: '重置密钥', onClick: () => {
+      Modal.confirm({
+        title: '重置密钥', content: `重置后，「${r.name}」的原密钥将失效，请同步更新调用方配置。`,
+        okText: '确认重置', okType: 'danger', cancelText: '取消', onOk: () => onRotate(r.id),
+      });
+    } },
     { type: 'divider' },
     { key: 'delete', disabled: !canManageCredential(r), icon: <DeleteOutlined />, danger: true, label: '删除', onClick: () => confirmDelete(r.id) },
   ];
@@ -303,21 +306,30 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
       .filter((id) => !apps.some((app) => app.id === id))
       .map((id) => ({ label: `应用 #${id}（不可用）`, value: id })),
   ];
-  const renderBoundApps = (row: ThirdPartyCredential) => (
-    <Space size={[4, 4]} wrap>
-      {boundAppIds(row).map((id) => (
-        <Tag key={id} style={{ marginInlineEnd: 0 }}>
-          {apps.find((app) => app.id === id)?.appName || '应用'} #{id}
-        </Tag>
-      ))}
-    </Space>
-  );
+  const renderBoundApps = (row: ThirdPartyCredential) => {
+    const ids = boundAppIds(row);
+    const appName = (id: number) => `${apps.find(app => app.id === id)?.appName || '应用'} #${id}`;
+    return (
+      <div style={{ overflowWrap: 'anywhere' }}>
+        {ids.slice(0, 2).map(id => <div key={id}>{appName(id)}</div>)}
+        {ids.length > 2 && (
+          <Popover trigger="click" title={`授权应用（${ids.length}）`} content={
+            <div style={{ maxHeight: '50dvh', overflowY: 'auto', maxWidth: '70vw', overflowWrap: 'anywhere' }}>
+              {ids.map(id => <div key={id}>{appName(id)}</div>)}
+            </div>
+          }>
+            <Button size="small" type="link">查看全部 {ids.length} 个应用</Button>
+          </Popover>
+        )}
+      </div>
+    );
+  };
 
   const renderActions = (credential: ThirdPartyCredential) => (
     <Space size={[4, 4]} wrap>
       <Tag style={{ marginInlineEnd: 0 }}>充值</Tag>
       {credential.allowTrial && <Tag color="blue" style={{ marginInlineEnd: 0 }}>申请试用</Tag>}
-      {credential.allowQuery && <Tag color="cyan" style={{ marginInlineEnd: 0 }}>查询授权</Tag>}
+      {credential.allowQuery && <Tag color="blue" style={{ marginInlineEnd: 0 }}>查询授权</Tag>}
       {!isAdmin && hasRestrictedActions(credential) && <Text type="secondary">仅管理员可修改</Text>}
     </Space>
   );
@@ -333,317 +345,212 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
           <Checkbox disabled={!isAdmin}>查询授权</Checkbox>
         </Form.Item>
       </Space>
-      <Paragraph type="secondary" style={{ marginBottom: 16 }}>
-        {isAdmin ? '单独开启后，调用方可通过签名和 IP 白名单，凭应用标识与邮箱操作，无需用户密码或图形验证码。申请试用仍遵守应用的试用规则。' : '仅系统管理员可开启这些接口；已开启的凭证仅管理员可编辑、重置或删除。'}
-      </Paragraph>
+      <Text type="secondary" style={{ display: 'block' }}>{isAdmin ? '开启以上任一接口后，请填写 IP 白名单。' : '仅系统管理员可授权和管理以上接口。'}</Text>
+      <Collapse ghost size="small" items={[{ key: 'rules', label: '查看调用规则', children: (
+        <Text type="secondary">所有调用均需签名，按 projectKey 指定应用。充值默认开放。申请试用、查询授权需通过 IP 白名单，使用邮箱即可操作，无需用户密码或图形验证码。申请试用仍受应用试用规则限制。</Text>
+      ) }]} />
     </>
   );
 
-  return (
-    <Card styles={{ body: { padding: isMobile ? 12 : 24 } }}>
-      {/* 标题栏 */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: isMobile ? 12 : 16,
-      }}>
-        <Title level={isMobile ? 5 : 4} style={{ margin: 0, whiteSpace: 'nowrap' }}>
-          三方凭证管理
-        </Title>
-        {isMobile ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            <Button
-              size="small"
-              icon={<ReloadOutlined />}
-              onClick={() => fetchData()}
-             
-            >
-              刷新
-            </Button>
-            <Button
-              type="primary"
-              size="small"
-              icon={<PlusOutlined />}
-              onClick={() => { setEditingCredential(null); form.resetFields(); form.setFieldsValue({ status: 1, allowTrial: false, allowQuery: false }); setModalVisible(true); }}
-             
-            >
-              新增
-            </Button>
-          </div>
-        ) : (
-          <Space>
-            <Button icon={<ReloadOutlined />} onClick={() => fetchData()}>刷新</Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditingCredential(null); form.resetFields(); form.setFieldsValue({ status: 1, allowTrial: false, allowQuery: false }); setModalVisible(true); }}>新增凭证</Button>
-          </Space>
-        )}
+  const openCreate = () => {
+    setEditingCredential(null);
+    form.resetFields();
+    form.setFieldsValue({ status: 1, allowTrial: false, allowQuery: false });
+    setModalVisible(true);
+  };
+
+  const clearFilters = () => {
+    setNameInput('');
+    setFilters({});
+    fetchData(1, pagination.pageSize, {});
+  };
+
+  const renderName = (row: ThirdPartyCredential) => {
+    const secret = rotatedSecretMap[row.id];
+    const visible = !!showSecret[row.id] && !!secret;
+    return (
+      <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        <Text strong>{row.name || '—'}</Text> <Text type="secondary">#{row.id}</Text>
+        {row.apiKey && <div>
+          <Text type="secondary" copyable={{ text: row.apiKey, tooltips: ['复制 API Key', '已复制'] }}>
+            Key: {row.apiKey.length > 12 ? `${row.apiKey.slice(0, 12)}…` : row.apiKey}
+          </Text>
+        </div>}
+        {secret && <Space size={2} wrap>
+          <Text type="secondary">Secret: {visible ? `${secret.slice(0, 12)}…` : '••••••••'}</Text>
+          <Button type="text" size="small" aria-label={visible ? '隐藏密钥' : '显示密钥前缀'}
+            icon={visible ? <EyeInvisibleOutlined /> : <EyeOutlined />} onClick={() => setShowSecret(prev => ({ ...prev, [row.id]: !prev[row.id] }))} />
+          {visible && <Button type="text" size="small" aria-label="复制密钥" icon={<CopyOutlined />} onClick={() => copyText(secret)} />}
+        </Space>}
       </div>
+    );
+  };
 
-      <Alert type="info" showIcon style={{ marginBottom: 16 }}
-        message="同一组凭证可授权多个应用"
-        description="充值权限保持原有规则；申请试用、查询授权由系统管理员单独开启，并须设置调用方出口 IP。所有请求均需凭证签名，调用额度由整组凭证共享。" />
-
-      {/* 搜索和筛选 */}
-      <div style={isMobile ? { display: 'flex', gap: 8, marginBottom: 12, alignItems: 'center' } : { marginBottom: 16 }}>
-        {isMobile ? (
-          <>
-            <Input
-              size="small"
-              placeholder="搜索凭证名称"
-              allowClear
-              value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
-              onPressEnter={() => applyNameSearch()}
-              style={{ flex: 1, minWidth: 0 }}
-            />
-            <Button type="primary" onClick={() => applyNameSearch()} style={{ flexShrink: 0 }}>搜索</Button>
-            <Badge count={activeAdvancedFilterCount} size="small" offset={[-2, 2]}>
-              <Button icon={<FilterOutlined />} style={{ flexShrink: 0 }} onClick={() => { setFilterPopoverOpen(true); syncListFilterFormFromFilters(); }}>筛选</Button>
-            </Badge>
-            <M5BottomSheet open={filterPopoverOpen} onClose={() => setFilterPopoverOpen(false)} title="筛选条件" footer={<><Button onClick={handleAdvancedFilterReset} style={{ flex: 1, height: 44, borderRadius: 10 }}>重置</Button><Button type="primary" onClick={() => { void handleAdvancedFilterQuery(); setFilterPopoverOpen(false); }} style={{ flex: 2, height: 44, borderRadius: 10 }}>查询</Button></>}>
-              <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
-                <Row gutter={12}>
-                  <Col span={12}>
-                    <Form.Item label="应用" name="appId">
-                      <Select allowClear placeholder="选择应用" options={apps.map((app) => ({ label: app.appName, value: app.id }))} />
-                    </Form.Item>
-                  </Col>
-                  <Col span={12}>
-                    <Form.Item label="状态" name="status">
-                      <Select allowClear placeholder="状态" options={[{ label: '启用', value: 1 }, { label: '禁用', value: 0 }]} />
-                    </Form.Item>
-                  </Col>
-                </Row>
-              </Form>
-            </M5BottomSheet>
-          </>
-        ) : (
-          <Space size={12}>
-            <Space.Compact style={{ width: 360, maxWidth: 'calc(100vw - 120px)' }}>
-              <Input placeholder="搜索凭证名称" allowClear value={nameInput} onChange={(e) => setNameInput(e.target.value)} onPressEnter={() => applyNameSearch()} style={{ minWidth: 0 }} />
-              <Button type="primary" onClick={() => applyNameSearch()}>搜索</Button>
-            </Space.Compact>
-            <Popover
-              trigger="click"
-              placement="bottomLeft"
-              open={filterPopoverOpen}
-              onOpenChange={(open) => { setFilterPopoverOpen(open); if (open) syncListFilterFormFromFilters(); }}
-              content={
-                <div style={{ width: 420, maxWidth: '90vw' }}>
-                  <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
-                    <Row gutter={16}>
-                      <Col span={12}>
-                        <Form.Item label="应用" name="appId">
-                          <Select allowClear placeholder="选择应用" options={apps.map((app) => ({ label: app.appName, value: app.id }))} />
-                        </Form.Item>
-                      </Col>
-                      <Col span={12}>
-                        <Form.Item label="状态" name="status">
-                          <Select allowClear placeholder="状态" options={[{ label: '启用', value: 1 }, { label: '禁用', value: 0 }]} />
-                        </Form.Item>
-                      </Col>
-                    </Row>
-                    <Row justify="end" gutter={8} style={{ marginTop: 8 }}>
-                      <Col><Button onClick={handleAdvancedFilterReset}>重置</Button></Col>
-                      <Col><Button type="primary" onClick={() => void handleAdvancedFilterQuery()}>查询</Button></Col>
-                    </Row>
-                  </Form>
-                </div>
-              }
-            >
-              <Badge count={activeAdvancedFilterCount} size="small" offset={[-2, 2]}>
-                <Button icon={<FilterOutlined />}>筛选</Button>
-              </Badge>
-            </Popover>
-          </Space>
-        )}
-      </div>
-
-      {/* 列表 */}
-      {isMobile ? (
-        <div className="mgmt-mobile-list">
-          {loading && <div style={{ textAlign: 'center', padding: 24, color: '#999' }}>加载中...</div>}
-          {!loading && list.length === 0 && <div style={{ textAlign: 'center', padding: 24, color: '#999' }}>暂无数据</div>}
-          {list.map((r) => (
-            <div key={r.id} className="mgmt-mobile-card" style={{ borderLeft: `3px solid ${r.status === 1 ? '#52c41a' : '#d9d9d9'}` }}>
-              <div className="mgmt-mobile-card-header">
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                    <Text strong style={{ fontSize: 14 }}>{r.name || '-'}</Text>
-                    <Tag color={r.status === 1 ? 'success' : 'default'} style={{ margin: 0, fontSize: 10, padding: '0 4px' }}>{r.status === 1 ? '启用' : '禁用'}</Tag>
-                  </div>
-                  {r.apiKey && (
-                    <Text type="secondary" style={{ fontSize: 11, fontFamily: 'Consolas, Monaco, monospace', display: 'block', marginTop: 2 }} ellipsis={{ tooltip: r.apiKey }}>
-                      Key: {r.apiKey.substring(0, 16)}...
-                    </Text>
-                  )}
-                  <div style={{ marginTop: 6 }}>{renderBoundApps(r)}</div>
-                  <div style={{ marginTop: 6 }}>{renderActions(r)}</div>
-                  <div className="mgmt-mobile-card-meta" style={{ marginTop: 4 }}>
-                    <Text type="secondary">日限: {r.dailyLimit ?? '-'}</Text>
-                    <Text type="secondary">|</Text>
-                    <Text type="secondary">已用: {r.usedCallCount || 0}次 / {r.usedDaysCount || 0}天</Text>
-                  </div>
-                </div>
-                <Dropdown menu={{ items: getCredentialMenuItems(r) }} trigger={['click']}>
-                  <Button aria-label="更多操作" type="text" size="small" icon={<MoreOutlined />} style={{ width: 32, height: 32 }} />
-                </Dropdown>
-              </div>
-            </div>
-          ))}
+  const renderUsage = (row: ThirdPartyCredential) => (
+    <div>
+      <div>已用 {row.usedCallCount ?? 0} 次 / {row.usedDaysCount ?? 0} 天</div>
+      <Popover trigger="click" title="额度上限" content={
+        <div>
+          <div>每日调用：{row.dailyLimit ?? '—'}</div>
+          <div>总调用：{row.totalCallLimit ?? '—'}</div>
+          <div>总消耗天数：{row.totalDaysLimit ?? '—'}</div>
         </div>
+      }>
+        <Button size="small" type="link" style={{ paddingInline: 0 }}>查看额度</Button>
+      </Popover>
+    </div>
+  );
+
+  const renderStatus = (row: ThirdPartyCredential) => (
+    <Badge status={row.status === 1 ? 'success' : 'default'} text={row.status === 1 ? '启用' : '禁用'} />
+  );
+
+  const renderMenu = (row: ThirdPartyCredential) => (
+    <Dropdown menu={{ items: getCredentialMenuItems(row) }} trigger={['click']} placement="bottomRight">
+      <Button aria-label="更多操作" type="text" icon={<MoreOutlined />} />
+    </Dropdown>
+  );
+
+  const credentialForm = (
+    <Form
+      form={form}
+      layout="vertical"
+      initialValues={{ status: 1, allowTrial: false, allowQuery: false }}
+    >
+      <Form.Item name="appIds" label="授权应用" rules={[{ required: true, type: 'array', min: 1, max: 100, message: '请选择1至100个应用' }]}
+        extra="可授权多个应用，共享调用额度。">
+        <Select
+          mode="multiple"
+          showSearch
+          optionFilterProp="label"
+          maxTagCount="responsive"
+          options={applicationOptions}
+          placeholder="可搜索并选择多个应用"
+        />
+      </Form.Item>
+      <Form.Item name="name" label="凭证名称" rules={[{ required: true, message: '请输入凭证名称' }]}>
+        <Input maxLength={120} />
+      </Form.Item>
+      {interfacePermissions}
+      <Form.Item name="allowedIps" label="IP 白名单" dependencies={['allowTrial', 'allowQuery']}
+        extra="填写服务器的公网出口 IPv4 或 IPv6，多个地址用英文逗号分隔。"
+        rules={[({ getFieldValue }) => ({
+          validator(_, value: string | undefined) {
+            if ((getFieldValue('allowTrial') || getFieldValue('allowQuery')) && !value?.trim()) {
+              return Promise.reject(new Error('开启申请试用或查询授权时，必须填写 IP 白名单'));
+            }
+            if (value && /[/*]/.test(value)) {
+              return Promise.reject(new Error('请填写精确 IP，不支持网段或通配符'));
+            }
+            return Promise.resolve();
+          },
+        })]}>
+        <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} placeholder="例如：203.0.113.10,2001:db8::10" />
+      </Form.Item>
+      <Row gutter={12}>
+        <Col xs={12} sm={8}><Form.Item name="dailyLimit" label="每日调用上限">
+          <InputNumber min={1} style={{ width: '100%' }} />
+        </Form.Item></Col>
+        <Col xs={12} sm={8}><Form.Item name="totalCallLimit" label="总调用上限">
+          <InputNumber min={1} style={{ width: '100%' }} />
+        </Form.Item></Col>
+        <Col xs={24} sm={8}><Form.Item name="totalDaysLimit" label="总消费天数上限">
+          <InputNumber min={1} style={{ width: '100%' }} />
+        </Form.Item></Col>
+      </Row>
+      <Form.Item name="status" label="状态">
+        <Select options={statusOptions} />
+      </Form.Item>
+      <Form.Item name="remark" label="备注">
+        <Input.TextArea rows={3} maxLength={500} />
+      </Form.Item>
+      <Text type="secondary">{editingCredential ? '调整授权应用不会改变原密钥。' : '创建后请及时保存 API Key 和 Secret。'}</Text>
+    </Form>
+  );
+
+  return (
+    <section className="list-workspace">
+      <ListHeading title="三方凭证" total={loadError ? undefined : pagination.total}>
+        <Button aria-label="刷新" title="刷新" icon={<ReloadOutlined />} disabled={loading} onClick={() => fetchData()} />
+        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新增凭证</Button>
+      </ListHeading>
+      <ListSearch placeholder="搜索凭证名称" value={nameInput} onChange={setNameInput} onSearch={applyNameSearch}
+        count={activeAdvancedFilterCount} onFilter={() => { syncListFilterFormFromFilters(); setFiltersOpen(true); }} />
+      <ListFilters open={filtersOpen} onClose={() => setFiltersOpen(false)}
+        onQuery={() => void handleAdvancedFilterQuery()} onReset={handleAdvancedFilterReset}>
+        <Form form={listFilterForm} layout="vertical">
+          <Form.Item label="应用" name="appId">
+            <Select allowClear showSearch optionFilterProp="label" placeholder="全部应用" options={applicationOptions} />
+          </Form.Item>
+          <Form.Item label="状态" name="status">
+            <Select allowClear placeholder="全部状态" options={statusOptions} />
+          </Form.Item>
+        </Form>
+      </ListFilters>
+      {loadError ? (
+        <Alert type="error" showIcon message={loadError} action={<Button onClick={() => fetchData()}>重试</Button>} />
+      ) : !loading && list.length === 0 ? (
+        <ListEmpty label="凭证" filtered={Boolean(filters.name || activeAdvancedFilterCount)} onCreate={openCreate} onReset={clearFilters} />
+      ) : isMobile ? (
+        <Spin spinning={loading}>
+          <div className="mgmt-mobile-list" style={{ minHeight: loading ? 100 : undefined }}>
+            {list.map(row => (
+              <article key={row.id} className="mgmt-mobile-card">
+                <div className="mgmt-mobile-card-header">
+                  {renderName(row)}
+                  <Space size={4} style={{ flexShrink: 0 }}>{renderStatus(row)}{renderMenu(row)}</Space>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '8px 12px' }}>
+                  <Text type="secondary">授权应用</Text>{renderBoundApps(row)}
+                  <Text type="secondary">开放接口</Text>{renderActions(row)}
+                  <Text type="secondary">用量</Text>{renderUsage(row)}
+                </div>
+              </article>
+            ))}
+          </div>
+        </Spin>
       ) : (
         <Table<ThirdPartyCredential>
-          rowKey="id"
-          loading={loading}
-          dataSource={list}
-          pagination={{
-            current: pagination.current,
-            pageSize: pagination.pageSize,
-            total: pagination.total,
-            onChange: (page, size) => fetchData(page, size, filters),
-          }}
+          rowKey="id" dataSource={list} loading={loading} size="middle" tableLayout="fixed"
+          locale={{ emptyText: null }} pagination={false} scroll={{ x: 790 }}
           columns={[
-            { title: 'ID', dataIndex: 'id', width: 80 },
-            { title: '绑定应用', key: 'appIds', width: 240, render: (_, row) => renderBoundApps(row) },
-            { title: '凭证名称', dataIndex: 'name', width: 180 },
-            { title: '开放接口', key: 'actions', width: 190, render: (_, row) => renderActions(row) },
-            {
-              title: 'API Key',
-              dataIndex: 'apiKey',
-              width: 200,
-              render: (text: string) => {
-                if (!text) return <Text type="secondary">-</Text>;
-                return (
-                  <Text
-                    copyable={{ text, tooltips: ['复制', '已复制'] }}
-                    style={{ fontFamily: 'Consolas, Monaco, monospace', fontSize: 12, color: '#666' }}
-                  >
-                    {text.substring(0, 12)}...
-                  </Text>
-                );
-              },
-            },
-            {
-              title: 'API Secret',
-              key: 'apiSecret',
-              width: 210,
-              render: (_, r) => {
-                const secret = rotatedSecretMap[r.id];
-                const visible = !!showSecret[r.id] && !!secret;
-                return (
-                  <Space size="small">
-                    <Text style={{ fontFamily: 'Consolas, Monaco, monospace', fontSize: 12, color: '#666' }}>
-                      {visible ? `${secret.substring(0, 12)}...` : '••••••••••••'}
-                    </Text>
-                    <Button type="text" size="small" icon={visible ? <EyeInvisibleOutlined /> : <EyeOutlined />} onClick={() => toggleShowSecret(r.id)} />
-                    {visible && <Button type="text" size="small" icon={<CopyOutlined />} onClick={() => copyText(secret)} />}
-                  </Space>
-                );
-              },
-            },
-            { title: '状态', dataIndex: 'status', width: 90, render: (v: number) => <Tag color={v === 1 ? 'success' : 'default'}>{v === 1 ? '启用' : '禁用'}</Tag> },
-            { title: '日调用上限', dataIndex: 'dailyLimit', width: 110, render: (v?: number) => v ?? '-' },
-            { title: '总调用上限', dataIndex: 'totalCallLimit', width: 110, render: (v?: number) => v ?? '-' },
-            { title: '总消耗天数上限', dataIndex: 'totalDaysLimit', width: 130, render: (v?: number) => v ?? '-' },
-            { title: '已用次数/天数', width: 140, render: (_, r) => `${r.usedCallCount || 0} / ${r.usedDaysCount || 0}` },
-            {
-              title: '操作', width: 90, fixed: 'right', align: 'center' as const,
-              render: (_, r) => (
-                <Dropdown menu={{ items: getCredentialMenuItems(r) }} trigger={['click']}>
-                  <Button aria-label="更多操作" type="text" size="small" icon={<MoreOutlined />} />
-                </Dropdown>
-              ),
-            },
+            { title: '凭证名称', key: 'name', width: '24%', render: (_, row) => renderName(row) },
+            { title: '授权应用', key: 'apps', render: (_, row) => renderBoundApps(row) },
+            { title: '开放接口', key: 'actions', width: '22%', render: (_, row) => renderActions(row) },
+            { title: '用量', key: 'usage', width: '19%', render: (_, row) => renderUsage(row) },
+            { title: '状态', key: 'status', width: 90, render: (_, row) => renderStatus(row) },
+            { title: '操作', key: 'controls', width: 72, fixed: 'right', align: 'center', render: (_, row) => renderMenu(row) },
           ]}
-          scroll={{ x: 1500 }}
         />
       )}
-
-      {/* 移动端分页 */}
-      {isMobile && pagination.total > 0 && (
-        <div style={{ display: 'flex', justifyContent: 'center', marginTop: 16 }}>
-          <Pagination current={pagination.current} pageSize={pagination.pageSize} total={pagination.total} onChange={(page, size) => fetchData(page, size, filters)} size="small" simple />
+      {!loadError && pagination.total > 0 && (
+        <div className="list-pager">
+          <Pagination {...pagination} onChange={(page, size) => fetchData(page, size, filters)}
+            size={isMobile ? 'small' : 'default'} simple={isMobile} showSizeChanger={!isMobile} disabled={loading} />
         </div>
       )}
 
       {isMobile ? (
         <M5BottomSheet
           open={modalVisible}
-          onClose={() => { setModalVisible(false); setEditingCredential(null); }}
+          onClose={() => { if (!saving) { setModalVisible(false); setEditingCredential(null); } }}
           title={editingCredential ? '编辑三方凭证' : '新增三方凭证'}
           footer={
             <>
-              <Button onClick={() => { setModalVisible(false); setEditingCredential(null); }} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
+              <Button disabled={saving} onClick={() => { setModalVisible(false); setEditingCredential(null); }} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
               <Button type="primary" loading={saving} onClick={onCreate} style={{ flex: 1, height: 44, borderRadius: 10 }}>确定</Button>
             </>
           }
         >
-          <Form
-            form={form}
-            layout="vertical"
-            initialValues={{ status: 1, allowTrial: false, allowQuery: false }}
-          >
-            <Form.Item name="appIds" label="授权应用" rules={[{ required: true, type: 'array', min: 1, max: 100, message: '请选择1至100个应用' }]}
-              extra="每次调用仅作用于 projectKey 指定的应用；修改绑定不会重置 Key / Secret。">
-              <Select
-                mode="multiple"
-                showSearch
-                optionFilterProp="label"
-                maxTagCount="responsive"
-                options={applicationOptions}
-                placeholder="可搜索并选择多个应用"
-              />
-            </Form.Item>
-            <Form.Item name="name" label="凭证名称" rules={[{ required: true, message: '请输入凭证名称' }]}>
-              <Input maxLength={120} />
-            </Form.Item>
-            {interfacePermissions}
-            <Form.Item name="allowedIps" label="IP 白名单" dependencies={['allowTrial', 'allowQuery']}
-              extra="填写调用服务器的公网出口 IP，多个用英文逗号分隔；支持精确 IPv4 / IPv6，不支持网段或通配符。"
-              rules={[({ getFieldValue }) => ({
-                validator(_, value: string | undefined) {
-                  if ((getFieldValue('allowTrial') || getFieldValue('allowQuery')) && !value?.trim()) {
-                    return Promise.reject(new Error('开启申请试用或查询授权时，必须填写 IP 白名单'));
-                  }
-                  if (value && /[/*]/.test(value)) {
-                    return Promise.reject(new Error('请填写精确 IP，不支持网段或通配符'));
-                  }
-                  return Promise.resolve();
-                },
-              })]}>
-              <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} placeholder="例如：203.0.113.10,2001:db8::10" />
-            </Form.Item>
-            <Space wrap style={{ width: '100%' }} align="start">
-              <Form.Item name="dailyLimit" label="每日调用上限">
-                <InputNumber min={1} style={{ width: isMobile ? 120 : 180 }} />
-              </Form.Item>
-              <Form.Item name="totalCallLimit" label="总调用上限">
-                <InputNumber min={1} style={{ width: isMobile ? 120 : 180 }} />
-              </Form.Item>
-              <Form.Item name="totalDaysLimit" label="总消费天数上限">
-                <InputNumber min={1} style={{ width: isMobile ? 120 : 180 }} />
-              </Form.Item>
-            </Space>
-            <Form.Item name="status" label="状态">
-              <Select
-                options={[
-                  { label: '启用', value: 1 },
-                  { label: '禁用', value: 0 },
-                ]}
-              />
-            </Form.Item>
-            <Form.Item name="remark" label="备注">
-              <Input.TextArea rows={3} maxLength={500} />
-            </Form.Item>
-            <Text type="secondary">创建后会展示一次 API Key / Secret，请立即保存。编辑授权应用不会改变原密钥。</Text>
-          </Form>
+          {credentialForm}
         </M5BottomSheet>
       ) : (
         <Modal
           title={editingCredential ? '编辑三方凭证' : '新增三方凭证'}
           open={modalVisible}
+          cancelButtonProps={{ disabled: saving }}
           onCancel={() => {
+            if (saving) return;
             setModalVisible(false);
             setEditingCredential(null);
           }}
@@ -651,65 +558,7 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
           confirmLoading={saving}
           width={720}
         >
-          <Form
-            form={form}
-            layout="vertical"
-            initialValues={{ status: 1, allowTrial: false, allowQuery: false }}
-          >
-            <Form.Item name="appIds" label="授权应用" rules={[{ required: true, type: 'array', min: 1, max: 100, message: '请选择1至100个应用' }]}
-              extra="每次调用仅作用于 projectKey 指定的应用；修改绑定不会重置 Key / Secret。">
-              <Select
-                mode="multiple"
-                showSearch
-                optionFilterProp="label"
-                maxTagCount="responsive"
-                options={applicationOptions}
-                placeholder="可搜索并选择多个应用"
-              />
-            </Form.Item>
-            <Form.Item name="name" label="凭证名称" rules={[{ required: true, message: '请输入凭证名称' }]}>
-              <Input maxLength={120} />
-            </Form.Item>
-            {interfacePermissions}
-            <Form.Item name="allowedIps" label="IP 白名单" dependencies={['allowTrial', 'allowQuery']}
-              extra="填写调用服务器的公网出口 IP，多个用英文逗号分隔；支持精确 IPv4 / IPv6，不支持网段或通配符。"
-              rules={[({ getFieldValue }) => ({
-                validator(_, value: string | undefined) {
-                  if ((getFieldValue('allowTrial') || getFieldValue('allowQuery')) && !value?.trim()) {
-                    return Promise.reject(new Error('开启申请试用或查询授权时，必须填写 IP 白名单'));
-                  }
-                  if (value && /[/*]/.test(value)) {
-                    return Promise.reject(new Error('请填写精确 IP，不支持网段或通配符'));
-                  }
-                  return Promise.resolve();
-                },
-              })]}>
-              <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} placeholder="例如：203.0.113.10,2001:db8::10" />
-            </Form.Item>
-            <Space wrap style={{ width: '100%' }} align="start">
-              <Form.Item name="dailyLimit" label="每日调用上限">
-                <InputNumber min={1} style={{ width: isMobile ? 120 : 180 }} />
-              </Form.Item>
-              <Form.Item name="totalCallLimit" label="总调用上限">
-                <InputNumber min={1} style={{ width: isMobile ? 120 : 180 }} />
-              </Form.Item>
-              <Form.Item name="totalDaysLimit" label="总消费天数上限">
-                <InputNumber min={1} style={{ width: isMobile ? 120 : 180 }} />
-              </Form.Item>
-            </Space>
-            <Form.Item name="status" label="状态">
-              <Select
-                options={[
-                  { label: '启用', value: 1 },
-                  { label: '禁用', value: 0 },
-                ]}
-              />
-            </Form.Item>
-            <Form.Item name="remark" label="备注">
-              <Input.TextArea rows={3} maxLength={500} />
-            </Form.Item>
-            <Text type="secondary">创建后会展示一次 API Key / Secret，请立即保存。编辑授权应用不会改变原密钥。</Text>
-          </Form>
+          {credentialForm}
         </Modal>
       )}
       <Modal
@@ -759,7 +608,7 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
           </div>
         </Space>
       </Modal>
-    </Card>
+    </section>
   );
 };
 
