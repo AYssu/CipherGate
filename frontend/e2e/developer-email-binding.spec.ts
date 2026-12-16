@@ -109,6 +109,21 @@ test('send-code cooldown expires after 60 seconds and verified binding unlocks d
 });
 
 
+test('configured SMTP hides setup from an unbound super administrator while keeping email verification available', async ({ page }, testInfo) => {
+  const api = await bindingApi(page, false, { mailReady: true, canConfigureMail: true });
+  await page.goto('/bind-email');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByRole('heading', { name: '绑定联系邮箱' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '邮件服务设置', exact: true })).toHaveCount(0);
+  await expect(page.getByText('请先设置邮件服务，再获取验证码', { exact: true })).toHaveCount(0);
+  await testInfo.attach('configured-mail-binding', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.getByLabel('邮箱', { exact: true }).fill('owner@example.test');
+  await page.getByRole('button', { name: '获取验证码', exact: true }).click();
+  await expect.poll(() => api.sends).toEqual([{ email: 'owner@example.test' }]);
+  expect(api.mailSetups).toEqual([]);
+  expect(api.requests.filter(protectedPath)).toEqual([]);
+});
+
 test('unbound super administrator can initialize SMTP before verifying email without opening the workspace', async ({ page }) => {
   const api = await bindingApi(page, false, { mailReady: false, canConfigureMail: true });
   await page.goto('/bind-email');
@@ -125,6 +140,8 @@ test('unbound super administrator can initialize SMTP before verifying email wit
     smtpPassword: 'test-smtp-password', fromEmail: 'mailer@example.test',
   }]);
   await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: '邮件服务设置', exact: true })).toHaveCount(0);
+  await expect(page.getByText('请先设置邮件服务，再获取验证码', { exact: true })).toHaveCount(0);
   await expect(page.locator('.workspace')).toHaveCount(0);
   expect(api.requests.filter(protectedPath)).toEqual([]);
   await page.getByLabel('邮箱', { exact: true }).fill('owner@example.test');
