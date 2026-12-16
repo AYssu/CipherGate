@@ -9,11 +9,11 @@ export interface UserMembership {
  inviteCode: string; invitedBy: number | null; inviteCount: number; memberExpiresAt: string | null; lastCheckinDate: string | null;
  consecutiveCheckinDays: number; totalCheckinDays: number; createdAt: string; level?: MembershipLevel;
 }
-export interface UserMembershipSummary extends UserMembership { levelName: string; userName: string; appTotal: number; licenseTotal: number; userRegisterTotal: number; trafficTotal: number }
+export interface UserMembershipSummary extends Omit<UserMembership, 'level'> { level?: number; levelName: string; userName: string | null; userLogin: string | null; userEmail: string | null; userStatus: number | null; identityAvailable: boolean; appTotal: number; licenseTotal: number; userRegisterTotal: number; trafficTotal: number }
 export interface QuotaProduct { id: number; productCode: string; productName: string; productType: string; quotaValue: number; price: number; description: string; sortOrder: number; status: number }
-export interface PaymentOrder { id: number; orderNo: string; userId: number; productId: number; productType: string; productName: string; quantity: number; totalAmount: number; payAmount: number; paymentChannel: string; status: number; createdAt: string; paidAt: string | null }
+export interface PaymentOrder { userLogin?: string | null; userName?: string | null; userEmail?: string | null; identityAvailable?: boolean; id: number; orderNo: string; userId: number; productId: number; productType: string; productName: string; quantity: number; totalAmount: number; payAmount: number; paymentChannel: string; status: number; createdAt: string; paidAt: string | null }
 export interface BalanceTransaction { id: number; transactionType: string; amount: number; balanceAfter: number; description: string; createdAt: string }
-export interface Ticket { id: number; ticketNo: string; userId: number; title: string; category: string; priority: number; status: number; assignedTo: number | null; userName: string | null; assigneeName: string | null; createdAt: string; lastReplyAt: string | null }
+export interface Ticket { userLogin?: string | null; userEmail?: string | null; id: number; ticketNo: string; userId: number; title: string; category: string; priority: number; status: number; assignedTo: number | null; userName: string | null; assigneeName: string | null; createdAt: string; lastReplyAt: string | null }
 export interface TicketMessage { id: number; ticketId: number; senderId: number; senderType: string; senderName: string | null; content: string; imageUrls: string | null; isRead: boolean; createdAt: string }
 export interface CheckinStatus { checkedIn: boolean; consecutiveDays: number; totalDays: number }
 export interface CheckinReward { type: string; amount: number; unit: string; amountMB?: number }

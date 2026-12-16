@@ -1,5 +1,6 @@
+import { sessionApi } from '../utils/sessionApi';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Button, Card, Checkbox, Col, Form, Input, InputNumber, Row, Space, Spin, Switch, Tabs, Typography, Upload, message, Grid, Tag, Select } from 'antd';
+import { Button, Card, Checkbox, Col, Form, Input, InputNumber, Row, Space, Spin, Switch, Tabs, Typography, Upload, message, Grid, Tag, Select, Divider } from 'antd';
 import { UploadOutlined, ApiOutlined, CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons';
 import { systemApi } from '../services';
 import type { SystemSettings } from '../services/systemService';
@@ -135,7 +136,7 @@ const SystemConfigContent: React.FC = () => {
         inviteForm.setFieldsValue({
           enabled: inviteData?.enabled !== false,
           maxCount: inviteData?.maxCount ?? 20,
-          rewardAmount: inviteData?.rewardAmount ? inviteData.rewardAmount / 100 : 3,
+          rewardAmount: inviteData?.rewardAmount != null ? inviteData.rewardAmount / 100 : 3,
         });
       } catch (error) {
         console.warn('加载邀请配置失败:', error);
@@ -199,6 +200,20 @@ const SystemConfigContent: React.FC = () => {
     } finally {
       setSaving(false);
     }
+  };
+
+  const [testRecipient, setTestRecipient] = useState('');
+  const [testingEmail, setTestingEmail] = useState(false);
+  const testEmailLock = React.useRef(false);
+  const testEmail = async () => {
+    if (testEmailLock.current) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testRecipient.trim())) { message.error('请输入有效的测试收件邮箱'); return; }
+    testEmailLock.current = true; setTestingEmail(true);
+    try {
+      await sessionApi('/api/config/settings/email/test', { method: 'POST', headers: { 'Content-Type':'application/json' }, body: JSON.stringify({ recipient: testRecipient.trim() }) });
+      message.success('测试邮件已提交，请检查收件箱及垃圾邮件');
+    } catch (failure) { message.error(getErrorMessage(failure, '发送测试邮件失败')); }
+    finally { testEmailLock.current = false; setTestingEmail(false); }
   };
 
   const submitEmail = async () => {
@@ -532,6 +547,11 @@ const SystemConfigContent: React.FC = () => {
                     当前密码状态：{settings?.emailPasswordSet ? '已设置' : '未设置'}
                   </Text>
                 </Space>
+                <Divider />
+                <Form.Item label="测试收件邮箱" extra="使用已保存的配置发送；更改配置后请先保存。">
+                  <Input type="email" autoComplete="email" value={testRecipient} maxLength={254} onChange={event => setTestRecipient(event.target.value)} disabled={testingEmail} placeholder="请输入测试收件邮箱" />
+                </Form.Item>
+                <Button onClick={() => void testEmail()} loading={testingEmail} disabled={saving}>发送测试邮件</Button>
               </Form>
             )
           },

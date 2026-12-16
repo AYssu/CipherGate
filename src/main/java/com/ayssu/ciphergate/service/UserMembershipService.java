@@ -18,6 +18,10 @@ public interface UserMembershipService extends IService<UserMembership> {
 
     void upgradeLevel(Long userId, Long toLevelId, Long operatorId, String remark);
 
+    void purchaseLevel(Long userId, Long levelId, Long operatorId, String remark);
+
+    void grantBalance(Long userId, Long amount, Long operatorId, String description, String requestKey);
+
     void grantBalance(Long userId, Long amount, Long operatorId, String description);
 
     boolean deductBalance(Long userId, Long amount, String orderNo, String description);

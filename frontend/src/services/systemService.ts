@@ -34,7 +34,7 @@ export interface SystemInfo {
 }
 
 export interface SystemStatus {
-  systemLoad: number;
+  systemLoad: number | null;
   memoryUsage: number;
   uptime: number;
   status: string;

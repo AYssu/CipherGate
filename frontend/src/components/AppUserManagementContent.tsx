@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Tabs,
+  Alert,
   Checkbox,
   Typography,
   Spin,
@@ -64,7 +65,7 @@ import {
   type AppUserQueryDTO,
   type MemberExtendUnit,
 } from '../services/appUserService';
-import { getApplicationList, type Application } from '../services/applicationService';
+import { getAllApplicationOptions, type Application } from '../services/applicationService';
 import M5BottomSheet from './M5BottomSheet';
 import { getErrorMessage } from '../services/apiResponse';
 
@@ -90,13 +91,13 @@ const AppUserManagementContent: React.FC = () => {
   const [passwordModalVisible, setPasswordModalVisible] = useState(false);
   const [bindingsModalVisible, setBindingsModalVisible] = useState(false);
   const [editingUser, setEditingUser] = useState<AppUser | null>(null);
-  const [resetUserId, setResetUserId] = useState<number | null>(null);
+  const [resetUser, setResetUser] = useState<AppUser | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<number | null>(null);
   const [selectedUsername, setSelectedUsername] = useState<string>('');
   const [userBindings, setUserBindings] = useState<AppUserBinding[]>([]);
   const [bindingsLoading, setBindingsLoading] = useState(false);
   const [extendModalVisible, setExtendModalVisible] = useState(false);
-  const [extendUserId, setExtendUserId] = useState<number | null>(null);
+  const [extendUser, setExtendUser] = useState<AppUser | null>(null);
   const [batchExtendVisible, setBatchExtendVisible] = useState(false);
   const [batchSubtractVisible, setBatchSubtractVisible] = useState(false);
   const [notExpiredAddVisible, setNotExpiredAddVisible] = useState(false);
@@ -121,6 +122,53 @@ const AppUserManagementContent: React.FC = () => {
   const [filters, setFilters] = useState<AppUserQueryDTO>(applicationScope);
   const [usernameInput, setUsernameInput] = useState('');
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
+  const [mutationPending, setMutationPending] = useState(false);
+  const mutationLock = useRef(false);
+  const userCache = useRef(new Map<number, AppUser>());
+  const [batchTargets, setBatchTargets] = useState<AppUser[]>([]);
+  const batchTargetRef = useRef<AppUser[]>([]);
+  const selectedAppId = Form.useWatch('appId', notExpiredForm) as number | undefined;
+  const [bindingsError, setBindingsError] = useState('');
+  const bindingsRequest = useRef({ generation: 0, userId: null as number | null });
+
+  const guardedMutation = async (action: () => Promise<unknown>) => {
+    if (mutationLock.current) return;
+    mutationLock.current = true;
+    setMutationPending(true);
+    try { await action(); }
+    catch (error) {
+      if (!(error && typeof error === 'object' && 'errorFields' in error)) message.error(getErrorMessage(error, '操作失败，已保留输入，请重试'));
+    } finally { mutationLock.current = false; setMutationPending(false); }
+  };
+  const captureSelectedUsers = () => {
+    const selected = selectedRowKeys.map(key => userCache.current.get(Number(key)));
+    if (selected.some(user => !user?.username || !user.appId)) {
+      message.error('部分已选用户信息无法确认，请重新选择'); return null;
+    }
+    const snapshot = selected.filter((user): user is AppUser => !!user).map(user => ({ ...user }));
+    batchTargetRef.current = snapshot;
+    setBatchTargets(snapshot);
+    return snapshot;
+  };
+  const renderIdentity = (user: AppUser | null | undefined) => user ? <section aria-label="操作用户" style={{ marginBottom: 16, padding: 12, border: '1px solid var(--ant-color-border, #d9d9d9)', borderRadius: 8, overflowWrap: 'anywhere' }}>
+    <Text strong>{user.username}</Text>{user.nickname && <Text> · {user.nickname}</Text>}
+    <div>{user.email || '未设置邮箱'}</div>
+    <Text type="secondary">{user.appName || applications.find(app => app.id === user.appId)?.appName || `应用 #${user.appId}`} · 用户 #{user.id}</Text>
+  </section> : null;
+  const renderBatchIdentity = (targets = batchTargets) => <section aria-label="批量操作用户" style={{ marginBottom: 16 }}>
+    <Text strong>已选择 {targets.length} 位用户</Text>
+    <div style={{ maxHeight: 160, overflow: 'auto', marginTop: 8 }}>
+      {targets.map(user => <div key={user.id} style={{ padding: '4px 0', overflowWrap: 'anywhere' }}>
+        <Text strong>{user.username}</Text>{user.nickname && ` · ${user.nickname}`} · {user.email || '未设置邮箱'}
+        <div><Text type="secondary">{user.appName || applications.find(app => app.id === user.appId)?.appName || `应用 #${user.appId}`} · #{user.id}</Text></div>
+      </div>)}
+    </div>
+  </section>;
+  const appWideIdentity = <section aria-label="操作应用" style={{ marginBottom: 12 }}>
+    <Text strong>{applications.find(app => app.id === selectedAppId)?.appName || '请先选择应用'}</Text>
+    <div><Text type="secondary">将处理该应用全部未到期的非永久会员；不受列表勾选或搜索条件限制。</Text></div>
+  </section>;
+
 
   const batchActionOptions = [
     { label: '批量加时', value: 'batch-add' },
@@ -147,12 +195,12 @@ const AppUserManagementContent: React.FC = () => {
   // 获取应用列表
   const fetchApplications = async () => {
     try {
-      const result = await getApplicationList({ current: 1, size: 1000 });
+      const result = await getAllApplicationOptions();
       if (result.code === 200 && result.data) {
         setApplications(result.data.records || []);
       }
     } catch (error) {
-      console.error('获取应用列表失败:', error);
+      message.error(getErrorMessage(error, '请求失败，请重试'));
     }
   };
 
@@ -170,6 +218,7 @@ const AppUserManagementContent: React.FC = () => {
 
       if (request !== listRequest.current) return;
       if (result.code === 200 && result.data) {
+        (result.data.records || []).forEach(user => userCache.current.set(user.id, { ...user }));
         setUsers(result.data.records || []);
         setPagination({
           current: result.data.current || page,
@@ -179,8 +228,7 @@ const AppUserManagementContent: React.FC = () => {
       }
     } catch (error) {
       if (request !== listRequest.current) return;
-      message.error('获取用户列表失败');
-      console.error('获取用户列表失败:', error);
+      message.error(getErrorMessage(error, '获取用户列表失败'));
     } finally {
       if (request === listRequest.current) setLoading(false);
     }
@@ -314,7 +362,8 @@ const AppUserManagementContent: React.FC = () => {
 
   // 打开创建/编辑弹窗
   const handleOpenModal = (user?: AppUser) => {
-    setEditingUser(user || null);
+    if (mutationLock.current) return;
+    setEditingUser(user ? { ...user } : null);
     setModalVisible(true);
 
     if (user) {
@@ -333,7 +382,7 @@ const AppUserManagementContent: React.FC = () => {
   };
 
   // 提交表单
-  const handleSubmit = async () => {
+  const handleSubmit = () => guardedMutation(async () => {
     try {
       const fields = await form.validateFields();
       const values: AppUserDTO = {
@@ -365,19 +414,21 @@ const AppUserManagementContent: React.FC = () => {
         }
       }
     } catch (error) {
-      console.error('提交失败:', error);
+      if (!(error && typeof error === 'object' && 'errorFields' in error)) message.error(getErrorMessage(error, '保存失败，已保留输入'));
     }
-  };
+  });
 
   // 删除用户
   const handleDelete = (id: number, username: string) => {
     Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
       title: '确认删除',
-      content: `确定要删除用户 "${username}" 吗？此操作不可恢复。`,
+      content: <>{renderIdentity(userCache.current.get(id))}<Text>确定删除用户「{username}」吗？此操作不可恢复。</Text></>,
       okText: '确定',
       cancelText: '取消',
       okType: 'danger',
-      onOk: async () => {
+      onOk: () => guardedMutation(async () => {
         try {
           const result = await deleteAppUser(id);
           if (result.code === 200) {
@@ -387,38 +438,38 @@ const AppUserManagementContent: React.FC = () => {
             message.error(result.message || '删除失败');
           }
         } catch (error) {
-          message.error('删除失败');
-          console.error('删除失败:', error);
+          message.error(getErrorMessage(error, '删除失败'));
         }
-      },
+      }),
     });
   };
 
   // 打开重置密码弹窗
-  const handleOpenPasswordModal = (id: number) => {
-    setResetUserId(id);
+  const handleOpenPasswordModal = (user: AppUser) => {
+    if (mutationLock.current) return;
+    setResetUser({ ...user });
     setPasswordModalVisible(true);
     passwordForm.resetFields();
   };
 
   // 重置密码
-  const handleResetPassword = async () => {
+  const handleResetPassword = () => guardedMutation(async () => {
     try {
       const values = await passwordForm.validateFields();
-      if (!resetUserId) return;
+      if (!resetUser?.username || !resetUser.appId) throw new Error('未能确认操作用户，请关闭后重新选择');
 
-      const result = await resetPassword(resetUserId, values.newPassword, values.notifyEmail === true);
+      const result = await resetPassword(resetUser.id, values.newPassword, values.notifyEmail === true);
       if (result.code === 200) {
         message.success('密码重置成功');
         setPasswordModalVisible(false);
-        setResetUserId(null);
+        setResetUser(null);
       } else {
         message.error(result.message || '重置失败');
       }
     } catch (error) {
-      console.error('重置密码失败:', error);
+      if (!(error && typeof error === 'object' && 'errorFields' in error)) message.error(getErrorMessage(error, '重置失败，已保留输入'));
     }
-  };
+  });
 
   // 封禁/解封用户（不传 bindingId 时对该用户全部绑定生效；传 bindingId 时仅该条绑定）
   const handleBanUser = (
@@ -429,6 +480,8 @@ const AppUserManagementContent: React.FC = () => {
     deviceId?: string,
   ) => {
     Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
       title: currentBanned ? '确认解封' : '确认封禁',
       content: currentBanned
         ? bindingId && deviceId
@@ -438,7 +491,7 @@ const AppUserManagementContent: React.FC = () => {
       okText: '确定',
       cancelText: '取消',
       okType: currentBanned ? 'primary' : 'danger',
-      onOk: async () => {
+      onOk: () => guardedMutation(async () => {
         try {
           const result = await banUser(
             id,
@@ -456,50 +509,50 @@ const AppUserManagementContent: React.FC = () => {
             message.error(result.message || '操作失败');
           }
         } catch (error) {
-          message.error('操作失败');
-          console.error('封禁/解封失败:', error);
+          message.error(getErrorMessage(error, '操作失败'));
         }
-      },
+      }),
     });
   };
 
   // 获取用户绑定设备列表
   const fetchUserBindings = async (userId: number) => {
-    setBindingsLoading(true);
+    const generation = bindingsRequest.current.generation + 1;
+    bindingsRequest.current = { generation, userId };
+    const current = () => bindingsRequest.current.generation === generation && bindingsRequest.current.userId === userId;
+    setBindingsLoading(true); setBindingsError(''); setUserBindings([]);
     try {
       const result = await getUserBindings(userId, 1, 100);
-      if (result.code === 200 && result.data) {
-        setUserBindings(result.data.records || []);
-      }
+      if (!current()) return;
+      if (result.code === 200 && result.data) setUserBindings(result.data.records || []);
+      else setBindingsError(result.message || '设备列表加载失败');
     } catch (error) {
-      message.error('获取设备列表失败');
-      console.error('获取设备列表失败:', error);
-    } finally {
-      setBindingsLoading(false);
-    }
+      if (current()) setBindingsError(getErrorMessage(error, '设备列表加载失败'));
+    } finally { if (current()) setBindingsLoading(false); }
   };
 
-  const handleExtendMemberOk = async () => {
+  const handleExtendMemberOk = () => guardedMutation(async () => {
     try {
       const v = await extendForm.validateFields();
-      if (!extendUserId) return;
+      if (!extendUser?.username || !extendUser.appId) throw new Error('未能确认操作用户，请关闭后重新选择');
       const unit = v.unit ?? 'DAY';
       const amount = unit === 'PERMANENT' ? undefined : Number(v.amount);
-      const result = await extendMemberDuration(extendUserId, { unit, amount, notifyEmail: v.notifyEmail === true });
+      const result = await extendMemberDuration(extendUser.id, { unit, amount, notifyEmail: v.notifyEmail === true });
       if (result.code === 200) {
         message.success('会员已延长');
         setExtendModalVisible(false);
-        setExtendUserId(null);
+        setExtendUser(null);
         fetchUsers(pagination.current, pagination.pageSize, filters);
       } else {
         message.error(result.message || '操作失败');
       }
     } catch (e) {
-      console.error(e);
+      if (!(e && typeof e === 'object' && 'errorFields' in e)) message.error(getErrorMessage(e, '操作失败，已保留输入'));
     }
-  };
+  });
 
   const openBatchExtendModal = () => {
+    if (mutationLock.current || !captureSelectedUsers()) return;
     if (selectedRowKeys.length === 0) {
       message.warning('请先勾选需要加时的用户');
       return;
@@ -509,6 +562,7 @@ const AppUserManagementContent: React.FC = () => {
   };
 
   const openBatchSubtractModal = () => {
+    if (mutationLock.current || !captureSelectedUsers()) return;
     if (selectedRowKeys.length === 0) {
       message.warning('请先勾选需要扣时的用户');
       return;
@@ -529,7 +583,7 @@ const AppUserManagementContent: React.FC = () => {
     setNotExpiredSubtractVisible(true);
   };
 
-  const handleBatchExtendOk = async () => {
+  const handleBatchExtendOk = () => guardedMutation(async () => {
     if (selectedRowKeys.length === 0) {
       message.warning('请先勾选需要加时的用户');
       return;
@@ -539,7 +593,7 @@ const AppUserManagementContent: React.FC = () => {
       const unit = v.unit ?? 'DAY';
       const amount = unit === 'PERMANENT' ? undefined : Number(v.amount);
       const result = await batchExtendMemberDuration({
-        ids: selectedRowKeys.map((k) => Number(k)),
+        ids: batchTargetRef.current.map(user => user.id),
         unit,
         amount,
         notifyEmail: v.notifyEmail === true,
@@ -572,12 +626,12 @@ const AppUserManagementContent: React.FC = () => {
       if (e && typeof e === 'object' && 'errorFields' in e) {
         return;
       }
-      console.error(e);
+      if (!(e && typeof e === 'object' && 'errorFields' in e)) message.error(getErrorMessage(e, '操作失败，已保留输入'));
       message.error(getErrorMessage(e, '批量加时失败'));
     }
-  };
+  });
 
-  const handleBatchSubtractOk = async () => {
+  const handleBatchSubtractOk = () => guardedMutation(async () => {
     if (selectedRowKeys.length === 0) {
       message.warning('请先勾选需要扣时的用户');
       return;
@@ -591,7 +645,7 @@ const AppUserManagementContent: React.FC = () => {
       }
       const amount = Number(v.amount);
       const result = await batchSubtractMemberDuration({
-        ids: selectedRowKeys.map((k) => Number(k)),
+        ids: batchTargetRef.current.map(user => user.id),
         unit,
         amount,
         notifyEmail: v.notifyEmail === true,
@@ -622,10 +676,10 @@ const AppUserManagementContent: React.FC = () => {
       }
     } catch (e: unknown) {
       if (e && typeof e === 'object' && 'errorFields' in e) return;
-      console.error(e);
+      if (!(e && typeof e === 'object' && 'errorFields' in e)) message.error(getErrorMessage(e, '操作失败，已保留输入'));
       message.error(getErrorMessage(e, '批量扣时失败'));
     }
-  };
+  });
 
   const handleBatchKickWs = async () => {
     if (selectedRowKeys.length === 0) {
@@ -633,12 +687,14 @@ const AppUserManagementContent: React.FC = () => {
       return;
     }
     Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
       title: '确认批量下线',
-      content: `确定要下线当前勾选的 ${selectedRowKeys.length} 位用户吗？`,
+      content: <>{renderBatchIdentity(batchTargetRef.current)}<Text>确定下线以上用户吗？</Text></>,
       okText: '下线',
       cancelText: '取消',
       okType: 'danger',
-      onOk: async () => {
+      onOk: () => guardedMutation(async () => {
         const result = await batchKickAppUserWs({ ids: selectedRowKeys.map((k) => Number(k)) });
         if (result.code === 200 && result.data) {
           const r = result.data;
@@ -648,7 +704,7 @@ const AppUserManagementContent: React.FC = () => {
         } else {
           message.error(result.message || '批量下线失败');
         }
-      },
+      }),
     });
   };
 
@@ -658,14 +714,16 @@ const AppUserManagementContent: React.FC = () => {
       return;
     }
     Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
       title: ban ? '确认批量封禁' : '确认批量解禁',
-      content: `确定要${ban ? '封禁' : '解禁'}当前勾选的 ${selectedRowKeys.length} 位用户吗？`,
+      content: <>{renderBatchIdentity(batchTargetRef.current)}<Text>确定{ban ? '封禁' : '解禁'}以上用户吗？</Text></>,
       okText: ban ? '封禁' : '解禁',
       cancelText: '取消',
       okType: 'danger',
-      onOk: async () => {
+      onOk: () => guardedMutation(async () => {
         const result = await batchBanAppUsers({
-          ids: selectedRowKeys.map((k) => Number(k)),
+          ids: batchTargetRef.current.map(user => user.id),
           ban,
         });
         if (result.code === 200 && result.data) {
@@ -676,7 +734,7 @@ const AppUserManagementContent: React.FC = () => {
         } else {
           message.error(result.message || '操作失败');
         }
-      },
+      }),
     });
   };
 
@@ -686,12 +744,14 @@ const AppUserManagementContent: React.FC = () => {
       return;
     }
     Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
       title: '确认批量删除',
-      content: `确定要删除当前勾选的 ${selectedRowKeys.length} 位用户吗？此操作不可恢复。`,
+      content: <>{renderBatchIdentity(batchTargetRef.current)}<Text>确定删除以上用户吗？此操作不可恢复。</Text></>,
       okText: '删除',
       cancelText: '取消',
       okType: 'danger',
-      onOk: async () => {
+      onOk: () => guardedMutation(async () => {
         const result = await batchDeleteAppUsers({ ids: selectedRowKeys.map((k) => Number(k)) });
         if (result.code === 200 && result.data) {
           const r = result.data;
@@ -701,11 +761,11 @@ const AppUserManagementContent: React.FC = () => {
         } else {
           message.error(result.message || '批量删除失败');
         }
-      },
+      }),
     });
   };
 
-  const handleNotExpiredInApp = async (mode: 'ADD' | 'SUBTRACT') => {
+  const handleNotExpiredInApp = (mode: 'ADD' | 'SUBTRACT') => guardedMutation(async () => {
     try {
       const v = await notExpiredForm.validateFields();
       const appId = Number(v.appId);
@@ -743,12 +803,14 @@ const AppUserManagementContent: React.FC = () => {
       }
     } catch (e: unknown) {
       if (e && typeof e === 'object' && 'errorFields' in e) return;
-      console.error(e);
+      if (!(e && typeof e === 'object' && 'errorFields' in e)) message.error(getErrorMessage(e, '操作失败，已保留输入'));
       message.error(getErrorMessage(e, '操作失败'));
     }
-  };
+  });
 
   const handleBatchActionConfirm = (selectedBatchAction: string) => {
+    if (mutationLock.current) return;
+    if (!selectedBatchAction.startsWith('app-not-expired') && !captureSelectedUsers()) return;
     switch (selectedBatchAction) {
       case 'batch-add':
         openBatchExtendModal();
@@ -779,10 +841,10 @@ const AppUserManagementContent: React.FC = () => {
     }
   };
 
-  const handleMemberExpiresOk = async () => {
+  const handleMemberExpiresOk = () => guardedMutation(async () => {
     try {
       const { expires, notifyEmail } = await memberExpForm.validateFields();
-      if (!memberExpUser) return;
+      if (!memberExpUser?.username || !memberExpUser.appId) { message.error('未能确认操作用户，请关闭后重新选择'); return; }
       if (!expires) {
         message.warning('请选择到期时间，或使用下方「清空会员」');
         return;
@@ -798,16 +860,18 @@ const AppUserManagementContent: React.FC = () => {
         message.error(result.message || '操作失败');
       }
     } catch (e) {
-      console.error(e);
+      if (!(e && typeof e === 'object' && 'errorFields' in e)) message.error(getErrorMessage(e, '操作失败，已保留输入'));
     }
-  };
+  });
 
   const handleClearMemberExpires = async () => {
-    if (!memberExpUser) return;
+    if (!memberExpUser?.username || !memberExpUser.appId) { message.error('未能确认操作用户，请关闭后重新选择'); return; }
     Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
       title: '清空会员',
-      content: '确定取消该用户的会员到期时间？',
-      onOk: async () => {
+      content: <>{renderIdentity(memberExpUser)}<Text>确定取消此用户的会员到期时间？</Text></>,
+      onOk: () => guardedMutation(async () => {
         const result = await setMemberExpiresAt(memberExpUser.id, null, memberExpForm.getFieldValue('notifyEmail') === true);
         if (result.code === 200) {
           message.success('已清空');
@@ -818,7 +882,7 @@ const AppUserManagementContent: React.FC = () => {
         } else {
           message.error(result.message || '操作失败');
         }
-      },
+      }),
     });
   };
 
@@ -833,12 +897,14 @@ const AppUserManagementContent: React.FC = () => {
   // 解绑设备
   const handleUnbindDevice = (userId: number, bindingId: number, deviceId: string) => {
     Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
       title: '确认解绑',
-      content: `确定要解绑设备 "${deviceId}" 吗？此操作不可恢复。`,
+      content: <>{renderIdentity(userCache.current.get(userId))}<Text>确定解绑设备「{deviceId}」吗？</Text></>,
       okText: '确定',
       cancelText: '取消',
       okType: 'danger',
-      onOk: async () => {
+      onOk: () => guardedMutation(async () => {
         try {
           const result = await unbindDevice(userId, bindingId, '管理员解绑');
           if (result.code === 200) {
@@ -849,21 +915,23 @@ const AppUserManagementContent: React.FC = () => {
             message.error(result.message || '解绑失败');
           }
         } catch (error) {
+      message.error(getErrorMessage(error, '请求失败，请重试'));
           message.error('解绑失败');
-          console.error('解绑失败:', error);
         }
-      },
+      }),
     });
   };
 
   const handleKickWs = (userId: number, username: string) => {
     Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
       title: '确认下线',
-      content: `确定要强制下线用户 "${username}" 吗？`,
+      content: <>{renderIdentity(userCache.current.get(userId))}<Text>确定强制下线用户「{username}」吗？</Text></>,
       okText: '下线',
       cancelText: '取消',
       okType: 'danger',
-      onOk: async () => {
+      onOk: () => guardedMutation(async () => {
         try {
           const result = await kickAppUserWs(userId);
           if (result.code === 200) {
@@ -873,10 +941,9 @@ const AppUserManagementContent: React.FC = () => {
             message.error(result.message || '下线失败');
           }
         } catch (error) {
-          message.error('下线失败');
-          console.error('下线失败:', error);
+          message.error(getErrorMessage(error, '下线失败'));
         }
-      },
+      }),
     });
   };
 
@@ -894,7 +961,8 @@ const AppUserManagementContent: React.FC = () => {
         icon: <CrownOutlined />,
         label: '延长会员',
         onClick: () => {
-          setExtendUserId(record.id);
+          if (mutationLock.current) return;
+          setExtendUser({ ...record });
           extendForm.setFieldsValue({ unit: 'DAY', amount: 30, notifyEmail: false });
           setExtendModalVisible(true);
         },
@@ -904,7 +972,8 @@ const AppUserManagementContent: React.FC = () => {
         icon: <CrownOutlined />,
         label: '设置会员到期',
         onClick: () => {
-          setMemberExpUser(record);
+          if (mutationLock.current) return;
+          setMemberExpUser({ ...record });
           memberExpForm.setFieldsValue({
             expires: record.memberExpiresAt ? dayjs(record.memberExpiresAt) : undefined,
             notifyEmail: false,
@@ -922,7 +991,7 @@ const AppUserManagementContent: React.FC = () => {
         key: 'reset-password',
         icon: <LockOutlined />,
         label: '重置密码',
-        onClick: () => handleOpenPasswordModal(record.id),
+        onClick: () => handleOpenPasswordModal(record),
       },
       {
         key: 'ban',
@@ -958,7 +1027,7 @@ const AppUserManagementContent: React.FC = () => {
   };
   const userActions = (record: AppUser) => (
     <Dropdown menu={getActionMenu(record)} trigger={['click']}>
-      <Button aria-label={`${record.username} 的更多操作`} type="text" icon={<MoreOutlined />} />
+      <Button aria-label={`${record.username} 的更多操作`} type="text" icon={<MoreOutlined />} disabled={mutationPending} />
     </Dropdown>
   );
   const columns = [
@@ -974,7 +1043,7 @@ const AppUserManagementContent: React.FC = () => {
     { title: '在线状态', key: 'presence', width: 108, render: (_: unknown, user: AppUser) => <OnlineLabel user={user} /> },
     { title: '最近登录', dataIndex: 'lastLoginAt', width: 132, render: (value?: string) => value ? <span title={value.replace('T', ' ')}>{dayjs(value).format('MM-DD HH:mm')}</span> : '暂无记录' },
     { title: '操作', key: 'action', width: 110, fixed: 'right' as const, render: (_: unknown, user: AppUser) => <>
-      <Button type="link" onClick={() => setDetailId(user.id)}>详情</Button>{userActions(user)}
+      <Button type="link" onClick={() => setDetailId(user.id)} disabled={mutationPending}>详情</Button>{userActions(user)}
     </> },
   ];
   const empty = <ListEmpty label="用户" filtered={!!activeAdvancedFilterCount || !!filters.keyword}
@@ -983,7 +1052,7 @@ const AppUserManagementContent: React.FC = () => {
     const selected = selectedRowKeys.includes(user.id);
     return <div className={`user-row${selected ? ' selected' : ''}`} key={user.id}>
       <Checkbox aria-label={`选择用户 ${user.username}`} checked={selected}
-        onChange={e => setSelectedRowKeys(keys => e.target.checked ? [...keys, user.id] : keys.filter(key => key !== user.id))} />
+        onChange={e => setSelectedRowKeys(keys => e.target.checked ? [...keys, user.id] : keys.filter(key => key !== user.id))} disabled={mutationPending} />
       <button className="user-row-body" type="button" onClick={() => setDetailId(user.id)}>
         <span><strong>{user.username}</strong>{user.isBanned ? <Tag color="error">封禁</Tag> : <OnlineLabel user={user} />}</span>
         <span><span className="user-app">{user.appName || `应用 ${user.appId}`}</span><MemberLabel user={user} /></span>
@@ -995,26 +1064,26 @@ const AppUserManagementContent: React.FC = () => {
   return (
     <section className="list-workspace user-list">
       <ListHeading title="终端用户" total={pagination.total}>
-        <Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={() => fetchUsers(pagination.current, pagination.pageSize, filters)} />
+        <Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={() => fetchUsers(pagination.current, pagination.pageSize, filters)} disabled={mutationPending} />
         <Dropdown trigger={['click']} menu={{ items: batchActionOptions.filter(o => o.value.startsWith('app-')).map(o => ({ key: o.value, label: o.label })),
           onClick: ({ key }) => handleBatchActionConfirm(key) }}>
-          <Button aria-label="按应用调整会员时长" icon={<ClockCircleOutlined />}>{isMobile ? null : '按应用调时'}</Button>
+          <Button aria-label="按应用调整会员时长" icon={<ClockCircleOutlined />} disabled={mutationPending}>{isMobile ? null : '按应用调时'}</Button>
         </Dropdown>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>{isMobile ? '创建' : '创建用户'}</Button>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()} disabled={mutationPending}>{isMobile ? '创建' : '创建用户'}</Button>
       </ListHeading>
       <Tabs activeKey={filters.memberStatus || 'ALL'} onChange={key => applyScope({ memberStatus: key === 'ALL' ? undefined : key as AppUserQueryDTO['memberStatus'] })}
         items={[{ key: 'ALL', label: '全部' }, { key: 'ACTIVE', label: '未到期' }, { key: 'EXPIRED', label: '已到期' }, { key: 'PERMANENT', label: '永久' }]} />
       <ListSearch placeholder="搜索用户名" value={usernameInput} onChange={setUsernameInput} onSearch={applyUsernameSearch}
         count={activeAdvancedFilterCount} onFilter={() => { syncListFilterFormFromFilters(); setFilterPopoverOpen(true); }}>
         {!isMobile && <Select aria-label="按应用查看" placeholder="全部应用" allowClear value={filters.appId}
-          options={applications.map(a => ({ label: a.appName, value: a.id }))} onChange={appId => applyScope({ appId })} />}
+          options={applications.map(a => ({ label: a.appName, value: a.id }))} onChange={appId => applyScope({ appId })} disabled={mutationPending} />}
       </ListSearch>
-      <ListFilters open={filterPopoverOpen} onClose={() => setFilterPopoverOpen(false)} onReset={handleAdvancedFilterReset} onQuery={handleAdvancedFilterQuery}>
-        <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
+      <ListFilters open={filterPopoverOpen} onClose={() => { if (mutationLock.current) return; (() => setFilterPopoverOpen(false))(); }} onReset={handleAdvancedFilterReset} onQuery={handleAdvancedFilterQuery}>
+        <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }} disabled={mutationPending}>
         <Row gutter={16}>
           <Col span={12}>
             <Form.Item label="应用" name="appId">
-              <Select allowClear placeholder="选择应用" options={applications.map((app) => ({ label: app.appName, value: app.id }))} />
+              <Select allowClear placeholder="选择应用" options={applications.map((app) => ({ label: app.appName, value: app.id }))} disabled={mutationPending} />
             </Form.Item>
           </Col>
           <Col span={12}>
@@ -1039,29 +1108,29 @@ const AppUserManagementContent: React.FC = () => {
           </Col>
           <Col span={12}>
             <Form.Item label="封禁状态" name="banned">
-              <Select allowClear placeholder="选择状态" options={[{ label: '已封禁', value: true }, { label: '正常', value: false }]} />
+              <Select allowClear placeholder="选择状态" options={[{ label: '已封禁', value: true }, { label: '正常', value: false }]} disabled={mutationPending} />
             </Form.Item>
           </Col>
           <Col span={12}>
             <Form.Item label="会员状态" name="expiresFilter">
-              <Select allowClear placeholder="到期状态" options={[{ label: '未到期', value: 'not_expired' }, { label: '已到期', value: 'expired' }, { label: '永久', value: 'permanent' }]} />
+              <Select allowClear placeholder="到期状态" options={[{ label: '未到期', value: 'not_expired' }, { label: '已到期', value: 'expired' }, { label: '永久', value: 'permanent' }]} disabled={mutationPending} />
             </Form.Item>
           </Col>
           <Col span={12}>
             <Form.Item label="在线状态" name="online">
-              <Select allowClear placeholder="在线状态" options={[{ label: '在线', value: true }, { label: '离线', value: false }]} />
+              <Select allowClear placeholder="在线状态" options={[{ label: '在线', value: true }, { label: '离线', value: false }]} disabled={mutationPending} />
             </Form.Item>
           </Col>
         </Row>
         </Form>
       </ListFilters>
-      <SelectionBar ids={users.map(user => user.id)} selected={selectedRowKeys} onChange={setSelectedRowKeys}
+      <SelectionBar ids={users.map(user => user.id)} selected={selectedRowKeys} onChange={keys => { if (!mutationLock.current) setSelectedRowKeys(keys); }}
         options={batchActionOptions.filter(o => !o.value.startsWith('app-'))} onAction={handleBatchActionConfirm}>
-        {isMobile && <Select aria-label="每页条数" value={pagination.pageSize} options={[10, 20, 50, 100].map(value => ({ value, label: `${value} 条/页` }))} onChange={size => { void fetchUsers(1, size, filters); }} />}
+        {isMobile && <Select aria-label="每页条数" value={pagination.pageSize} options={[10, 20, 50, 100].map(value => ({ value, label: `${value} 条/页` }))} onChange={size => { void fetchUsers(1, size, filters); }} disabled={mutationPending} />}
       </SelectionBar>
       {isMobile ? <Spin spinning={loading}>{users.length ? users.map(mobileUserCard) : !loading && empty}</Spin> : (
         <Table columns={columns} rowKey="id" dataSource={users} loading={loading} locale={{ emptyText: empty }}
-          rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys, preserveSelectedRowKeys: true, hideSelectAll: true, columnWidth: 38 }}
+          rowSelection={{ selectedRowKeys, onChange: keys => { if (!mutationLock.current) setSelectedRowKeys(keys); }, preserveSelectedRowKeys: true, hideSelectAll: true, columnWidth: 38 }}
           pagination={false} scroll={{ x: 800 }} size="middle" />
       )}
       <div className="list-pager">
@@ -1075,18 +1144,19 @@ const AppUserManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={modalVisible}
-          onClose={() => setModalVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setModalVisible(false))(); }}
           title={editingUser ? '编辑用户' : '创建用户'}
           footer={<>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => setModalVisible(false)}>取消</Button>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleSubmit}>确定</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { if (mutationLock.current) return; (() => setModalVisible(false))(); }} disabled={mutationPending}>取消</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleSubmit} loading={mutationPending} disabled={mutationPending}>确定</Button>
           </>}
         >
           <Form
             form={form}
             layout="vertical"
-            style={{ marginTop: 20 }}
+            style={{ marginTop: 20 }} disabled={mutationPending}
           >
+            {editingUser && renderIdentity(editingUser)}
             <Row gutter={16}>
               <Col span={12}>
                 <Form.Item
@@ -1094,7 +1164,7 @@ const AppUserManagementContent: React.FC = () => {
                   name="appId"
                   rules={[{ required: true, message: '请选择应用' }]}
                 >
-                  <Select placeholder="选择应用" disabled={!!editingUser}>
+                  <Select placeholder="选择应用" disabled={mutationPending || (!!editingUser)}>
                     {applications.map(app => (
                       <Option key={app.id} value={app.id}>{app.appName}</Option>
                     ))}
@@ -1107,8 +1177,9 @@ const AppUserManagementContent: React.FC = () => {
                   name="username"
                   rules={[
                     { required: true, message: '请输入用户名' },
-                    { min: 3, max: 20, message: '用户名长度为3-20位' },
-                  ]}
+                    { min: 2, max: 50, message: '用户名长度为2-50位' },
+                    { pattern: /^[A-Za-z0-9_-]+$/, message: '用户名只能包含字母、数字、下划线或中划线' },
+                  ]} normalize={(value: string) => value?.trim()}
                 >
                   <Input placeholder="输入用户名" />
                 </Form.Item>
@@ -1121,7 +1192,7 @@ const AppUserManagementContent: React.FC = () => {
                 name="password"
                 rules={[
                   { required: true, message: '请输入密码' },
-                  { min: 6, message: '密码至少6位' }
+                  { min: 6, max: 72, message: '密码长度为6-72位' }
                 ]}
               >
                 <Input.Password placeholder="输入密码" />
@@ -1184,16 +1255,17 @@ const AppUserManagementContent: React.FC = () => {
           title={editingUser ? '编辑用户' : '创建用户'}
           open={modalVisible}
           onOk={handleSubmit}
-          onCancel={() => setModalVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setModalVisible(false))(); }}
           width={600}
           okText="确定"
-          cancelText="取消"
+          cancelText="取消" keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Form
             form={form}
             layout="vertical"
-            style={{ marginTop: 20 }}
+            style={{ marginTop: 20 }} disabled={mutationPending}
           >
+            {editingUser && renderIdentity(editingUser)}
             <Row gutter={16}>
               <Col span={12}>
                 <Form.Item
@@ -1201,7 +1273,7 @@ const AppUserManagementContent: React.FC = () => {
                   name="appId"
                   rules={[{ required: true, message: '请选择应用' }]}
                 >
-                  <Select placeholder="选择应用" disabled={!!editingUser}>
+                  <Select placeholder="选择应用" disabled={mutationPending || (!!editingUser)}>
                     {applications.map(app => (
                       <Option key={app.id} value={app.id}>{app.appName}</Option>
                     ))}
@@ -1214,8 +1286,9 @@ const AppUserManagementContent: React.FC = () => {
                   name="username"
                   rules={[
                     { required: true, message: '请输入用户名' },
-                    { min: 3, max: 20, message: '用户名长度为3-20位' },
-                  ]}
+                    { min: 2, max: 50, message: '用户名长度为2-50位' },
+                    { pattern: /^[A-Za-z0-9_-]+$/, message: '用户名只能包含字母、数字、下划线或中划线' },
+                  ]} normalize={(value: string) => value?.trim()}
                 >
                   <Input placeholder="输入用户名" />
                 </Form.Item>
@@ -1228,7 +1301,7 @@ const AppUserManagementContent: React.FC = () => {
                 name="password"
                 rules={[
                   { required: true, message: '请输入密码' },
-                  { min: 6, message: '密码至少6位' }
+                  { min: 6, max: 72, message: '密码长度为6-72位' }
                 ]}
               >
                 <Input.Password placeholder="输入密码" />
@@ -1291,20 +1364,21 @@ const AppUserManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={extendModalVisible}
-          onClose={() => {
+          onClose={() => { if (mutationLock.current) return; (() => {
             setExtendModalVisible(false);
-            setExtendUserId(null);
-          }}
+            setExtendUser(null);
+          })(); }}
           title="延长会员"
           footer={<>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => {
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { if (mutationLock.current) return; (() => {
               setExtendModalVisible(false);
-              setExtendUserId(null);
-            }}>取消</Button>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleExtendMemberOk}>确定</Button>
+              setExtendUser(null);
+            })(); }} disabled={mutationPending}>取消</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleExtendMemberOk} loading={mutationPending} disabled={mutationPending}>确定</Button>
           </>}
         >
-          <Form form={extendForm} layout="vertical" style={{ marginTop: 16 }}>
+          <Form form={extendForm} layout="vertical" style={{ marginTop: 16 }} disabled={mutationPending}>
+            {renderIdentity(extendUser)}
             <Row gutter={12}>
               <Col span={12}>
                 <Form.Item
@@ -1322,7 +1396,7 @@ const AppUserManagementContent: React.FC = () => {
                       { label: '月', value: 'MONTH' },
                       { label: '年', value: 'YEAR' },
                       { label: '永久', value: 'PERMANENT' },
-                    ]}
+                    ]} disabled={mutationPending}
                   />
                 </Form.Item>
               </Col>
@@ -1342,7 +1416,7 @@ const AppUserManagementContent: React.FC = () => {
                   ]}
                   initialValue={30}
                 >
-                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" />
+                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" precision={0} />
                 </Form.Item>
               </Col>
             </Row>
@@ -1350,7 +1424,7 @@ const AppUserManagementContent: React.FC = () => {
               在「当前时间」与「原到期时间」中较晚的时间点上累加；未开通则从当前时间起算。
             </Text>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </M5BottomSheet>
@@ -1359,15 +1433,16 @@ const AppUserManagementContent: React.FC = () => {
           title="延长会员"
           open={extendModalVisible}
           onOk={handleExtendMemberOk}
-          onCancel={() => {
+          onCancel={() => { if (mutationLock.current) return; (() => {
             setExtendModalVisible(false);
-            setExtendUserId(null);
-          }}
+            setExtendUser(null);
+          })(); }}
           okText="确定"
           cancelText="取消"
-          width={520}
+          width={520} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
-          <Form form={extendForm} layout="vertical" style={{ marginTop: 16 }}>
+          <Form form={extendForm} layout="vertical" style={{ marginTop: 16 }} disabled={mutationPending}>
+            {renderIdentity(extendUser)}
             <Row gutter={12}>
               <Col span={12}>
                 <Form.Item
@@ -1385,7 +1460,7 @@ const AppUserManagementContent: React.FC = () => {
                       { label: '月', value: 'MONTH' },
                       { label: '年', value: 'YEAR' },
                       { label: '永久', value: 'PERMANENT' },
-                    ]}
+                    ]} disabled={mutationPending}
                   />
                 </Form.Item>
               </Col>
@@ -1405,7 +1480,7 @@ const AppUserManagementContent: React.FC = () => {
                   ]}
                   initialValue={30}
                 >
-                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" />
+                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" precision={0} />
                 </Form.Item>
               </Col>
             </Row>
@@ -1413,7 +1488,7 @@ const AppUserManagementContent: React.FC = () => {
               在「当前时间」与「原到期时间」中较晚的时间点上累加；未开通则从当前时间起算。
             </Text>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </Modal>
@@ -1422,17 +1497,18 @@ const AppUserManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={batchExtendVisible}
-          onClose={() => setBatchExtendVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setBatchExtendVisible(false))(); }}
           title="批量加时"
           footer={<>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => setBatchExtendVisible(false)}>取消</Button>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleBatchExtendOk}>确定加时</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { if (mutationLock.current) return; (() => setBatchExtendVisible(false))(); }} disabled={mutationPending}>取消</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleBatchExtendOk} loading={mutationPending} disabled={mutationPending}>确定加时</Button>
           </>}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 位用户延长会员到期时间（按单位累加）。
           </Text>
-          <Form form={batchExtendForm} layout="vertical">
+          <Form form={batchExtendForm} layout="vertical" disabled={mutationPending}>
+            {renderBatchIdentity()}
             <Row gutter={12}>
               <Col span={12}>
                 <Form.Item
@@ -1450,7 +1526,7 @@ const AppUserManagementContent: React.FC = () => {
                       { label: '月', value: 'MONTH' },
                       { label: '年', value: 'YEAR' },
                       { label: '永久', value: 'PERMANENT' },
-                    ]}
+                    ]} disabled={mutationPending}
                   />
                 </Form.Item>
               </Col>
@@ -1470,7 +1546,7 @@ const AppUserManagementContent: React.FC = () => {
                   ]}
                   initialValue={30}
                 >
-                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" />
+                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" precision={0} />
                 </Form.Item>
               </Col>
             </Row>
@@ -1478,7 +1554,7 @@ const AppUserManagementContent: React.FC = () => {
               在「当前时间」与「原到期时间」中较晚的时间点上累加；未开通则从当前时间起算。
             </Text>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </M5BottomSheet>
@@ -1487,15 +1563,16 @@ const AppUserManagementContent: React.FC = () => {
           title="批量加时"
           open={batchExtendVisible}
           onOk={handleBatchExtendOk}
-          onCancel={() => setBatchExtendVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setBatchExtendVisible(false))(); }}
           okText="确定加时"
           cancelText="取消"
-          width={520}
+          width={520} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 位用户延长会员到期时间（按单位累加）。
           </Text>
-          <Form form={batchExtendForm} layout="vertical">
+          <Form form={batchExtendForm} layout="vertical" disabled={mutationPending}>
+            {renderBatchIdentity()}
             <Row gutter={12}>
               <Col span={12}>
                 <Form.Item
@@ -1513,7 +1590,7 @@ const AppUserManagementContent: React.FC = () => {
                       { label: '月', value: 'MONTH' },
                       { label: '年', value: 'YEAR' },
                       { label: '永久', value: 'PERMANENT' },
-                    ]}
+                    ]} disabled={mutationPending}
                   />
                 </Form.Item>
               </Col>
@@ -1533,7 +1610,7 @@ const AppUserManagementContent: React.FC = () => {
                   ]}
                   initialValue={30}
                 >
-                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" />
+                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" precision={0} />
                 </Form.Item>
               </Col>
             </Row>
@@ -1541,7 +1618,7 @@ const AppUserManagementContent: React.FC = () => {
               在「当前时间」与「原到期时间」中较晚的时间点上累加；未开通则从当前时间起算。
             </Text>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </Modal>
@@ -1550,17 +1627,18 @@ const AppUserManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={batchSubtractVisible}
-          onClose={() => setBatchSubtractVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setBatchSubtractVisible(false))(); }}
           title="批量扣时"
           footer={<>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => setBatchSubtractVisible(false)}>取消</Button>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleBatchSubtractOk}>确定扣时</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { if (mutationLock.current) return; (() => setBatchSubtractVisible(false))(); }} disabled={mutationPending}>取消</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleBatchSubtractOk} loading={mutationPending} disabled={mutationPending}>确定扣时</Button>
           </>}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 位用户扣减会员到期时间（按单位扣减）。
           </Text>
-          <Form form={batchSubtractForm} layout="vertical">
+          <Form form={batchSubtractForm} layout="vertical" disabled={mutationPending}>
+            {renderBatchIdentity()}
             <Row gutter={12}>
               <Col span={12}>
                 <Form.Item
@@ -1577,7 +1655,7 @@ const AppUserManagementContent: React.FC = () => {
                       { label: '周', value: 'WEEK' },
                       { label: '月', value: 'MONTH' },
                       { label: '年', value: 'YEAR' },
-                    ]}
+                    ]} disabled={mutationPending}
                   />
                 </Form.Item>
               </Col>
@@ -1588,7 +1666,7 @@ const AppUserManagementContent: React.FC = () => {
                   rules={[{ required: true, message: '请输入数值' }]}
                   initialValue={1}
                 >
-                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 1" />
+                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 1" precision={0} />
                 </Form.Item>
               </Col>
             </Row>
@@ -1596,7 +1674,7 @@ const AppUserManagementContent: React.FC = () => {
               直接从当前到期时间上扣减；未开通会员会计入失败明细。
             </Text>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </M5BottomSheet>
@@ -1605,15 +1683,16 @@ const AppUserManagementContent: React.FC = () => {
           title="批量扣时"
           open={batchSubtractVisible}
           onOk={handleBatchSubtractOk}
-          onCancel={() => setBatchSubtractVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setBatchSubtractVisible(false))(); }}
           okText="确定扣时"
           cancelText="取消"
-          width={520}
+          width={520} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 位用户扣减会员到期时间（按单位扣减）。
           </Text>
-          <Form form={batchSubtractForm} layout="vertical">
+          <Form form={batchSubtractForm} layout="vertical" disabled={mutationPending}>
+            {renderBatchIdentity()}
             <Row gutter={12}>
               <Col span={12}>
                 <Form.Item
@@ -1630,7 +1709,7 @@ const AppUserManagementContent: React.FC = () => {
                       { label: '周', value: 'WEEK' },
                       { label: '月', value: 'MONTH' },
                       { label: '年', value: 'YEAR' },
-                    ]}
+                    ]} disabled={mutationPending}
                   />
                 </Form.Item>
               </Col>
@@ -1641,7 +1720,7 @@ const AppUserManagementContent: React.FC = () => {
                   rules={[{ required: true, message: '请输入数值' }]}
                   initialValue={1}
                 >
-                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 1" />
+                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 1" precision={0} />
                 </Form.Item>
               </Col>
             </Row>
@@ -1649,7 +1728,7 @@ const AppUserManagementContent: React.FC = () => {
               直接从当前到期时间上扣减；未开通会员会计入失败明细。
             </Text>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </Modal>
@@ -1658,17 +1737,18 @@ const AppUserManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={notExpiredAddVisible}
-          onClose={() => setNotExpiredAddVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setNotExpiredAddVisible(false))(); }}
           title="未到期批量加时（按应用）"
           footer={<>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => setNotExpiredAddVisible(false)}>取消</Button>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={() => handleNotExpiredInApp('ADD')}>确定</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { if (mutationLock.current) return; (() => setNotExpiredAddVisible(false))(); }} disabled={mutationPending}>取消</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={() => handleNotExpiredInApp('ADD')} loading={mutationPending} disabled={mutationPending}>确定</Button>
           </>}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
             将为所选应用下未到期的非永久会员批量加时。
           </Text>
-          <Form form={notExpiredForm} layout="vertical">
+          <Form form={notExpiredForm} layout="vertical" disabled={mutationPending}>
+            {appWideIdentity}
             <Form.Item
               label="应用"
               name="appId"
@@ -1678,7 +1758,7 @@ const AppUserManagementContent: React.FC = () => {
                 showSearch
                 optionFilterProp="label"
                 placeholder="选择应用"
-                options={applications.map((app) => ({ label: app.appName, value: app.id }))}
+                options={applications.map((app) => ({ label: app.appName, value: app.id }))} disabled={mutationPending}
               />
             </Form.Item>
             <Row gutter={12}>
@@ -1697,7 +1777,7 @@ const AppUserManagementContent: React.FC = () => {
                       { label: '周', value: 'WEEK' },
                       { label: '月', value: 'MONTH' },
                       { label: '年', value: 'YEAR' },
-                    ]}
+                    ]} disabled={mutationPending}
                   />
                 </Form.Item>
               </Col>
@@ -1708,12 +1788,12 @@ const AppUserManagementContent: React.FC = () => {
                   rules={[{ required: true, message: '请输入数值' }]}
                   initialValue={30}
                 >
-                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" />
+                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" precision={0} />
                 </Form.Item>
               </Col>
             </Row>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </M5BottomSheet>
@@ -1722,15 +1802,16 @@ const AppUserManagementContent: React.FC = () => {
           title="未到期批量加时（按应用）"
           open={notExpiredAddVisible}
           onOk={() => handleNotExpiredInApp('ADD')}
-          onCancel={() => setNotExpiredAddVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setNotExpiredAddVisible(false))(); }}
           okText="确定"
           cancelText="取消"
-          width={560}
+          width={560} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
             将为所选应用下未到期的非永久会员批量加时。
           </Text>
-          <Form form={notExpiredForm} layout="vertical">
+          <Form form={notExpiredForm} layout="vertical" disabled={mutationPending}>
+            {appWideIdentity}
             <Form.Item
               label="应用"
               name="appId"
@@ -1740,7 +1821,7 @@ const AppUserManagementContent: React.FC = () => {
                 showSearch
                 optionFilterProp="label"
                 placeholder="选择应用"
-                options={applications.map((app) => ({ label: app.appName, value: app.id }))}
+                options={applications.map((app) => ({ label: app.appName, value: app.id }))} disabled={mutationPending}
               />
             </Form.Item>
             <Row gutter={12}>
@@ -1759,7 +1840,7 @@ const AppUserManagementContent: React.FC = () => {
                       { label: '周', value: 'WEEK' },
                       { label: '月', value: 'MONTH' },
                       { label: '年', value: 'YEAR' },
-                    ]}
+                    ]} disabled={mutationPending}
                   />
                 </Form.Item>
               </Col>
@@ -1770,12 +1851,12 @@ const AppUserManagementContent: React.FC = () => {
                   rules={[{ required: true, message: '请输入数值' }]}
                   initialValue={30}
                 >
-                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" />
+                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 30" precision={0} />
                 </Form.Item>
               </Col>
             </Row>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </Modal>
@@ -1784,17 +1865,18 @@ const AppUserManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={notExpiredSubtractVisible}
-          onClose={() => setNotExpiredSubtractVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setNotExpiredSubtractVisible(false))(); }}
           title="未到期批量扣时（按应用）"
           footer={<>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => setNotExpiredSubtractVisible(false)}>取消</Button>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={() => handleNotExpiredInApp('SUBTRACT')}>确定</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { if (mutationLock.current) return; (() => setNotExpiredSubtractVisible(false))(); }} disabled={mutationPending}>取消</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={() => handleNotExpiredInApp('SUBTRACT')} loading={mutationPending} disabled={mutationPending}>确定</Button>
           </>}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
             将为所选应用下未到期的非永久会员批量扣时。
           </Text>
-          <Form form={notExpiredForm} layout="vertical">
+          <Form form={notExpiredForm} layout="vertical" disabled={mutationPending}>
+            {appWideIdentity}
             <Form.Item
               label="应用"
               name="appId"
@@ -1804,7 +1886,7 @@ const AppUserManagementContent: React.FC = () => {
                 showSearch
                 optionFilterProp="label"
                 placeholder="选择应用"
-                options={applications.map((app) => ({ label: app.appName, value: app.id }))}
+                options={applications.map((app) => ({ label: app.appName, value: app.id }))} disabled={mutationPending}
               />
             </Form.Item>
             <Row gutter={12}>
@@ -1823,7 +1905,7 @@ const AppUserManagementContent: React.FC = () => {
                       { label: '周', value: 'WEEK' },
                       { label: '月', value: 'MONTH' },
                       { label: '年', value: 'YEAR' },
-                    ]}
+                    ]} disabled={mutationPending}
                   />
                 </Form.Item>
               </Col>
@@ -1834,12 +1916,12 @@ const AppUserManagementContent: React.FC = () => {
                   rules={[{ required: true, message: '请输入数值' }]}
                   initialValue={1}
                 >
-                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 1" />
+                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 1" precision={0} />
                 </Form.Item>
               </Col>
             </Row>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </M5BottomSheet>
@@ -1848,15 +1930,16 @@ const AppUserManagementContent: React.FC = () => {
           title="未到期批量扣时（按应用）"
           open={notExpiredSubtractVisible}
           onOk={() => handleNotExpiredInApp('SUBTRACT')}
-          onCancel={() => setNotExpiredSubtractVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setNotExpiredSubtractVisible(false))(); }}
           okText="确定"
           cancelText="取消"
-          width={560}
+          width={560} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
             将为所选应用下未到期的非永久会员批量扣时。
           </Text>
-          <Form form={notExpiredForm} layout="vertical">
+          <Form form={notExpiredForm} layout="vertical" disabled={mutationPending}>
+            {appWideIdentity}
             <Form.Item
               label="应用"
               name="appId"
@@ -1866,7 +1949,7 @@ const AppUserManagementContent: React.FC = () => {
                 showSearch
                 optionFilterProp="label"
                 placeholder="选择应用"
-                options={applications.map((app) => ({ label: app.appName, value: app.id }))}
+                options={applications.map((app) => ({ label: app.appName, value: app.id }))} disabled={mutationPending}
               />
             </Form.Item>
             <Row gutter={12}>
@@ -1885,7 +1968,7 @@ const AppUserManagementContent: React.FC = () => {
                       { label: '周', value: 'WEEK' },
                       { label: '月', value: 'MONTH' },
                       { label: '年', value: 'YEAR' },
-                    ]}
+                    ]} disabled={mutationPending}
                   />
                 </Form.Item>
               </Col>
@@ -1896,12 +1979,12 @@ const AppUserManagementContent: React.FC = () => {
                   rules={[{ required: true, message: '请输入数值' }]}
                   initialValue={1}
                 >
-                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 1" />
+                  <InputNumber min={1} max={36500} style={{ width: '100%' }} placeholder="如 1" precision={0} />
                 </Form.Item>
               </Col>
             </Row>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </Modal>
@@ -1910,18 +1993,19 @@ const AppUserManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={memberExpModalVisible}
-          onClose={() => {
+          onClose={() => { if (mutationLock.current) return; (() => {
             setMemberExpModalVisible(false);
             setMemberExpUser(null);
-          }}
+          })(); }}
           title="设置会员到期"
           footer={<>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} danger onClick={handleClearMemberExpires}>清空会员</Button>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { setMemberExpModalVisible(false); setMemberExpUser(null); }}>取消</Button>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleMemberExpiresOk}>保存</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} danger onClick={handleClearMemberExpires} disabled={mutationPending}>清空会员</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { if (mutationLock.current) return; (() => { setMemberExpModalVisible(false); setMemberExpUser(null); })(); }} disabled={mutationPending}>取消</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleMemberExpiresOk} loading={mutationPending} disabled={mutationPending}>保存</Button>
           </>}
         >
-          <Form form={memberExpForm} layout="vertical" style={{ marginTop: 16 }}>
+          <Form form={memberExpForm} layout="vertical" style={{ marginTop: 16 }} disabled={mutationPending}>
+            {renderIdentity(memberExpUser)}
             <Form.Item label="到期时间" name="expires">
               <DatePicker
                 showTime
@@ -1931,7 +2015,7 @@ const AppUserManagementContent: React.FC = () => {
               />
             </Form.Item>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </M5BottomSheet>
@@ -1940,24 +2024,25 @@ const AppUserManagementContent: React.FC = () => {
           title="设置会员到期"
           open={memberExpModalVisible}
           onOk={handleMemberExpiresOk}
-          onCancel={() => {
+          onCancel={() => { if (mutationLock.current) return; (() => {
             setMemberExpModalVisible(false);
             setMemberExpUser(null);
-          }}
+          })(); }}
           footer={[
-            <Button key="clear" danger onClick={handleClearMemberExpires}>
+            <Button key="clear" danger onClick={handleClearMemberExpires} disabled={mutationPending}>
               清空会员
             </Button>,
-            <Button key="cancel" onClick={() => { setMemberExpModalVisible(false); setMemberExpUser(null); }}>
+            <Button key="cancel" onClick={() => { if (mutationLock.current) return; (() => { setMemberExpModalVisible(false); setMemberExpUser(null); })(); }} disabled={mutationPending}>
               取消
             </Button>,
-            <Button key="ok" type="primary" onClick={handleMemberExpiresOk}>
+            <Button key="ok" type="primary" onClick={handleMemberExpiresOk} loading={mutationPending} disabled={mutationPending}>
               保存
             </Button>,
           ]}
-          width={520}
+          width={520} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
-          <Form form={memberExpForm} layout="vertical" style={{ marginTop: 16 }}>
+          <Form form={memberExpForm} layout="vertical" style={{ marginTop: 16 }} disabled={mutationPending}>
+            {renderIdentity(memberExpUser)}
             <Form.Item label="到期时间" name="expires">
               <DatePicker
                 showTime
@@ -1967,7 +2052,7 @@ const AppUserManagementContent: React.FC = () => {
               />
             </Form.Item>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </Modal>
@@ -1977,30 +2062,31 @@ const AppUserManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={passwordModalVisible}
-          onClose={() => {
+          onClose={() => { if (mutationLock.current) return; (() => {
             setPasswordModalVisible(false);
-            setResetUserId(null);
-          }}
+            setResetUser(null);
+          })(); }}
           title="重置密码"
           footer={<>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => {
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { if (mutationLock.current) return; (() => {
               setPasswordModalVisible(false);
-              setResetUserId(null);
-            }}>取消</Button>
-            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleResetPassword}>确定</Button>
+              setResetUser(null);
+            })(); }} disabled={mutationPending}>取消</Button>
+            <Button style={{ flex: 1, height: 44, borderRadius: 10 }} type="primary" onClick={handleResetPassword} loading={mutationPending} disabled={mutationPending}>确定</Button>
           </>}
         >
           <Form
             form={passwordForm}
             layout="vertical"
-            style={{ marginTop: 20 }}
+            style={{ marginTop: 20 }} disabled={mutationPending}
           >
+            {renderIdentity(resetUser)}
             <Form.Item
               label="新密码"
               name="newPassword"
               rules={[
                 { required: true, message: '请输入新密码' },
-                { min: 6, message: '密码至少6位' }
+                { min: 6, max: 72, message: '密码长度为6-72位' }
               ]}
             >
               <Input.Password placeholder="输入新密码" />
@@ -2025,7 +2111,7 @@ const AppUserManagementContent: React.FC = () => {
               <Input.Password placeholder="再次输入新密码" />
             </Form.Item>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </M5BottomSheet>
@@ -2034,25 +2120,26 @@ const AppUserManagementContent: React.FC = () => {
           title="重置密码"
           open={passwordModalVisible}
           onOk={handleResetPassword}
-          onCancel={() => {
+          onCancel={() => { if (mutationLock.current) return; (() => {
             setPasswordModalVisible(false);
-            setResetUserId(null);
-          }}
+            setResetUser(null);
+          })(); }}
           okText="确定"
           cancelText="取消"
-          width={520}
+          width={520} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Form
             form={passwordForm}
             layout="vertical"
-            style={{ marginTop: 20 }}
+            style={{ marginTop: 20 }} disabled={mutationPending}
           >
+            {renderIdentity(resetUser)}
             <Form.Item
               label="新密码"
               name="newPassword"
               rules={[
                 { required: true, message: '请输入新密码' },
-                { min: 6, message: '密码至少6位' }
+                { min: 6, max: 72, message: '密码长度为6-72位' }
               ]}
             >
               <Input.Password placeholder="输入新密码" />
@@ -2077,7 +2164,7 @@ const AppUserManagementContent: React.FC = () => {
               <Input.Password placeholder="再次输入新密码" />
             </Form.Item>
             <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
-              <Checkbox>邮件通知用户</Checkbox>
+              <Checkbox disabled={mutationPending}>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </Modal>
@@ -2087,24 +2174,27 @@ const AppUserManagementContent: React.FC = () => {
       <Modal
         title="用户绑定设备列表"
         open={bindingsModalVisible}
-        onCancel={() => {
+        onCancel={() => { if (mutationLock.current) return; (() => {
           setBindingsModalVisible(false);
           setSelectedUserId(null);
           setSelectedUsername('');
           setUserBindings([]);
-        }}
+        })(); }}
         footer={[
-          <Button key="close" onClick={() => {
+          <Button key="close" onClick={() => { if (mutationLock.current) return; (() => {
             setBindingsModalVisible(false);
             setSelectedUserId(null);
             setSelectedUsername('');
             setUserBindings([]);
-          }}>
+          })(); }} disabled={mutationPending}>
             关闭
           </Button>
         ]}
-        width={1000}
+        width={1000} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
       >
+        {renderIdentity(selectedUserId ? userCache.current.get(selectedUserId) : undefined)}
+        {bindingsError && <Alert type="error" showIcon message={bindingsError}
+          action={<Button onClick={() => selectedUserId && void fetchUserBindings(selectedUserId)} disabled={bindingsLoading}>重试</Button>} />}
         <Table
           columns={[
             {
@@ -2268,7 +2358,7 @@ const AppUserManagementContent: React.FC = () => {
                           record.id,
                           record.deviceId,
                         )
-                      }
+                      } disabled={mutationPending}
                     >
                       解封
                     </Button>
@@ -2278,7 +2368,7 @@ const AppUserManagementContent: React.FC = () => {
                       type="link"
                       size="small"
                       danger
-                      onClick={() => selectedUserId && handleUnbindDevice(selectedUserId, record.id, record.deviceId)}
+                      onClick={() => selectedUserId && handleUnbindDevice(selectedUserId, record.id, record.deviceId)} disabled={mutationPending}
                     >
                       解绑
                     </Button>

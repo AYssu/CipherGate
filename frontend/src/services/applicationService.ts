@@ -82,6 +82,54 @@ export const getApplicationList = (params: ApplicationQuery) => {
   return request.get<unknown, ApiResponse<PageResult<Application>>>('/applications', { params });
 };
 
+/** Selectors require a complete result; a failed or repeated page must never look like a complete list. */
+export function createApplicationOptionsLoader(
+  fetchPage: (params: ApplicationQuery) => Promise<ApiResponse<PageResult<Application>>>,
+) {
+  return async (params: ApplicationQuery = {}): Promise<ApiResponse<PageResult<Application>>> => {
+    const records = new Map<number, Application>();
+    let firstResponse: ApiResponse<PageResult<Application>> | undefined;
+    let expectedTotal: number | undefined;
+    let totalWasPresent: boolean | undefined;
+    for (let current = 1; current <= 10_000; current++) {
+      const response = await fetchPage({ ...params, current, size: 100 });
+      const page = response?.data;
+      if (!response?.success || ![0, 200].includes(response.code) || !page || !Array.isArray(page.records)) {
+        throw new Error('应用列表读取不完整，请重试');
+      }
+      if (page.current !== undefined && page.current !== current) throw new Error('应用列表页码不一致，请刷新后重试');
+      const size = page.size ?? 100;
+      if (!Number.isSafeInteger(size) || size <= 0 || size > 100 || page.records.length > size) {
+        throw new Error('应用列表分页信息无效，请重试');
+      }
+      const hasTotal = page.total !== undefined;
+      if (hasTotal && (!Number.isSafeInteger(page.total) || page.total < 0)) throw new Error('应用总数无效，请重试');
+      if (totalWasPresent !== undefined && totalWasPresent !== hasTotal) throw new Error('应用列表分页信息变化，请重新加载');
+      if (expectedTotal !== undefined && page.total !== expectedTotal) throw new Error('应用列表已变化，请重新加载');
+      totalWasPresent = hasTotal;
+      if (hasTotal) expectedTotal = page.total;
+      firstResponse ??= response;
+      const previousCount = records.size;
+      for (const app of page.records) {
+        if (!app || !Number.isSafeInteger(app.id) || app.id <= 0 || typeof app.appName !== 'string' || !app.appName.trim()) {
+          throw new Error('应用信息不完整，请重试');
+        }
+        records.set(app.id, app);
+      }
+      if (expectedTotal !== undefined && records.size > expectedTotal) throw new Error('应用总数与列表不一致，请重试');
+      const complete = expectedTotal !== undefined ? records.size === expectedTotal : page.records.length < size;
+      if (complete) {
+        const all = [...records.values()];
+        return { ...firstResponse, data: { ...firstResponse.data, records: all, total: all.length, current: 1, size: all.length } };
+      }
+      if (records.size === previousCount) throw new Error('应用列表未能继续加载，请刷新后重试');
+    }
+    throw new Error('应用列表超过加载上限，请缩小筛选范围');
+  };
+}
+
+export const getAllApplicationOptions = createApplicationOptionsLoader(getApplicationList);
+
 /**
  * 获取应用详情
  */

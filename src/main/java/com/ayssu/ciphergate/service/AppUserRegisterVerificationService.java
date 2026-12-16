@@ -161,7 +161,7 @@ public class AppUserRegisterVerificationService {
     }
 
     /** 与库表 username 一致：trim，2～50，仅字母数字下划线中划线 */
-    private static String normalizeAndValidateUsername(String raw) {
+    public static String normalizeAndValidateUsername(String raw) {
         if (!StringUtils.hasText(raw)) {
             throw new IllegalArgumentException("用户名不能为空");
         }

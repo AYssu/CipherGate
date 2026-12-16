@@ -50,12 +50,13 @@ public class TicketController {
     public Result<Page<Ticket>> getMyTickets(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) Integer status,
             HttpSession session) {
         User user = (User) session.getAttribute("user");
         if (user == null) {
             return Result.error(401, "未登录");
         }
-        return Result.success(ticketService.getUserTickets(user.getId(), page, size));
+        return Result.success(ticketService.getUserTickets(user.getId(), page, size, status));
     }
 
     @GetMapping("/{ticketNo}")

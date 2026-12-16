@@ -36,4 +36,16 @@ public class PaymentOrder implements Serializable {
 
     @TableField(fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updatedAt;
+    @TableField(exist = false)
+    private String userLogin;
+
+    @TableField(exist = false)
+    private String userEmail;
+
+    @TableField(exist = false)
+    private String userName;
+
+    @TableField(exist = false)
+    private Boolean identityAvailable;
+
 }

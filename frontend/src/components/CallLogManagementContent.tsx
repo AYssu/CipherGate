@@ -5,7 +5,7 @@ import {
 } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
 import { getThirdPartyRechargeLogList, type ThirdPartyRechargeLog, type ThirdPartyRechargeLogQuery } from '../services/callLogService';
-import { getApplicationList, type Application } from '../services/applicationService';
+import { getAllApplicationOptions, type Application } from '../services/applicationService';
 import { getErrorMessage, type ApiResponse, type PageResult } from '../services/apiResponse';
 import { getRechargeSignatureStatus } from '../utils/rechargeSignatureStatus';
 import { ListFilters, ListHeading, ListSearch } from './ManagementList';
@@ -56,7 +56,7 @@ export default function CallLogManagementContent() {
 
   const fetchApps = async () => {
     try {
-      const response = await getApplicationList({ current: 1, size: 1000 });
+      const response = await getAllApplicationOptions();
       if (response.code !== 200 || !response.data) throw new Error();
       setApps(response.data.records);
       setAppsError(false);

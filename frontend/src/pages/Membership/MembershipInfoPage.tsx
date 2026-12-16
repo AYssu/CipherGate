@@ -1,7 +1,9 @@
-import { sessionFetch } from '../../utils/csrf';
-import type { UserMembership, MembershipLevel } from '../../services/contracts';
+import { sessionApi } from '../../utils/sessionApi';
+import { getErrorMessage } from '../../services/apiResponse';
+import type { UserMembership, MembershipLevel, InviteStats } from '../../services/contracts';
 import React from 'react';
-import { Card, Typography, Tag, Statistic, Row, Col, Progress, Spin, Space, Grid, Modal, Tooltip } from 'antd';
+import { Link } from 'react-router-dom';
+import { Card, Typography, Tag, Statistic, Row, Col, Progress, Spin, Space, Grid, Modal, Tooltip, Alert, Button } from 'antd';
 import {
   CrownOutlined,
   AppstoreOutlined,
@@ -22,36 +24,63 @@ const MembershipInfoPage: React.FC = () => {
   const [level, setLevel] = React.useState<MembershipLevel | null>(null);
   const [allLevels, setAllLevels] = React.useState<MembershipLevel[]>([]);
   const [showLevelCompare, setShowLevelCompare] = React.useState(false);
-  const [inviteEnabled, setInviteEnabled] = React.useState(true);
-  const [inviteConfig, setInviteConfig] = React.useState({ rewardAmount: 300, maxInviteCount: 20 });
+  const [inviteConfig, setInviteConfig] = React.useState<InviteStats | null>(null);
+  const [loadError, setLoadError] = React.useState('');
+  const [inviteError, setInviteError] = React.useState('');
+  const generation = React.useRef(0);
+  const mounted = React.useRef(false);
+  const inFlight = React.useRef(false);
 
-  React.useEffect(() => {
-    Promise.all([
-      sessionFetch('/api/user/membership/info', { credentials: 'include' }).then(r => r.json()),
-      sessionFetch('/api/membership/levels/public', { credentials: 'include' }).then(r => r.json()),
-      sessionFetch('/api/user/invite/stats', { credentials: 'include' }).then(r => r.json()).catch(() => ({ data: {} }))
-    ]).then(([memRes, lvlRes, inviteRes]) => {
-      const mem = memRes.data;
-      setMembership(mem);
-      const inviteData = inviteRes?.data || {};
-      setInviteEnabled(inviteData.enabled !== false);
-      setInviteConfig({
-        rewardAmount: inviteData.rewardAmount || 300,
-        maxInviteCount: inviteData.maxInviteCount || 20
-      });
-      if (lvlRes.data) {
-        setAllLevels(lvlRes.data.sort((a: MembershipLevel, b: MembershipLevel) => a.level - b.level));
-        if (mem) {
-          const lvl = lvlRes.data.find((l: MembershipLevel) => l.id === mem.levelId);
-          setLevel(lvl);
-        }
+  const loadData = React.useCallback(async () => {
+    if (!mounted.current || inFlight.current) return;
+    inFlight.current = true;
+    const request = ++generation.current;
+    setLoading(true); setLoadError(''); setInviteError(''); setInviteConfig(null);
+    const [memResult, levelsResult, inviteResult] = await Promise.allSettled([
+      sessionApi<UserMembership>('/api/user/membership/info'),
+      sessionApi<MembershipLevel[]>('/api/membership/levels/public'),
+      sessionApi<InviteStats>('/api/user/invite/stats'),
+    ]);
+    if (!mounted.current || request !== generation.current) return;
+    if (memResult.status === 'fulfilled' && levelsResult.status === 'fulfilled') {
+      const mem = memResult.value, levels = levelsResult.value;
+      const selected = Array.isArray(levels) && mem && typeof mem === 'object'
+        ? levels.find(item => item && item.id === mem.levelId) : null;
+      if (selected) {
+        setMembership(mem); setLevel(selected);
+        setAllLevels([...levels].sort((a, b) => a.level - b.level));
+      } else {
+        setMembership(null); setLevel(null); setAllLevels([]);
+        setLoadError('会员信息读取不完整，请重新加载');
       }
-      setLoading(false);
-    }).catch(() => setLoading(false));
+    } else {
+      setMembership(null); setLevel(null); setAllLevels([]);
+      const failure = memResult.status === 'rejected' ? memResult.reason
+        : levelsResult.status === 'rejected' ? levelsResult.reason : null;
+      setLoadError(getErrorMessage(failure, '会员信息加载失败，请重试'));
+    }
+    if (inviteResult.status === 'fulfilled' && inviteResult.value
+      && typeof inviteResult.value.enabled === 'boolean') {
+      const data = inviteResult.value;
+      if (!data.enabled || (Number.isSafeInteger(data.rewardAmount) && data.rewardAmount! >= 0
+        && Number.isSafeInteger(data.maxInviteCount) && data.maxInviteCount! >= 0)) setInviteConfig(data);
+      else setInviteError('邀请配置读取不完整，请重新加载');
+    } else {
+      setInviteError(getErrorMessage(inviteResult.status === 'rejected' ? inviteResult.reason : null, '邀请信息加载失败，请重试'));
+    }
+    inFlight.current = false; setLoading(false);
   }, []);
 
+  React.useEffect(() => {
+    const requestRef = generation;
+    mounted.current = true;
+    const initialLoad = setTimeout(() => { void loadData(); }, 0);
+    return () => { mounted.current = false; requestRef.current++; inFlight.current = false; clearTimeout(initialLoad); };
+  }, [loadData]);
+
   if (loading) return <div style={{ textAlign: 'center', padding: 100 }}><Spin size="large" /></div>;
-  if (!membership || !level) return <Card><Text>加载失败</Text></Card>;
+  if (loadError || !membership || !level) return <Alert type="error" showIcon message={loadError || '会员信息加载失败'} action={<Button onClick={() => void loadData()}>重新加载</Button>} />;
+  const inviteEnabled = inviteConfig?.enabled === true;
 
   const quotaItems = [
     { icon: <AppstoreOutlined />, name: '应用创建', used: membership.appUsed || 0, total: level.appQuota === -1 ? -1 : (level.appQuota || 0) + (membership.extraAppQuota || 0), color: 'var(--blue)' },
@@ -75,6 +104,7 @@ const MembershipInfoPage: React.FC = () => {
 
   return (
     <div className="workspace-account">
+      {inviteError && <Alert type="warning" showIcon message={inviteError} action={<Button onClick={() => void loadData()}>重新加载邀请信息</Button>} style={{ marginBottom: 16 }} />}
       {/* 会员等级 + 余额 */}
       <Card bordered={false} style={{ marginBottom: 16 }}>
         <Row gutter={[24, 16]} align="middle">
@@ -124,6 +154,12 @@ const MembershipInfoPage: React.FC = () => {
         </Row>
       </Card>
 
+      <Space wrap style={{ marginBottom: 16 }}>
+        <Link className="ant-btn ant-btn-primary" to="/user/balance?type=MEMBERSHIP">续费与升级</Link>
+        <Link className="ant-btn ant-btn-default" to="/user/balance?type=USER_REGISTER_QUOTA">增加用户额度</Link>
+        <Link className="ant-btn ant-btn-default" to="/user/balance?type=LICENSE_QUOTA">增加卡密额度</Link>
+        <Link className="ant-btn ant-btn-default" to="/user/balance?type=TRAFFIC_QUOTA">增加下载流量</Link>
+      </Space>
       {/* 统计卡片 */}
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         {inviteEnabled && (
@@ -273,12 +309,7 @@ const MembershipInfoPage: React.FC = () => {
                       <div>
                         {l.price > 0 ? (
                           <>
-                            <Text strong style={{ color: 'var(--success)', fontSize: 16 }}>
-                              ¥{Math.max(0, l.price - (inviteConfig.rewardAmount / 100 * inviteConfig.maxInviteCount))}
-                            </Text>
-                            <Text type="secondary" style={{ textDecoration: 'line-through', marginLeft: 4, fontSize: 12 }}>
-                              ¥{l.price}
-                            </Text>
+                            <Text strong style={{ fontSize: 16 }}>¥{l.price}</Text>
                           </>
                         ) : (
                           <Text strong style={{ color: 'var(--success)', fontSize: 16 }}>免费</Text>
@@ -322,11 +353,11 @@ const MembershipInfoPage: React.FC = () => {
             </tbody>
           </table>
         </div>
-        {level && (
+        {level && inviteEnabled && inviteConfig && (inviteConfig.rewardAmount ?? 0) > 0 && (
           <div style={{ marginTop: 16, padding: '12px 16px', background: '#fffbe6', borderRadius: 8, border: '1px solid #ffe58f' }}>
             <Text style={{ color: '#ad6800' }}>
               <FireOutlined style={{ marginRight: 8 }} />
-              邀请好友注册即可获得 ¥{(inviteConfig.rewardAmount / 100).toFixed(2)}/人余额奖励，邀请满{inviteConfig.maxInviteCount}人可获 ¥{(inviteConfig.rewardAmount / 100 * inviteConfig.maxInviteCount).toFixed(2)}
+              好友注册并登录后，需在邀请页面确认填写您的邀请码；符合条件后可获得 ¥{((inviteConfig.rewardAmount ?? 0) / 100).toFixed(2)}/人余额奖励，最多奖励{inviteConfig.maxInviteCount}人。
             </Text>
           </div>
         )}

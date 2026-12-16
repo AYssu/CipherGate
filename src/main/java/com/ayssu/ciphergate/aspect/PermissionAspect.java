@@ -22,6 +22,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * 权限检查切面（同时支持 OAuth2 和密码登录用户）
  */
 @Aspect
+@org.springframework.core.annotation.Order(0)
 @Component
 public class PermissionAspect {
 

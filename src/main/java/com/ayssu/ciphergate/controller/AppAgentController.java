@@ -72,8 +72,13 @@ public class AppAgentController {
     @PutMapping("/{agentId}/quotas")
     @RequirePermission("APP_UPDATE")
     @Operation(summary = "更新代理额度")
-    public Result<String> updateQuotas(@PathVariable Long appId, @PathVariable Long agentId, @RequestBody Map<String, Long> quotas) {
-        appAgentService.updateQuotas(appId, agentId, quotas, currentUserId());
+    public Result<String> updateQuotas(@PathVariable Long appId, @PathVariable Long agentId, @RequestBody Map<String, java.math.BigDecimal> quotas) {
+        var exact = new java.util.LinkedHashMap<String,Long>();
+        for (var entry : quotas.entrySet()) {
+            try { exact.put(entry.getKey(),entry.getValue().longValueExact()); }
+            catch (ArithmeticException | NullPointerException invalid) { throw new IllegalArgumentException("代理额度须为非负整数"); }
+        }
+        appAgentService.updateQuotas(appId, agentId, exact, currentUserId());
         return Result.success("OK");
     }
 

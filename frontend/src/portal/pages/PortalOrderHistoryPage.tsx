@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Card, Typography, Table, Tag, Alert, Button, Empty, Flex, Grid, Skeleton, Spin, type TableColumnsType } from 'antd';
 import { Link, useSearchParams } from 'react-router-dom';
 import { portalPaymentApi } from '../services/portalPaymentService';
+import { getErrorMessage } from '../../services/apiResponse';
 
 const { Title, Text } = Typography;
 const pageSize = 20;
@@ -35,7 +36,7 @@ const columns: TableColumnsType<PortalOrder> = [
   { title: '支付时间', dataIndex: 'paidAt', render: dateTime, width: '21%' },
 ];
 
-function OrderCard({ order }: { order: PortalOrder }) {
+function OrderCard({ order, action }: { order: PortalOrder; action: React.ReactNode }) {
   return (
     <Card className="portal-panel portal-order-card" size="small">
       <Flex vertical gap={12}>
@@ -49,6 +50,7 @@ function OrderCard({ order }: { order: PortalOrder }) {
           <Text type="secondary">创建时间 {dateTime(order.createdAt)}</Text>
           {order.paidAt && <Text type="secondary">支付时间 {dateTime(order.paidAt)}</Text>}
         </Flex>
+        {action}
       </Flex>
     </Card>
   );
@@ -64,6 +66,11 @@ const PortalOrderHistoryPage: React.FC = () => {
   const [requestedPage, setRequestedPage] = useState(1);
   const [returnedFromPayment, setReturnedFromPayment] = useState(false);
   const pending = useRef(false);
+  const payPending = useRef(false);
+  const [payingOrder, setPayingOrder] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState('');
+  const [uncertainOrder, setUncertainOrder] = useState<string | null>(null);
+  const [clock, setClock] = useState(Date.now());
   const [searchParams, setSearchParams] = useSearchParams();
 
   const loadOrders = useCallback(async (targetPage: number) => {
@@ -74,7 +81,11 @@ const PortalOrderHistoryPage: React.FC = () => {
     setLoadFailed(false);
     try {
       const res = await portalPaymentApi.getOrders(targetPage, pageSize);
-      setOrders(res?.data || []);
+      if (!Array.isArray(res?.data)) throw new Error('订单记录响应异常');
+      setOrders(res.data);
+      setClock(Date.now());
+      // Retrying creates no new order: successful status refresh permits resuming the original order only.
+      setUncertainOrder(null);
       setPage(targetPage);
       setLoaded(true);
     } catch {
@@ -87,6 +98,10 @@ const PortalOrderHistoryPage: React.FC = () => {
   }, []);
 
   useEffect(() => { void loadOrders(1); }, [loadOrders]);
+  useEffect(() => {
+    const timer = setInterval(() => setClock(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (searchParams.has('trade_status') || searchParams.has('out_trade_no')) {
@@ -99,13 +114,46 @@ const PortalOrderHistoryPage: React.FC = () => {
     }
   }, [searchParams, setSearchParams]);
 
+  const expired = (order: PortalOrder) => {
+    const created = Date.parse(order.createdAt);
+    return !Number.isFinite(created) || clock - created >= 30 * 60 * 1000;
+  };
+  const resumeOrder = async (order: PortalOrder) => {
+    if (payPending.current || pending.current || loadFailed || uncertainOrder || order.status !== 0 || expired(order)) return;
+    payPending.current = true;
+    setPayingOrder(order.orderNo);
+    setPaymentError('');
+    try {
+      const result = await portalPaymentApi.resumeOrder(order.orderNo);
+      let url: URL;
+      try { url = new URL(result.data.payUrl); } catch { throw new Error('支付地址无效，请联系管理员'); }
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error('支付地址无效，请联系管理员');
+      window.location.assign(url.href);
+    } catch (error) {
+      setPaymentError(`${getErrorMessage(error)}。订单已保留，请先刷新订单状态。`);
+      setUncertainOrder(order.orderNo);
+    } finally {
+      payPending.current = false;
+      setPayingOrder(null);
+    }
+  };
+  const paymentAction = (order: PortalOrder) => order.status !== 0 ? null : expired(order)
+    ? <Text type="secondary">已超过付款时限，请刷新订单状态</Text>
+    : <Button type="primary" size="small" disabled={loading || loadFailed || !!payingOrder || !!uncertainOrder}
+      loading={payingOrder === order.orderNo} onClick={() => void resumeOrder(order)}>继续支付</Button>;
+  const displayColumns: TableColumnsType<PortalOrder> = [...columns,
+    { title: '操作', key: 'action', width: 180, render: (_, order) => paymentAction(order) },
+  ];
+
   return (
     <div className="portal-orders">
       <header className="portal-page__header">
         <Title level={4} className="portal-page__title">订单记录</Title>
-        <Button onClick={() => void loadOrders(page)} disabled={loading}>刷新订单</Button>
+        <Button onClick={() => void loadOrders(page)} disabled={loading || !!payingOrder}>刷新订单</Button>
       </header>
       <Flex vertical gap={16}>
+        {paymentError && <Alert type="warning" showIcon message="付款结果需核对" description={paymentError}
+          action={<Button onClick={() => void loadOrders(page)} disabled={loading || !!payingOrder}>查询订单状态</Button>} />}
         {returnedFromPayment && <Alert type="info" showIcon
           message="已返回订单页面" description="支付结果以订单状态为准。如仍显示待支付，请稍后刷新订单。" />}
         {loadFailed && <Alert type="error" showIcon message="订单加载失败"
@@ -124,20 +172,20 @@ const PortalOrderHistoryPage: React.FC = () => {
         {orders.length > 0 && <>
           {screens.lg ? (
             <Card className="portal-panel portal-orders-panel">
-              <Table dataSource={orders} columns={columns} rowKey="id" loading={loading} pagination={false} tableLayout="fixed" />
+              <Table dataSource={orders} columns={displayColumns} rowKey="id" loading={loading} pagination={false} tableLayout="fixed" />
             </Card>
           ) : (
             <Spin spinning={loading}>
               <Flex vertical gap={12}>
-                {orders.map(order => <OrderCard key={order.id} order={order} />)}
+                {orders.map(order => <OrderCard key={order.id} order={order} action={paymentAction(order)} />)}
               </Flex>
             </Spin>
           )}
           <Flex justify="space-between" align="center" gap={12} wrap>
             <Text type="secondary">第 {page} 页 · 本页 {orders.length} 条</Text>
             <Flex gap={8}>
-              <Button disabled={loading || page <= 1} onClick={() => void loadOrders(page - 1)}>上一页</Button>
-              <Button disabled={loading || orders.length < pageSize} onClick={() => void loadOrders(page + 1)}>下一页</Button>
+              <Button disabled={loading || !!payingOrder || page <= 1} onClick={() => void loadOrders(page - 1)}>上一页</Button>
+              <Button disabled={loading || !!payingOrder || orders.length < pageSize} onClick={() => void loadOrders(page + 1)}>下一页</Button>
             </Flex>
           </Flex>
         </>}

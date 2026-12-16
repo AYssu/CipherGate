@@ -13,6 +13,8 @@ public interface TicketService extends IService<Ticket> {
 
     Page<Ticket> getUserTickets(Long userId, int page, int size);
 
+    Page<Ticket> getUserTickets(Long userId, int page, int size, Integer status);
+
     Page<Ticket> getAllTickets(int page, int size, Integer status, Integer priority);
 
     Ticket getTicketByNo(String ticketNo);

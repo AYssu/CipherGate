@@ -7,7 +7,7 @@ export interface TransferUserFilters {
   nickname?: string;
   email?: string;
   phone?: string;
-  memberStatus?: 'ACTIVE' | 'EXPIRED' | 'NONE';
+  memberStatus?: 'ACTIVE' | 'PERMANENT' | 'EXPIRED' | 'NONE';
 }
 export interface TransferRequest {
   sourceAppId: number;

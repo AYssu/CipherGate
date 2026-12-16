@@ -58,6 +58,32 @@ public class ConfigController {
     private final com.ayssu.ciphergate.config.OAuth2ProxyConfig oAuth2ProxyConfig;
     private final com.ayssu.ciphergate.config.CustomOAuth2UserService customOAuth2UserService;
     
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.ayssu.ciphergate.service.mail.SystemSmtpMailService smtpMailService;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.ayssu.ciphergate.service.PublicAbuseGuard publicAbuseGuard;
+
+    public record TestEmailRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email @jakarta.validation.constraints.Size(max=254) String recipient) {}
+
+    @PostMapping("/settings/email/test")
+    @RequirePermission("CONFIG_UPDATE")
+    @Operation(summary = "使用已保存的邮箱配置发送测试邮件")
+    public Result<Void> testEmail(@jakarta.validation.Valid @RequestBody TestEmailRequest body) {
+        requireSuperAdmin();
+        User actor = AuthUtils.getCurrentUser();
+        if (actor == null) return Result.error(401,"未登录");
+        if (body == null || !com.ayssu.ciphergate.service.AppUserAdminNotificationService.validEmail(body.recipient()))
+            return Result.badRequest("请输入有效的测试收件邮箱");
+        publicAbuseGuard.check("smtp-test",String.valueOf(actor.getId()),1,Duration.ofMinutes(1));
+        try {
+            smtpMailService.sendPlainText(body.recipient(),"CipherGate 邮箱配置测试","这是一封由管理员主动发起的测试邮件。收到此邮件表示当前邮箱配置可以发送邮件。");
+            return Result.success("测试邮件已提交，请检查收件箱及垃圾邮件",null);
+        } catch (IllegalStateException failure) {
+            return Result.error("测试邮件发送失败，请检查已保存的 SMTP 配置或稍后重试");
+        }
+    }
+
     @Value("${app.security.init-reset-enabled:false}")
     private boolean initResetEnabled;
     

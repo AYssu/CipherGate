@@ -1,6 +1,9 @@
 import { csrfHeaders } from './csrf';
 import { normalizeResponse, shouldExpireSession, responseRequestId, toApiError, getErrorMessage } from '../services/apiResponse';
 import axios from 'axios';
+import { needsOperationReceipt, prepareOperationReceipt, finishOperationReceipt } from './operationReceipt';
+import type { InternalAxiosRequestConfig } from 'axios';
+type ReceiptConfig = InternalAxiosRequestConfig & { operationReceipt?: { storageKey: string; key: string } };
 import { message } from 'antd';
 
 // 防止 401 弹窗重复弹出
@@ -18,6 +21,13 @@ const request = axios.create({
 request.interceptors.request.use(
   async (config) => {
     for (const [name, value] of Object.entries(await csrfHeaders(config.method, request.getUri(config)))) config.headers.set(name, value);
+    if (needsOperationReceipt(config.method, config.url) && !config.headers.has('Idempotency-Key')) {
+      const identity = await request.get<unknown, { data: { id: string | number } }>('/user/info');
+      if (!identity.data?.id) throw new Error('无法确认当前账号，请刷新后重试');
+      const receipt = await prepareOperationReceipt(config.url!, config.data, config.params, identity.data.id);
+      (config as ReceiptConfig).operationReceipt = receipt;
+      config.headers.set('Idempotency-Key', receipt.key);
+    }
     return config;
   },
   (error) => {
@@ -28,6 +38,8 @@ request.interceptors.request.use(
 // 响应拦截器
 request.interceptors.response.use(
   (response) => {
+    // An application response confirms the annotated transaction committed or rolled back.
+    if (typeof response.data?.success === 'boolean') finishOperationReceipt((response.config as ReceiptConfig).operationReceipt);
     if (response.config.responseType === 'blob') {
       return response;
     }
@@ -42,6 +54,7 @@ request.interceptors.response.use(
       }
       return Promise.reject(error);
     }
+    if ([400, 422].includes(error.response?.status)) finishOperationReceipt((error.config as ReceiptConfig | undefined)?.operationReceipt);
     const failure = toApiError(error);
     if (error.response?.status === 401 && shouldExpireSession(error.config?.url, 'admin')) {
       if (!isRedirectingToLogin) {

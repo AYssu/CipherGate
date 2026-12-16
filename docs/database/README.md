@@ -125,3 +125,5 @@ MySQL DDL 可能隐式提交；Flyway 失败不代表已执行的建表、加列
 
 `test` 和 `unitTest` 不包含真实数据库测试；`integrationTest` 缺少必需环境变量会直接失败，
 不能把跳过视为迁移验证成功。迁移测试不需要 Redis；运行全部集成测试还需配置专用 Redis。
+
+操作重试凭证的集成测试使用独立的 `ciphergate_operation_test`；连接由迁移测试 URL 替换库名派生，沿用同一测试账号。该数据库也会被清空，禁止映射到业务数据库。完整环境要求见仓库根目录的 `CONTRIBUTING.md`。

@@ -67,6 +67,7 @@ public class AdminTicketController {
     @PostMapping("/{ticketNo}/messages")
     @RequirePermission("TICKET_ADMIN_REPLY")
     @Operation(summary = "管理员回复")
+    @org.springframework.transaction.annotation.Transactional
     public Result<TicketMessage> replyTicket(
             @PathVariable String ticketNo,
             @RequestBody Map<String, String> body,
@@ -105,11 +106,8 @@ public class AdminTicketController {
         Boolean sendEmail = body.get("sendEmail") != null ? (Boolean) body.get("sendEmail") : false;
         String remark = (String) body.get("remark");
 
-        if (sendEmail != null && sendEmail) {
-            ticketService.updateStatusWithNotify(ticket.getId(), status, true, remark);
-        } else {
-            ticketService.updateStatus(ticket.getId(), status);
-        }
+        if (com.ayssu.ciphergate.util.AuthUtils.getCurrentUser() == null) return Result.error(401,"未登录");
+        ticketService.updateStatusWithNotify(ticket.getId(), status, Boolean.TRUE.equals(sendEmail), remark);
         return Result.success("状态更新成功");
     }
 }

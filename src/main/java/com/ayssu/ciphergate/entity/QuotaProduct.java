@@ -29,4 +29,12 @@ public class QuotaProduct implements Serializable {
 
     @TableField(fill = FieldFill.INSERT_UPDATE)
     private LocalDateTime updatedAt;
+    // JsonSetter is shared by Jackson 2/3; databind-specific Jackson 2 annotations
+    // alone do not validate Spring Boot 4's HTTP converter.
+    @com.fasterxml.jackson.annotation.JsonSetter("price")
+    public void readPrice(java.math.BigDecimal value) { price = value == null ? null : value.longValueExact(); }
+
+    @com.fasterxml.jackson.annotation.JsonSetter("quotaValue")
+    public void readQuotaValue(java.math.BigDecimal value) { quotaValue = value == null ? null : value.longValueExact(); }
+
 }

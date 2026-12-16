@@ -26,6 +26,7 @@ import com.ayssu.ciphergate.mapper.AppUserTrialMapper;
 import com.ayssu.ciphergate.mapper.ApplicationMapper;
 import com.ayssu.ciphergate.mapper.UserMapper;
 import com.ayssu.ciphergate.service.AppUserService;
+import com.ayssu.ciphergate.service.AppUserRegisterVerificationService;
 import com.ayssu.ciphergate.service.AppUserAdminNotificationService;
 import com.ayssu.ciphergate.service.AppUserPresenceService;
 import com.ayssu.ciphergate.service.GeoIpService;
@@ -355,55 +356,61 @@ public class AppUserServiceImpl implements AppUserService {
         // 检查权限
         ensureAppUserRecordPermission(appUser, operatorId, AgentPermissionCodes.APP_USER_UPDATE, "无权限操作此用户");
         
-        // 检查邮箱是否重复
-        if (StringUtils.hasText(dto.getEmail()) && !dto.getEmail().equals(appUser.getEmail())) {
-            LambdaQueryWrapper<AppUser> wrapper = new LambdaQueryWrapper<>();
-            wrapper.eq(AppUser::getAppId, appUser.getAppId())
-                   .eq(AppUser::getEmail, dto.getEmail())
-                   .eq(AppUser::getDeleted, 0)
-                   .ne(AppUser::getId, id);
-            if (appUserMapper.selectCount(wrapper) > 0) {
-                throw new RuntimeException("邮箱已存在");
-            }
+        String email = normalizeOptionalField(dto.getEmail(), 100, "邮箱");
+        if (email != null) {
+            email = email.toLowerCase(java.util.Locale.ROOT);
+            if (!AppUserAdminNotificationService.validEmail(email)) throw new IllegalArgumentException("请输入有效的邮箱地址");
+        }
+        if (dto.getEmail() != null && email != null && !email.equalsIgnoreCase(appUser.getEmail() == null ? "" : appUser.getEmail())) {
+            LambdaQueryWrapper<AppUser> wrapper = new LambdaQueryWrapper<AppUser>()
+                    .eq(AppUser::getAppId, appUser.getAppId()).eq(AppUser::getEmail, email)
+                    .eq(AppUser::getDeleted, 0).ne(AppUser::getId, id);
+            if (appUserMapper.selectCount(wrapper) > 0) throw new RuntimeException("邮箱已存在");
         }
 
-        // 检查用户名是否重复（同一应用下唯一）
-        if (StringUtils.hasText(dto.getUsername()) && !dto.getUsername().equals(appUser.getUsername())) {
-            String newUsername = dto.getUsername().trim();
-            LambdaQueryWrapper<AppUser> wrapper = new LambdaQueryWrapper<>();
-            wrapper.eq(AppUser::getAppId, appUser.getAppId())
-                    .eq(AppUser::getUsername, newUsername)
-                    .eq(AppUser::getDeleted, 0)
-                    .ne(AppUser::getId, id);
-            if (appUserMapper.selectCount(wrapper) > 0) {
-                throw new RuntimeException("用户名已存在");
-            }
+        if (dto.getUsername() != null && !dto.getUsername().trim().equals(appUser.getUsername())) {
+            String newUsername = AppUserRegisterVerificationService.normalizeAndValidateUsername(dto.getUsername());
+            LambdaQueryWrapper<AppUser> wrapper = new LambdaQueryWrapper<AppUser>()
+                    .eq(AppUser::getAppId, appUser.getAppId()).eq(AppUser::getUsername, newUsername)
+                    .eq(AppUser::getDeleted, 0).ne(AppUser::getId, id);
+            if (appUserMapper.selectCount(wrapper) > 0) throw new RuntimeException("用户名已存在");
             appUser.setUsername(newUsername);
         }
-        
-        // 更新字段
-        if (StringUtils.hasText(dto.getEmail())) {
-            appUser.setEmail(dto.getEmail());
+
+        // Omitted fields retain their values; explicitly empty optional fields become SQL NULL.
+        // In particular (app_id,email) is unique: storing an empty string would prevent clearing a second user's email.
+        LambdaUpdateWrapper<AppUser> clearFields = new LambdaUpdateWrapper<AppUser>()
+                .eq(AppUser::getId, id).eq(AppUser::getDeleted, 0);
+        boolean needsClear = false;
+        if (dto.getEmail() != null) {
+            appUser.setEmail(email);
+            if (email == null) { clearFields.set(AppUser::getEmail, null); needsClear = true; }
         }
-        if (StringUtils.hasText(dto.getPhone())) {
-            appUser.setPhone(dto.getPhone());
+        if (dto.getPhone() != null) {
+            appUser.setPhone(normalizeOptionalField(dto.getPhone(), 20, "手机号"));
+            if (appUser.getPhone() == null) { clearFields.set(AppUser::getPhone, null); needsClear = true; }
         }
-        if (StringUtils.hasText(dto.getNickname())) {
-            appUser.setNickname(dto.getNickname());
+        if (dto.getNickname() != null) {
+            appUser.setNickname(normalizeOptionalField(dto.getNickname(), 50, "昵称"));
+            if (appUser.getNickname() == null) { clearFields.set(AppUser::getNickname, null); needsClear = true; }
         }
-        if (StringUtils.hasText(dto.getAvatarUrl())) {
-            appUser.setAvatarUrl(dto.getAvatarUrl());
+        if (dto.getAvatarUrl() != null) {
+            appUser.setAvatarUrl(normalizeOptionalField(dto.getAvatarUrl(), 255, "头像地址"));
+            if (appUser.getAvatarUrl() == null) { clearFields.set(AppUser::getAvatarUrl, null); needsClear = true; }
         }
-        if (StringUtils.hasText(dto.getSignature())) {
-            appUser.setSignature(dto.getSignature());
+        if (dto.getSignature() != null) {
+            appUser.setSignature(normalizeOptionalField(dto.getSignature(), 200, "个性签名"));
+            if (appUser.getSignature() == null) { clearFields.set(AppUser::getSignature, null); needsClear = true; }
         }
         if (dto.getMemberExpiresAt() != null) {
             appUser.setMemberExpiresAt(PermanentMembershipPolicy.cap(dto.getMemberExpiresAt()));
         }
         
         appUser.setUpdatedAt(LocalDateTime.now());
-        appUserMapper.updateById(appUser);
-        
+        if (appUserMapper.updateById(appUser) != 1 || needsClear && appUserMapper.update(null, clearFields) != 1) {
+            throw new IllegalStateException("用户更新失败，请刷新后重试");
+        }
+
         log.info("更新终端用户成功: id={}, operatorId={}", id, operatorId);
         
         return appUser;
@@ -418,7 +425,7 @@ public class AppUserServiceImpl implements AppUserService {
         }
         
         // 检查权限
-        ensureAppUserPermission(appUser.getAppId(), operatorId, AgentPermissionCodes.APP_USER_DELETE, "无权限操作此用户");
+        ensureAppUserRecordPermission(appUser, operatorId, AgentPermissionCodes.APP_USER_DELETE, "无权限操作此用户");
         
         // 逻辑删除（由 @TableLogic + MyBatis-Plus 统一处理）
         int affected = appUserMapper.deleteById(id);
@@ -1230,7 +1237,10 @@ public class AppUserServiceImpl implements AppUserService {
                 String uname = null;
                 try {
                     AppUser u = appUserMapper.selectById(id);
-                    uname = u != null ? u.getUsername() : null;
+                    if (u != null) {
+                        ensureAppUserRecordPermission(u, operatorId, AgentPermissionCodes.APP_USER_DELETE, "无权限操作此用户");
+                        uname = u.getUsername();
+                    }
                 } catch (Exception ignored) {
                 }
                 result.getFailures().add(new AppUserBatchExtendMemberFailItem(id, uname, reason));
@@ -1376,6 +1386,39 @@ public class AppUserServiceImpl implements AppUserService {
                 }
             }
             throw failure;
+        }
+    }
+
+    private static String normalizeOptionalField(String value, int maxLength, String label) {
+        if (value == null) return null;
+        String normalized = value.trim();
+        if (normalized.length() > maxLength) throw new IllegalArgumentException(label + "不能超过" + maxLength + "个字符");
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    /** Recheck current application and agent ownership before replaying a committed management result. */
+    public void assertOperationReplayPermission(Long appId, List<Long> recordIds, Long operatorId) {
+        if (operatorId == null) throw new SecurityException("用户未登录");
+        try {
+            if (appId != null) {
+                Application application = applicationMapper.selectById(appId);
+                if (application == null) throw new SecurityException("应用不存在或已无权访问");
+                ensureAppUserPermission(appId, operatorId, AgentPermissionCodes.APP_USER_UPDATE, "已无权限操作此应用的用户");
+            }
+            if (recordIds == null) return;
+            for (Long id : new LinkedHashSet<>(recordIds)) {
+                AppUser user = id == null ? null : appUserMapper.selectById(id);
+                if (user == null || Integer.valueOf(1).equals(user.getDeleted())
+                        || appId != null && !appId.equals(user.getAppId())) {
+                    throw new SecurityException("用户不存在或已无权访问，请刷新列表核对操作结果");
+                }
+                ensureAppUserRecordPermission(user, operatorId, AgentPermissionCodes.APP_USER_UPDATE,
+                        "已无权限操作此用户，请刷新列表核对操作结果");
+            }
+        } catch (SecurityException failure) {
+            throw failure;
+        } catch (RuntimeException failure) {
+            throw new SecurityException("无法确认当前用户操作权限，请刷新列表核对结果", failure);
         }
     }
 

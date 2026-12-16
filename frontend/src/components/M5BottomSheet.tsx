@@ -1,5 +1,48 @@
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useRef, useCallback, useState, useId } from 'react';
 import { createPortal } from 'react-dom';
+
+interface ActiveSheet {
+  node: HTMLDivElement;
+  opener: HTMLElement | null;
+  open: boolean;
+  restoreFocus: boolean;
+}
+const sheetStack: ActiveSheet[] = [];
+let nextSheetLayer = 999;
+let bodyBeforeSheets: { overflow: string; touchAction: string } | null = null;
+const topSheet = () => sheetStack.findLast(sheet => sheet.open);
+const focusableSelector = 'a[href],button,input:not([type="hidden"]),select,textarea,[tabindex],[contenteditable="true"]';
+const visible = (element: HTMLElement) => !!element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
+const focusable = (root: HTMLElement) => Array.from(root.querySelectorAll<HTMLElement>(focusableSelector))
+  .filter(element => element.tabIndex >= 0 && !element.matches(':disabled') && element.getAttribute('aria-disabled') !== 'true'
+    && !element.closest('[inert],[aria-hidden="true"]') && visible(element));
+// Ant Design Select renders its listbox in a body portal. Treat only portals referenced by this sheet as owned.
+const ownedPortals = (sheet: ActiveSheet) => Array.from(sheet.node.querySelectorAll<HTMLElement>('[aria-controls],[aria-owns]'))
+  .flatMap(trigger => `${trigger.getAttribute('aria-controls') || ''} ${trigger.getAttribute('aria-owns') || ''}`.trim().split(/\s+/))
+  .map(id => document.getElementById(id))
+  .filter((element): element is HTMLElement => !!element && visible(element))
+  .map(element => element.closest<HTMLElement>('.ant-select-dropdown,.ant-picker-dropdown') || element);
+const containsFocus = (sheet: ActiveSheet, target: Node) => sheet.node.contains(target) || ownedPortals(sheet).some(portal => portal.contains(target));
+const focusFirst = (sheet: ActiveSheet) => (focusable(sheet.node)[0] || sheet.node).focus({ preventScroll: true });
+const externalModal = (sheet: ActiveSheet) => Array.from(document.querySelectorAll<HTMLElement>('.ant-modal[role="dialog"]'))
+  .some(dialog => !sheet.node.contains(dialog) && visible(dialog));
+const releaseSheet = (sheet: ActiveSheet) => {
+  const index = sheetStack.indexOf(sheet);
+  if (index < 0) return;
+  const shouldRestore = sheet.restoreFocus || topSheet() === sheet;
+  sheetStack.splice(index, 1);
+  if (!sheetStack.length && bodyBeforeSheets) {
+    document.body.style.overflow = bodyBeforeSheets.overflow;
+    document.body.style.touchAction = bodyBeforeSheets.touchAction;
+    bodyBeforeSheets = null;
+    nextSheetLayer = 999;
+  }
+  if (!shouldRestore) return;
+  const top = topSheet();
+  if (top && externalModal(top)) return;
+  if (sheet.opener?.isConnected && (!top || containsFocus(top, sheet.opener))) sheet.opener.focus({ preventScroll: true });
+  else if (top) focusFirst(top);
+};
 
 interface M5BottomSheetProps {
   open: boolean;
@@ -20,6 +63,10 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
   footer,
   maxHeight = '85vh',
 }) => {
+  const titleId = useId();
+  const activeSheetRef = useRef<ActiveSheet | null>(null);
+  const lastTriggerRef = useRef<HTMLElement | null>(null);
+  const [layer, setLayer] = useState(999);
   const sheetRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const startY = useRef(0);
@@ -63,9 +110,28 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
         animateTimerRef.current = null;
         setShouldAnimate(true);
       }, 20);
+      let active = activeSheetRef.current;
+      if (!active && sheetRef.current) {
+        if (!sheetStack.length) bodyBeforeSheets = { overflow: document.body.style.overflow, touchAction: document.body.style.touchAction };
+        const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const opener = focused && focused !== document.body && !focused.closest('.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown')
+          ? focused : lastTriggerRef.current;
+        active = { node: sheetRef.current, opener, open: true, restoreFocus: false };
+        activeSheetRef.current = active;
+        sheetStack.push(active);
+      } else if (active) {
+        sheetStack.splice(sheetStack.indexOf(active), 1);
+        sheetStack.push(active);
+        active.open = true;
+        active.restoreFocus = false;
+      }
+      setLayer(nextSheetLayer++);
       document.body.style.overflow = 'hidden';
       document.body.style.touchAction = 'none';
+      if (active) focusFirst(active);
     } else if (mounted) {
+      const active = activeSheetRef.current;
+      if (active) { active.restoreFocus = topSheet() === active; active.open = false; }
       // 关闭：先播放退场动画，动画结束后再卸载
       const gen = generationRef.current;
       closeTimerRef.current = setTimeout(() => {
@@ -73,17 +139,50 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
         // 如果期间又打开了，不卸载
         if (generationRef.current !== gen) return;
         setMounted(false);
-        document.body.style.overflow = '';
-        document.body.style.touchAction = '';
+        if (activeSheetRef.current) releaseSheet(activeSheetRef.current);
+        activeSheetRef.current = null;
       }, 350);
     }
   }, [open, mounted]);
 
-  // 组件卸载时恢复 body
   useEffect(() => {
+    const onFocus = (event: FocusEvent) => {
+      const active = activeSheetRef.current;
+      if (!active && event.target instanceof HTMLElement && event.target !== document.body
+        && !event.target.closest('.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown')) lastTriggerRef.current = event.target;
+      if (!active || topSheet() !== active || externalModal(active) || !(event.target instanceof Node)) return;
+      if (!containsFocus(active, event.target)) focusFirst(active);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const active = activeSheetRef.current;
+      if (!active || topSheet() !== active || externalModal(active) || event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        // Select owns Escape while its dropdown is open; closing it must not close the sheet too.
+        if (active.node.querySelector('[role="combobox"][aria-expanded="true"]') || ownedPortals(active).length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onCloseRef.current();
+      } else if (event.key === 'Tab') {
+        const controls = [...focusable(active.node), ...ownedPortals(active).flatMap(focusable)];
+        const focused = document.activeElement;
+        const index = controls.indexOf(focused as HTMLElement);
+        const next = event.shiftKey
+          ? controls[index <= 0 ? controls.length - 1 : index - 1]
+          : controls[index < 0 || index === controls.length - 1 ? 0 : index + 1];
+        event.preventDefault();
+        (next || active.node).focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener('focusin', onFocus);
+    // Bubble phase lets Select and other child controls consume their own Escape first.
+    document.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = '';
-      document.body.style.touchAction = '';
+      document.removeEventListener('focusin', onFocus);
+      document.removeEventListener('keydown', onKey);
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+      if (animateTimerRef.current) clearTimeout(animateTimerRef.current);
+      if (activeSheetRef.current) releaseSheet(activeSheetRef.current);
+      activeSheetRef.current = null;
     };
   }, []);
 
@@ -180,7 +279,7 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
     right: 0,
     bottom: 0,
     background: 'rgba(0,0,0,0.45)',
-    zIndex: 999,
+    zIndex: layer,
     opacity: open && shouldAnimate ? 1 : 0,
     transition: 'opacity 0.35s cubic-bezier(0.32, 0.72, 0, 1)',
     willChange: 'opacity',
@@ -195,6 +294,11 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
     >
       <div
         ref={sheetRef}
+        role="dialog"
+        aria-modal={open ? true : undefined}
+        aria-labelledby={title ? titleId : undefined}
+        aria-label={title ? undefined : '操作面板'}
+        tabIndex={-1}
         style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
@@ -225,11 +329,16 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
               alignItems: 'center',
               justifyContent: 'space-between',
             }}>
-              <span>{title}</span>
+              <span id={titleId}>{title}</span>
               {closeText && (
-                <span
+                <button
+                  type="button"
                   onClick={handleClose}
                   style={{
+                    border: 0,
+                    background: 'transparent',
+                    padding: 0,
+                    font: 'inherit',
                     fontSize: 14,
                     color: '#1677ff',
                     fontWeight: 400,
@@ -237,7 +346,7 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
                   }}
                 >
                   {closeText}
-                </span>
+                </button>
               )}
             </div>
           )}

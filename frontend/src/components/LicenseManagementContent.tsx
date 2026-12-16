@@ -75,7 +75,7 @@ import {
   type LicenseBatchOperateResult,
   type LicenseImportResult,
 } from '../services/licenseService';
-import { getApplicationList, type Application } from '../services/applicationService';
+import { getAllApplicationOptions, type Application } from '../services/applicationService';
 
 import { applicationScope } from '../utils/applicationScope';
 import { ListEmpty, ListFilters, ListHeading, ListSearch, SelectionBar } from './ManagementList';
@@ -115,15 +115,16 @@ function isFormValidationError(error: unknown): boolean {
 
 /** 批量生成卡密表单（移动端 & 桌面端复用） */
 const BatchGenerateForm: React.FC<{
+  mutationPending: boolean;
   form: FormInstance<BatchFormValues>;
   applications: Application[];
   keyTypeOptions: { label: string; value: string }[];
-}> = ({ form, applications, keyTypeOptions }) => (
-  <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
+}> = ({ form, applications, keyTypeOptions, mutationPending }) => (
+  <Form form={form} layout="vertical" style={{ marginTop: 16 }} disabled={mutationPending}>
     <Row gutter={16}>
       <Col span={12}>
         <Form.Item label="所属应用" name="appId" rules={[{ required: true, message: '请选择应用' }]}>
-          <Select placeholder="选择应用">
+          <Select placeholder="选择应用" disabled={mutationPending}>
             {applications.map(app => (<Option key={app.id} value={app.id}>{app.appName}</Option>))}
           </Select>
         </Form.Item>
@@ -148,7 +149,7 @@ const BatchGenerateForm: React.FC<{
       </Col>
       <Col span={12}>
         <Form.Item label="卡密类型" name="keyType" rules={[{ required: true, message: '请选择卡密类型' }]}>
-          <Select placeholder="选择类型" onChange={(v) => { if (v === 'CUSTOM') form.setFieldValue('durationUnit', 'DAY'); }}>
+          <Select placeholder="选择类型" onChange={(v) => { if (v === 'CUSTOM') form.setFieldValue('durationUnit', 'DAY'); }} disabled={mutationPending}>
             {keyTypeOptions.map(opt => (<Option key={opt.value} value={opt.value}>{opt.label}</Option>))}
           </Select>
         </Form.Item>
@@ -157,7 +158,7 @@ const BatchGenerateForm: React.FC<{
     <Row gutter={16}>
       <Col span={12}>
         <Form.Item label="生成数量" name="totalCount" rules={[{ required: true, message: '请输入生成数量' }]}>
-          <InputNumber min={1} max={1000} style={{ width: '100%' }} />
+          <InputNumber min={1} max={1000} style={{ width: '100%' }} precision={0} />
         </Form.Item>
       </Col>
       <Col span={12} />
@@ -170,12 +171,12 @@ const BatchGenerateForm: React.FC<{
             <Row gutter={16}>
               <Col span={12}>
                 <Form.Item label="时长数值" name="durationValue" rules={[{ required: true, message: '请输入时长数值' }]}>
-                  <InputNumber min={1} style={{ width: '100%' }} placeholder="例如：3、100、365" />
+                  <InputNumber min={1} style={{ width: '100%' }} placeholder="例如：3、100、365" precision={0} />
                 </Form.Item>
               </Col>
               <Col span={12}>
                 <Form.Item label="时长单位" name="durationUnit" rules={[{ required: true, message: '请选择时长单位' }]}>
-                  <Select placeholder="选择单位">
+                  <Select placeholder="选择单位" disabled={mutationPending}>
                     <Option value="HOUR">小时</Option><Option value="DAY">天</Option><Option value="MONTH">月</Option><Option value="YEAR">年</Option>
                   </Select>
                 </Form.Item>
@@ -186,7 +187,7 @@ const BatchGenerateForm: React.FC<{
         if (kt && kt !== 'PERMANENT' && kt !== 'CUSTOM') {
           return (
             <Form.Item label="倍数" name="durationValue" tooltip="例如：3天卡输入3，5月卡输入5" rules={[{ required: true, message: '请输入倍数' }]}>
-              <InputNumber min={1} max={999} style={{ width: '100%' }} placeholder="输入倍数，例如：1、3、5、10" />
+              <InputNumber min={1} max={999} style={{ width: '100%' }} placeholder="输入倍数，例如：1、3、5、10" precision={0} />
             </Form.Item>
           );
         }
@@ -196,12 +197,12 @@ const BatchGenerateForm: React.FC<{
     <Row gutter={16}>
       <Col span={12}>
         <Form.Item label="使用次数限制" name="useLimit" tooltip="0表示不限制">
-          <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" />
+          <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" precision={0} />
         </Form.Item>
       </Col>
       <Col span={12}>
         <Form.Item label="解绑次数限制" name="unbindLimit" tooltip="0表示不限制">
-          <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" />
+          <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" precision={0} />
         </Form.Item>
       </Col>
     </Row>
@@ -217,16 +218,17 @@ const BatchGenerateForm: React.FC<{
 
 /** 创建/编辑卡密表单（移动端 & 桌面端复用） */
 const CreateEditForm: React.FC<{
+  mutationPending: boolean;
   form: FormInstance<LicenseFormValues>;
   editingLicense: LicenseKey | null;
   applications: Application[];
   keyTypeOptions: { label: string; value: string }[];
-}> = ({ form, editingLicense, applications, keyTypeOptions }) => (
-  <Form form={form} layout="vertical" style={{ marginTop: 16 }}>
+}> = ({ form, editingLicense, applications, keyTypeOptions, mutationPending }) => (
+  <Form form={form} layout="vertical" style={{ marginTop: 16 }} disabled={mutationPending}>
     <Row gutter={16}>
       <Col span={12}>
         <Form.Item label="所属应用" name="appId" rules={[{ required: true, message: '请选择应用' }]}>
-          <Select placeholder="选择应用" disabled={!!editingLicense}>
+          <Select placeholder="选择应用" disabled={mutationPending || (!!editingLicense)}>
             {applications.map(app => (
               <Option key={app.id} value={app.id}>{app.appName}</Option>
             ))}
@@ -237,7 +239,7 @@ const CreateEditForm: React.FC<{
         <Form.Item label="卡密类型" name="keyType" rules={[{ required: true, message: '请选择卡密类型' }]}>
           <Select
             placeholder="选择类型"
-            disabled={!!editingLicense}
+            disabled={mutationPending || (!!editingLicense)}
             onChange={(value) => { if (value === 'CUSTOM') form.setFieldValue('durationUnit', 'DAY'); }}
           >
             {keyTypeOptions.map(opt => (
@@ -276,12 +278,12 @@ const CreateEditForm: React.FC<{
             <Row gutter={16}>
               <Col span={12}>
                 <Form.Item label="时长数值" name="durationValue" rules={[{ required: !locked, message: '请输入时长数值' }]}>
-                  <InputNumber min={1} style={{ width: '100%' }} placeholder="例如：3、100、365" disabled={locked} />
+                  <InputNumber min={1} style={{ width: '100%' }} placeholder="例如：3、100、365" disabled={locked} precision={0} />
                 </Form.Item>
               </Col>
               <Col span={12}>
                 <Form.Item label="时长单位" name="durationUnit" rules={[{ required: !locked, message: '请选择时长单位' }]}>
-                  <Select placeholder="选择单位" disabled={locked}>
+                  <Select placeholder="选择单位" disabled={mutationPending || (locked)}>
                     <Option value="HOUR">小时</Option>
                     <Option value="DAY">天</Option>
                     <Option value="MONTH">月</Option>
@@ -295,7 +297,7 @@ const CreateEditForm: React.FC<{
         if (keyType && keyType !== 'PERMANENT' && keyType !== 'CUSTOM') {
           return (
             <Form.Item label="倍数" name="durationValue" tooltip="例如：3天卡输入3，5月卡输入5" rules={[{ required: !locked, message: '请输入倍数' }]}>
-              <InputNumber min={1} max={999} style={{ width: '100%' }} placeholder="输入倍数，例如：1、3、5、10" disabled={locked} />
+              <InputNumber min={1} max={999} style={{ width: '100%' }} placeholder="输入倍数，例如：1、3、5、10" disabled={locked} precision={0} />
             </Form.Item>
           );
         }
@@ -316,12 +318,12 @@ const CreateEditForm: React.FC<{
     <Row gutter={16}>
       <Col span={12}>
         <Form.Item label="使用次数限制" name="useLimit" tooltip="0表示不限制">
-          <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" />
+          <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" precision={0} />
         </Form.Item>
       </Col>
       <Col span={12}>
         <Form.Item label="解绑次数限制" name="unbindLimit" tooltip="0表示不限制">
-          <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" />
+          <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" precision={0} />
         </Form.Item>
       </Col>
     </Row>
@@ -413,6 +415,18 @@ const LicenseManagementContent: React.FC = () => {
   const [batchFormPreset, setBatchFormPreset] = useState<LicensePreset>({});
   const [createFormPreset, setCreateFormPreset] = useState<LicensePreset>({});
   const selectedLicenseIds = selectedRowKeys.map((k) => Number(k));
+  const [mutationPending, setMutationPending] = useState(false);
+  const mutationLock = useRef(false);
+  const guardedMutation = async (action: () => Promise<unknown>) => {
+    if (mutationLock.current) return;
+    mutationLock.current = true; setMutationPending(true);
+    try { await action(); }
+    catch (error) {
+      if (!isFormValidationError(error)) message.error(getErrorMessage(error, '操作失败，已保留输入，请重试'));
+    } finally { mutationLock.current = false; setMutationPending(false); }
+  };
+  const cardIdentity = (record: LicenseKey) => `${record.appName || applications.find(app => app.id === record.appId)?.appName || `应用 #${record.appId}`} · 卡密尾号 ${record.keyCode.slice(-4)} · #${record.id}`;
+
 
   const showGeneratedKeysModal = (title: string, keys: string[]) => {
     const list = (keys || []).map((k) => (k ?? '').trim()).filter(Boolean);
@@ -436,7 +450,7 @@ const LicenseManagementContent: React.FC = () => {
       maskClosable: true,
       footer: (
         <div style={{ textAlign: 'right' }}>
-          <Button type="primary" onClick={() => void doCopyAll()}>
+          <Button type="primary" onClick={() => void doCopyAll()} disabled={mutationPending}>
             一键复制
           </Button>
         </div>
@@ -493,12 +507,12 @@ const LicenseManagementContent: React.FC = () => {
   // 获取应用列表
   const fetchApplications = async () => {
     try {
-      const result = await getApplicationList({ current: 1, size: 1000 });
+      const result = await getAllApplicationOptions();
       if (result.code === 200 && result.data) {
         setApplications(result.data.records || []);
       }
     } catch (error) {
-      console.error('获取应用列表失败:', error);
+      message.error(getErrorMessage(error, '请求失败，请重试'));
     }
   };
 
@@ -525,8 +539,7 @@ const LicenseManagementContent: React.FC = () => {
       }
     } catch (error) {
       if (request !== listRequest.current) return;
-      console.error('获取卡密列表失败:', error);
-      message.error('获取卡密列表失败');
+      message.error(getErrorMessage(error, '获取卡密列表失败'));
     } finally {
       if (request === listRequest.current) setLoading(false);
     }
@@ -635,6 +648,7 @@ const LicenseManagementContent: React.FC = () => {
 
   // 打开创建/编辑弹窗
   const handleOpenModal = (license?: LicenseKey) => {
+    if (mutationLock.current) return;
     setEditingLicense(license || null);
     if (license) {
       form.setFieldsValue({
@@ -672,6 +686,7 @@ const LicenseManagementContent: React.FC = () => {
 
   // 打开批量生成弹窗
   const handleOpenBatchModal = () => {
+    if (mutationLock.current) return;
     batchForm.resetFields();
     batchForm.setFieldsValue({
       totalCount: 10,
@@ -690,12 +705,19 @@ const LicenseManagementContent: React.FC = () => {
   };
 
   // 提交创建/编辑
-  const handleSubmit = async () => {
+  const handleSubmit = () => guardedMutation(async () => {
     try {
       const values = await form.validateFields();
       
+      const clearUseTimeRange = !values.useTimeStart && !values.useTimeEnd
+        && !!(editingLicense?.useTimeStart || editingLicense?.useTimeEnd);
+      if (!!values.useTimeStart !== !!values.useTimeEnd) {
+        message.warning('请同时填写开始和结束时间，或同时清空以取消限制');
+        return;
+      }
       const dto = {
         ...values,
+        clearUseTimeRange,
         expiresAt: values.expiresAt ? values.expiresAt.format('YYYY-MM-DDTHH:mm:ss') : undefined,
         useTimeStart: values.useTimeStart ? values.useTimeStart.format('HH:mm:ss') : undefined,
         useTimeEnd: values.useTimeEnd ? values.useTimeEnd.format('HH:mm:ss') : undefined,
@@ -744,10 +766,9 @@ const LicenseManagementContent: React.FC = () => {
       setModalVisible(false);
       fetchLicenses(pagination.current, pagination.pageSize, filters);
     } catch (error: unknown) {
-      console.error('操作失败:', error);
       message.error(getErrorMessage(error, '操作失败'));
     }
-  };
+  });
 
   const openBatchAddTimeModal = () => {
     if (selectedRowKeys.length === 0) {
@@ -787,6 +808,7 @@ const LicenseManagementContent: React.FC = () => {
   };
 
   const handleBatchActionConfirm = (selectedBatchAction: string) => {
+    if (mutationLock.current) return;
     if (selectedRowKeys.length === 0) {
       message.warning('请先勾选需要操作的卡密');
       return;
@@ -804,12 +826,14 @@ const LicenseManagementContent: React.FC = () => {
         break;
       case 'disable':
         Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
           title: '批量封禁卡密',
           content: `确定封禁当前已勾选的 ${selectedRowKeys.length} 条卡密吗？`,
           okText: '确定封禁',
           cancelText: '取消',
           okType: 'danger',
-          onOk: () => void handleBatchDisableSubmit(),
+          onOk: () => handleBatchDisableSubmit(),
         });
         break;
       case 'setUseLimit':
@@ -830,12 +854,14 @@ const LicenseManagementContent: React.FC = () => {
         break;
       case 'delete':
         Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
           title: '批量删除卡密',
           content: `确定删除当前已勾选的 ${selectedRowKeys.length} 条卡密吗？此操作不可恢复。`,
           okText: '确定删除',
           cancelText: '取消',
           okType: 'danger',
-          onOk: () => void handleBatchDeleteSubmit(),
+          onOk: () => handleBatchDeleteSubmit(),
         });
         break;
       default:
@@ -843,7 +869,7 @@ const LicenseManagementContent: React.FC = () => {
     }
   };
 
-  const handleBatchDeleteSubmit = async () => {
+  const handleBatchDeleteSubmit = () => guardedMutation(async () => {
     try {
       const result = await batchDeleteLicenses({ ids: selectedLicenseIds });
       if (result.code === 200 && result.data) {
@@ -852,12 +878,11 @@ const LicenseManagementContent: React.FC = () => {
         showBatchResult('删除', result.data);
       }
     } catch (error: unknown) {
-      console.error('批量删除失败:', error);
       message.error(getErrorMessage(error, '批量删除失败'));
     }
-  };
+  });
 
-  const handleBatchAddTimeSubmit = async () => {
+  const handleBatchAddTimeSubmit = () => guardedMutation(async () => {
     if (selectedRowKeys.length === 0) {
       message.warning('请先勾选需要加时的卡密');
       return;
@@ -880,12 +905,11 @@ const LicenseManagementContent: React.FC = () => {
       if (isFormValidationError(error)) {
         return;
       }
-      console.error('批量加时失败:', error);
       message.error(getErrorMessage(error, '批量加时失败'));
     }
-  };
+  });
 
-  const handleBatchSubtractTimeSubmit = async () => {
+  const handleBatchSubtractTimeSubmit = () => guardedMutation(async () => {
     if (selectedRowKeys.length === 0) {
       message.warning('请先勾选需要扣时的卡密');
       return;
@@ -908,12 +932,11 @@ const LicenseManagementContent: React.FC = () => {
       if (isFormValidationError(error)) {
         return;
       }
-      console.error('批量扣时失败:', error);
       message.error(getErrorMessage(error, '批量扣时失败'));
     }
-  };
+  });
 
-  const handleBatchDisableSubmit = async () => {
+  const handleBatchDisableSubmit = () => guardedMutation(async () => {
     try {
       const result = await batchUpdateLicenseStatus({
         ids: selectedLicenseIds,
@@ -925,12 +948,11 @@ const LicenseManagementContent: React.FC = () => {
         showBatchResult('封禁', result.data);
       }
     } catch (error: unknown) {
-      console.error('批量封禁失败:', error);
       message.error(getErrorMessage(error, '批量封禁失败'));
     }
-  };
+  });
 
-  const handleBatchUnbindSubmit = async () => {
+  const handleBatchUnbindSubmit = () => guardedMutation(async () => {
     try {
       const values = await batchUnbindForm.validateFields();
       if (!values.unbindDevice && !values.unbindIp) {
@@ -952,12 +974,11 @@ const LicenseManagementContent: React.FC = () => {
       if (isFormValidationError(error)) {
         return;
       }
-      console.error('批量解绑失败:', error);
       message.error(getErrorMessage(error, '批量解绑失败'));
     }
-  };
+  });
 
-  const handleBatchUseLimitSubmit = async () => {
+  const handleBatchUseLimitSubmit = () => guardedMutation(async () => {
     try {
       const values = await batchUseLimitForm.validateFields();
       const result = await batchSetLicenseUseLimit({
@@ -974,12 +995,11 @@ const LicenseManagementContent: React.FC = () => {
       if (isFormValidationError(error)) {
         return;
       }
-      console.error('批量设置使用次数限制失败:', error);
       message.error(getErrorMessage(error, '批量设置使用次数限制失败'));
     }
-  };
+  });
 
-  const handleBatchUnbindLimitSubmit = async () => {
+  const handleBatchUnbindLimitSubmit = () => guardedMutation(async () => {
     try {
       const values = await batchUnbindLimitForm.validateFields();
       const result = await batchSetLicenseUnbindLimit({
@@ -996,12 +1016,11 @@ const LicenseManagementContent: React.FC = () => {
       if (isFormValidationError(error)) {
         return;
       }
-      console.error('批量设置解绑次数限制失败:', error);
       message.error(getErrorMessage(error, '批量设置解绑次数限制失败'));
     }
-  };
+  });
 
-  const handleBatchUseTimeSubmit = async () => {
+  const handleBatchUseTimeSubmit = () => guardedMutation(async () => {
     try {
       const values = await batchUseTimeForm.validateFields();
       const clearTimeRange = !!values.clearTimeRange;
@@ -1021,13 +1040,12 @@ const LicenseManagementContent: React.FC = () => {
       if (isFormValidationError(error)) {
         return;
       }
-      console.error('批量设置使用时间段限制失败:', error);
       message.error(getErrorMessage(error, '批量设置使用时间段限制失败'));
     }
-  };
+  });
 
   // 提交批量生成
-  const handleBatchSubmit = async () => {
+  const handleBatchSubmit = () => guardedMutation(async () => {
     try {
       const values = await batchForm.validateFields();
       const nextPreset = {
@@ -1062,34 +1080,31 @@ const LicenseManagementContent: React.FC = () => {
         }
       }
     } catch (error: unknown) {
-      console.error('批量生成失败:', error);
       message.error(getErrorMessage(error, '批量生成失败'));
     }
-  };
+  });
 
   // 删除卡密
-  const handleDelete = async (id: number) => {
+  const handleDelete = (id: number) => guardedMutation(async () => {
     try {
       await deleteLicense(id);
       message.success('卡密删除成功');
       fetchLicenses(pagination.current, pagination.pageSize, filters);
     } catch (error: unknown) {
-      console.error('删除失败:', error);
       message.error(getErrorMessage(error, '删除失败'));
     }
-  };
+  });
 
   // 更新状态
-  const handleUpdateStatus = async (id: number, status: number) => {
+  const handleUpdateStatus = (id: number, status: number) => guardedMutation(async () => {
     try {
       await updateLicenseStatus(id, status);
       message.success('状态更新成功');
       fetchLicenses(pagination.current, pagination.pageSize, filters);
     } catch (error: unknown) {
-      console.error('更新状态失败:', error);
       message.error(getErrorMessage(error, '更新状态失败'));
     }
-  };
+  });
 
   const unbindQuotaHint = (record: LicenseKey) => {
     const limit = record.unbindLimit ?? 0;
@@ -1100,7 +1115,7 @@ const LicenseManagementContent: React.FC = () => {
     return `解绑次数：已用 ${count} / 上限 ${limit}。本次操作将占用 1 次。`;
   };
 
-  const handleUnbindDevice = async (id: number) => {
+  const handleUnbindDevice = (id: number) => guardedMutation(async () => {
     try {
       const result = await unbindLicenseDevice(id);
       if (result.code === 200) {
@@ -1110,12 +1125,11 @@ const LicenseManagementContent: React.FC = () => {
         message.error(result.message || '解绑设备失败');
       }
     } catch (error: unknown) {
-      console.error('解绑设备失败:', error);
       message.error(getErrorMessage(error, '解绑设备失败'));
     }
-  };
+  });
 
-  const handleUnbindIp = async (id: number) => {
+  const handleUnbindIp = (id: number) => guardedMutation(async () => {
     try {
       const result = await unbindLicenseIp(id);
       if (result.code === 200) {
@@ -1125,10 +1139,9 @@ const LicenseManagementContent: React.FC = () => {
         message.error(result.message || '解绑IP失败');
       }
     } catch (error: unknown) {
-      console.error('解绑IP失败:', error);
       message.error(getErrorMessage(error, '解绑IP失败'));
     }
-  };
+  });
 
   const parseExportFilename = (contentDisposition: string | undefined): string | null => {
     if (!contentDisposition) return null;
@@ -1179,7 +1192,6 @@ const LicenseManagementContent: React.FC = () => {
       message.success('导出成功');
       setSelectedRowKeys([]);
     } catch (error: unknown) {
-      console.error('导出失败:', error);
       let msg = '导出失败';
       const d: unknown = isAxiosError<unknown>(error) ? error.response?.data : undefined;
       if (d instanceof Blob) {
@@ -1213,7 +1225,7 @@ const LicenseManagementContent: React.FC = () => {
   };
 
   // 导入卡密
-  const handleImport = async (file: File) => {
+  const handleImport = (file: File) => guardedMutation(async () => {
     if (!filters.appId) {
       message.warning('请先选择一个应用');
       return false;
@@ -1235,7 +1247,7 @@ const LicenseManagementContent: React.FC = () => {
       setImporting(false);
     }
     return false;
-  };
+  });
 
   // 获取卡密类型标签
   const getKeyTypeLabel = (type: string) => {
@@ -1480,8 +1492,10 @@ const LicenseManagementContent: React.FC = () => {
               const newStatus = record.status === 4 ? 1 : 4;
               const action = record.status === 4 ? '启用' : '禁用';
               Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
                 title: `${action}卡密`,
-                content: `确定要${action}卡密"${record.keyCode}"吗？`,
+                content: `确定要${action}卡密"${cardIdentity(record)}"吗？`,
                 okText: '确定',
                 cancelText: '取消',
                 onOk: () => handleUpdateStatus(record.id, newStatus),
@@ -1496,11 +1510,13 @@ const LicenseManagementContent: React.FC = () => {
             label: '解绑设备',
             onClick: () => {
               Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
                 title: '解绑设备',
                 content: (
                   <div>
                     <p>
-                      确定解绑卡密「{record.keyCode}」的当前设备吗？解绑后用户可使用新设备再次通过卡密登录完成绑定（需该卡密开启设备校验）。
+                      确定解绑卡密「{cardIdentity(record)}」的当前设备吗？解绑后用户可使用新设备再次通过卡密登录完成绑定（需该卡密开启设备校验）。
                     </p>
                     <p style={{ marginTop: 8, color: '#666', fontSize: 12 }}>{unbindQuotaHint(record)}</p>
                     <p style={{ marginTop: 8, color: '#666', fontSize: 12 }}>
@@ -1522,11 +1538,13 @@ const LicenseManagementContent: React.FC = () => {
             label: '解绑IP',
             onClick: () => {
               Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
                 title: '解绑IP',
                 content: (
                   <div>
                     <p>
-                      确定解绑卡密「{record.keyCode}」的当前绑定 IP 吗？解绑后用户可在新 IP 下再次登录绑定（需该卡密开启 IP 校验）。
+                      确定解绑卡密「{cardIdentity(record)}」的当前绑定 IP 吗？解绑后用户可在新 IP 下再次登录绑定（需该卡密开启 IP 校验）。
                     </p>
                     <p style={{ marginTop: 8, color: '#666', fontSize: 12 }}>{unbindQuotaHint(record)}</p>
                     <p style={{ marginTop: 8, color: '#666', fontSize: 12 }}>
@@ -1550,8 +1568,10 @@ const LicenseManagementContent: React.FC = () => {
             danger: true,
             onClick: () => {
               Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
                 title: '删除卡密',
-                content: `确定要删除卡密"${record.keyCode}"吗？删除后无法恢复。`,
+                content: `确定要删除卡密"${cardIdentity(record)}"吗？删除后无法恢复。`,
                 okText: '确定',
                 okType: 'danger',
                 cancelText: '取消',
@@ -1568,13 +1588,13 @@ const LicenseManagementContent: React.FC = () => {
                 type="link"
                 size="small"
                 icon={<EditOutlined />}
-                onClick={() => handleOpenModal(record)}
+                onClick={() => handleOpenModal(record)} disabled={mutationPending}
               >
                 编辑
               </Button>
             )}
             <Dropdown menu={{ items: menuItems }} trigger={['click']}>
-              <Button type="text" size="small" icon={<MoreOutlined />} />
+              <Button type="text" size="small" icon={<MoreOutlined />} disabled={mutationPending} />
             </Dropdown>
           </Space>
         );
@@ -1601,8 +1621,10 @@ const LicenseManagementContent: React.FC = () => {
           const newStatus = record.status === 4 ? 1 : 4;
           const action = record.status === 4 ? '启用' : '禁用';
           Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
             title: `${action}卡密`,
-            content: `确定要${action}卡密"${record.keyCode}"吗？`,
+            content: `确定要${action}卡密"${cardIdentity(record)}"吗？`,
             okText: '确定',
             cancelText: '取消',
             onOk: () => handleUpdateStatus(record.id, newStatus),
@@ -1617,11 +1639,13 @@ const LicenseManagementContent: React.FC = () => {
         label: '解绑设备',
         onClick: () => {
           Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
             title: '解绑设备',
             content: (
               <div>
                 <p>
-                  确定解绑卡密「{record.keyCode}」的当前设备吗？
+                  确定解绑卡密「{cardIdentity(record)}」的当前设备吗？
                 </p>
                 <p style={{ marginTop: 8, color: '#666', fontSize: 12 }}>{unbindQuotaHint(record)}</p>
               </div>
@@ -1640,11 +1664,13 @@ const LicenseManagementContent: React.FC = () => {
         label: '解绑IP',
         onClick: () => {
           Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
             title: '解绑IP',
             content: (
               <div>
                 <p>
-                  确定解绑卡密「{record.keyCode}」的当前绑定 IP 吗？
+                  确定解绑卡密「{cardIdentity(record)}」的当前绑定 IP 吗？
                 </p>
                 <p style={{ marginTop: 8, color: '#666', fontSize: 12 }}>{unbindQuotaHint(record)}</p>
               </div>
@@ -1665,8 +1691,10 @@ const LicenseManagementContent: React.FC = () => {
         danger: true,
         onClick: () => {
           Modal.confirm({
+      maskClosable: false, keyboard: false, closable: false,
+      onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
             title: '删除卡密',
-            content: `确定要删除卡密"${record.keyCode}"吗？删除后无法恢复。`,
+            content: `确定要删除卡密"${cardIdentity(record)}"吗？删除后无法恢复。`,
             okText: '确定',
             okType: 'danger',
             cancelText: '取消',
@@ -1704,8 +1732,8 @@ const LicenseManagementContent: React.FC = () => {
         className="license-mobile-card"
         style={{ borderLeft: `3px solid ${statusInfo.border}` }}
       >
-        <Checkbox className="license-check" aria-label={`选择卡密 ${record.keyCode}`} checked={selectedRowKeys.includes(record.id)}
-          onChange={e => setSelectedRowKeys(keys => e.target.checked ? [...keys, record.id] : keys.filter(key => key !== record.id))} />
+        <Checkbox className="license-check" aria-label={`选择卡密 ${cardIdentity(record)}`} checked={selectedRowKeys.includes(record.id)}
+          onChange={e => setSelectedRowKeys(keys => e.target.checked ? [...keys, record.id] : keys.filter(key => key !== record.id))} disabled={mutationPending} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
           <Text
             copyable={{ text: record.keyCode, tooltips: ['复制', '已复制'] }}
@@ -1714,7 +1742,7 @@ const LicenseManagementContent: React.FC = () => {
             {record.keyCode}
           </Text>
           <Dropdown menu={{ items: getLicenseMenuItems(record) }} trigger={['click']}>
-            <Button type="text" size="small" icon={<MoreOutlined />} style={{ flexShrink: 0, width: 32, height: 32 }} />
+            <Button type="text" size="small" icon={<MoreOutlined />} style={{ flexShrink: 0, width: 32, height: 32 }} disabled={mutationPending} />
           </Dropdown>
         </div>
 
@@ -1753,11 +1781,11 @@ const LicenseManagementContent: React.FC = () => {
           { key: 'refresh', label: '刷新', icon: <ReloadOutlined />, onClick: () => fetchLicenses(pagination.current, pagination.pageSize, filters) },
           { key: 'import', label: '导入卡密', icon: <ImportOutlined />, onClick: () => { setImportVisible(true); setImportResult(null); } },
           { key: 'export', label: '导出卡密', icon: <ExportOutlined />, onClick: handleExport },
-        ] }}><Button type="text" aria-label="更多操作" icon={<MoreOutlined />}>{!isMobile && '更多'}</Button></Dropdown>
+        ] }}><Button type="text" aria-label="更多操作" icon={<MoreOutlined />} disabled={mutationPending}>{!isMobile && '更多'}</Button></Dropdown>
         <Dropdown trigger={['click']} menu={{ items: [
           { key: 'single', label: '创建单张', icon: <PlusOutlined />, onClick: () => handleOpenModal() },
           { key: 'many', label: '批量生成', icon: <KeyOutlined />, onClick: handleOpenBatchModal },
-        ] }}><Button type="primary" icon={<PlusOutlined />}>生成卡密</Button></Dropdown>
+        ] }}><Button type="primary" icon={<PlusOutlined />} disabled={mutationPending}>生成卡密</Button></Dropdown>
       </ListHeading>
       <ListSearch placeholder="搜索卡密" value={keyCodeInput} onChange={setKeyCodeInput} onSearch={applyKeyCodeSearch}
         count={activeAdvancedFilterCount} onFilter={() => { syncListFilterFormFromFilters(); setFilterPopoverOpen(true); }}>
@@ -1765,10 +1793,10 @@ const LicenseManagementContent: React.FC = () => {
           options={applications.map(a => ({ label: a.appName, value: a.id }))} onChange={appId => {
             const next = { ...filters, appId };
             setSelectedRowKeys([]); setFilters(next); void fetchLicenses(1, pagination.pageSize, next);
-          }} />}
+          }} disabled={mutationPending} />}
       </ListSearch>
-      <ListFilters open={filterPopoverOpen} onClose={() => setFilterPopoverOpen(false)} onReset={handleAdvancedFilterReset} onQuery={handleAdvancedFilterQuery}>
-        <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }}>
+      <ListFilters open={filterPopoverOpen} onClose={() => { if (mutationLock.current) return; (() => setFilterPopoverOpen(false))(); }} onReset={handleAdvancedFilterReset} onQuery={handleAdvancedFilterQuery}>
+        <Form form={listFilterForm} layout="vertical" style={{ marginBottom: 0 }} disabled={mutationPending}>
         <Row gutter={16}>
           <Col span={12}>
             <Form.Item label="应用" name="appId">
@@ -1778,7 +1806,7 @@ const LicenseManagementContent: React.FC = () => {
                 options={applications.map((app) => ({
                   label: app.appName,
                   value: app.id,
-                }))}
+                }))} disabled={mutationPending}
               />
             </Form.Item>
           </Col>
@@ -1790,7 +1818,7 @@ const LicenseManagementContent: React.FC = () => {
                 options={keyTypeOptions.map((opt) => ({
                   label: opt.label,
                   value: opt.value,
-                }))}
+                }))} disabled={mutationPending}
               />
             </Form.Item>
           </Col>
@@ -1814,7 +1842,7 @@ const LicenseManagementContent: React.FC = () => {
                   { label: '使用中', value: 2 },
                   { label: '已到期', value: 3 },
                   { label: '已禁用', value: 4 },
-                ]}
+                ]} disabled={mutationPending}
               />
             </Form.Item>
           </Col>
@@ -1826,21 +1854,21 @@ const LicenseManagementContent: React.FC = () => {
                 options={[
                   { label: '在线', value: true },
                   { label: '离线', value: false },
-                ]}
+                ]} disabled={mutationPending}
               />
             </Form.Item>
           </Col>
         </Row>
         </Form>
       </ListFilters>
-      <SelectionBar ids={licenses.map(license => license.id)} selected={selectedRowKeys} onChange={setSelectedRowKeys}
+      <SelectionBar ids={licenses.map(license => license.id)} selected={selectedRowKeys} onChange={keys => { if (!mutationLock.current) setSelectedRowKeys(keys); }}
         options={batchActionOptions} onAction={handleBatchActionConfirm}>
-        {!isMobile && <Button type="link" onClick={() => setShowAllColumns(v => !v)}>{showAllColumns ? '精简列' : '显示全部列'}</Button>}
+        {!isMobile && <Button type="link" onClick={() => setShowAllColumns(v => !v)} disabled={mutationPending}>{showAllColumns ? '精简列' : '显示全部列'}</Button>}
       </SelectionBar>
       {isMobile ? <Spin spinning={loading}><div className="license-mobile-list">
         {licenses.length ? licenses.map(renderMobileLicenseCard) : !loading && empty}
       </div></Spin> : <Table columns={displayColumns} dataSource={licenses} rowKey="id" loading={loading}
-        locale={{ emptyText: empty }} rowSelection={{ selectedRowKeys, onChange: setSelectedRowKeys, preserveSelectedRowKeys: true, hideSelectAll: true, columnWidth: 38 }}
+        locale={{ emptyText: empty }} rowSelection={{ selectedRowKeys, onChange: keys => { if (!mutationLock.current) setSelectedRowKeys(keys); }, preserveSelectedRowKeys: true, hideSelectAll: true, columnWidth: 38 }}
         pagination={false} scroll={{ x: showAllColumns ? 2000 : 940 }} size="middle" />}
       <div className="list-pager">
         <Pagination {...pagination} size={isMobile ? 'small' : 'default'} showSizeChanger={!isMobile}
@@ -1852,27 +1880,27 @@ const LicenseManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={modalVisible}
-          onClose={() => setModalVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setModalVisible(false))(); }}
           title={editingLicense ? '编辑卡密' : '创建卡密'}
           maxHeight="90vh"
           footer={<>
-            <Button onClick={() => setModalVisible(false)} style={{ flex: 1, height: 44, borderRadius: 10, fontWeight: 500 }}>取消</Button>
-            <Button type="primary" onClick={handleSubmit} style={{ flex: 2, height: 44, borderRadius: 10, fontWeight: 500 }}>确定</Button>
+            <Button onClick={() => { if (mutationLock.current) return; (() => setModalVisible(false))(); }} style={{ flex: 1, height: 44, borderRadius: 10, fontWeight: 500 }} disabled={mutationPending}>取消</Button>
+            <Button type="primary" onClick={handleSubmit} style={{ flex: 2, height: 44, borderRadius: 10, fontWeight: 500 }} loading={mutationPending} disabled={mutationPending}>确定</Button>
           </>}
         >
-          <CreateEditForm form={form} editingLicense={editingLicense} applications={applications} keyTypeOptions={keyTypeOptions} />
+          <CreateEditForm mutationPending={mutationPending} form={form} editingLicense={editingLicense} applications={applications} keyTypeOptions={keyTypeOptions} />
         </M5BottomSheet>
       ) : (
         <Modal
           title={editingLicense ? '编辑卡密' : '创建卡密'}
           open={modalVisible}
           onOk={handleSubmit}
-          onCancel={() => setModalVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setModalVisible(false))(); }}
           width={700}
           okText="确定"
-          cancelText="取消"
+          cancelText="取消" keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
-          <CreateEditForm form={form} editingLicense={editingLicense} applications={applications} keyTypeOptions={keyTypeOptions} />
+          <CreateEditForm mutationPending={mutationPending} form={form} editingLicense={editingLicense} applications={applications} keyTypeOptions={keyTypeOptions} />
         </Modal>
       )}
 
@@ -1880,51 +1908,51 @@ const LicenseManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={batchModalVisible}
-          onClose={() => setBatchModalVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setBatchModalVisible(false))(); }}
           title="批量生成卡密"
           maxHeight="90vh"
           footer={<>
-            <Button onClick={() => setBatchModalVisible(false)} style={{ flex: 1, height: 44, borderRadius: 10, fontWeight: 500 }}>取消</Button>
-            <Button type="primary" onClick={handleBatchSubmit} style={{ flex: 2, height: 44, borderRadius: 10, fontWeight: 500 }}>生成</Button>
+            <Button onClick={() => { if (mutationLock.current) return; (() => setBatchModalVisible(false))(); }} style={{ flex: 1, height: 44, borderRadius: 10, fontWeight: 500 }} disabled={mutationPending}>取消</Button>
+            <Button type="primary" onClick={handleBatchSubmit} style={{ flex: 2, height: 44, borderRadius: 10, fontWeight: 500 }} loading={mutationPending} disabled={mutationPending}>生成</Button>
           </>}
         >
-          <BatchGenerateForm form={batchForm} applications={applications} keyTypeOptions={keyTypeOptions} />
+          <BatchGenerateForm mutationPending={mutationPending} form={batchForm} applications={applications} keyTypeOptions={keyTypeOptions} />
         </M5BottomSheet>
       ) : (
         <Modal
           title="批量生成卡密"
           open={batchModalVisible}
           onOk={handleBatchSubmit}
-          onCancel={() => setBatchModalVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setBatchModalVisible(false))(); }}
           width={700}
           okText="生成"
-          cancelText="取消"
+          cancelText="取消" keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
-          <BatchGenerateForm form={batchForm} applications={applications} keyTypeOptions={keyTypeOptions} />
+          <BatchGenerateForm mutationPending={mutationPending} form={batchForm} applications={applications} keyTypeOptions={keyTypeOptions} />
         </Modal>
       )}
 
       {isMobile ? (
         <M5BottomSheet
           open={batchUnbindVisible}
-          onClose={() => setBatchUnbindVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setBatchUnbindVisible(false))(); }}
           title="批量解绑"
           footer={<>
-            <Button onClick={() => setBatchUnbindVisible(false)} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
-            <Button type="primary" onClick={handleBatchUnbindSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }}>确定解绑</Button>
+            <Button onClick={() => { if (mutationLock.current) return; (() => setBatchUnbindVisible(false))(); }} style={{ flex: 1, height: 44, borderRadius: 10 }} disabled={mutationPending}>取消</Button>
+            <Button type="primary" onClick={handleBatchUnbindSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }} loading={mutationPending} disabled={mutationPending}>确定解绑</Button>
           </>}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密执行解绑操作。
           </Paragraph>
-          <Form form={batchUnbindForm} layout="vertical">
+          <Form form={batchUnbindForm} layout="vertical" disabled={mutationPending}>
             <Form.Item label="解绑类型">
               <Space direction="vertical">
                 <Form.Item name="unbindDevice" valuePropName="checked" noStyle>
-                  <Checkbox>解绑设备</Checkbox>
+                  <Checkbox disabled={mutationPending}>解绑设备</Checkbox>
                 </Form.Item>
                 <Form.Item name="unbindIp" valuePropName="checked" noStyle>
-                  <Checkbox>解绑 IP</Checkbox>
+                  <Checkbox disabled={mutationPending}>解绑 IP</Checkbox>
                 </Form.Item>
               </Space>
             </Form.Item>
@@ -1935,22 +1963,22 @@ const LicenseManagementContent: React.FC = () => {
           title="批量解绑"
           open={batchUnbindVisible}
           onOk={handleBatchUnbindSubmit}
-          onCancel={() => setBatchUnbindVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setBatchUnbindVisible(false))(); }}
           okText="确定解绑"
           cancelText="取消"
-          width={520}
+          width={520} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密执行解绑操作。
           </Paragraph>
-          <Form form={batchUnbindForm} layout="vertical">
+          <Form form={batchUnbindForm} layout="vertical" disabled={mutationPending}>
             <Form.Item label="解绑类型">
               <Space direction="vertical">
                 <Form.Item name="unbindDevice" valuePropName="checked" noStyle>
-                  <Checkbox>解绑设备</Checkbox>
+                  <Checkbox disabled={mutationPending}>解绑设备</Checkbox>
                 </Form.Item>
                 <Form.Item name="unbindIp" valuePropName="checked" noStyle>
-                  <Checkbox>解绑 IP</Checkbox>
+                  <Checkbox disabled={mutationPending}>解绑 IP</Checkbox>
                 </Form.Item>
               </Space>
             </Form.Item>
@@ -1961,24 +1989,24 @@ const LicenseManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={batchUseLimitVisible}
-          onClose={() => setBatchUseLimitVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setBatchUseLimitVisible(false))(); }}
           title="批量设置使用次数限制"
           footer={<>
-            <Button onClick={() => setBatchUseLimitVisible(false)} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
-            <Button type="primary" onClick={handleBatchUseLimitSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }}>确定设置</Button>
+            <Button onClick={() => { if (mutationLock.current) return; (() => setBatchUseLimitVisible(false))(); }} style={{ flex: 1, height: 44, borderRadius: 10 }} disabled={mutationPending}>取消</Button>
+            <Button type="primary" onClick={handleBatchUseLimitSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }} loading={mutationPending} disabled={mutationPending}>确定设置</Button>
           </>}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密统一设置使用次数限制。
             输入 <Text code>0</Text> 表示不限制。
           </Paragraph>
-          <Form form={batchUseLimitForm} layout="vertical">
+          <Form form={batchUseLimitForm} layout="vertical" disabled={mutationPending}>
             <Form.Item
               label="使用次数限制"
               name="useLimit"
               rules={[{ required: true, message: '请输入使用次数限制' }]}
             >
-              <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" />
+              <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" precision={0} />
             </Form.Item>
           </Form>
         </M5BottomSheet>
@@ -1987,22 +2015,22 @@ const LicenseManagementContent: React.FC = () => {
           title="批量设置使用次数限制"
           open={batchUseLimitVisible}
           onOk={handleBatchUseLimitSubmit}
-          onCancel={() => setBatchUseLimitVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setBatchUseLimitVisible(false))(); }}
           okText="确定设置"
           cancelText="取消"
-          width={520}
+          width={520} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密统一设置使用次数限制。
             输入 <Text code>0</Text> 表示不限制。
           </Paragraph>
-          <Form form={batchUseLimitForm} layout="vertical">
+          <Form form={batchUseLimitForm} layout="vertical" disabled={mutationPending}>
             <Form.Item
               label="使用次数限制"
               name="useLimit"
               rules={[{ required: true, message: '请输入使用次数限制' }]}
             >
-              <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" />
+              <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" precision={0} />
             </Form.Item>
           </Form>
         </Modal>
@@ -2011,24 +2039,24 @@ const LicenseManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={batchUnbindLimitVisible}
-          onClose={() => setBatchUnbindLimitVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setBatchUnbindLimitVisible(false))(); }}
           title="批量设置解绑次数限制"
           footer={<>
-            <Button onClick={() => setBatchUnbindLimitVisible(false)} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
-            <Button type="primary" onClick={handleBatchUnbindLimitSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }}>确定设置</Button>
+            <Button onClick={() => { if (mutationLock.current) return; (() => setBatchUnbindLimitVisible(false))(); }} style={{ flex: 1, height: 44, borderRadius: 10 }} disabled={mutationPending}>取消</Button>
+            <Button type="primary" onClick={handleBatchUnbindLimitSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }} loading={mutationPending} disabled={mutationPending}>确定设置</Button>
           </>}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密统一设置解绑次数限制。
             输入 <Text code>0</Text> 表示不限制。
           </Paragraph>
-          <Form form={batchUnbindLimitForm} layout="vertical">
+          <Form form={batchUnbindLimitForm} layout="vertical" disabled={mutationPending}>
             <Form.Item
               label="解绑次数限制"
               name="unbindLimit"
               rules={[{ required: true, message: '请输入解绑次数限制' }]}
             >
-              <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" />
+              <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" precision={0} />
             </Form.Item>
           </Form>
         </M5BottomSheet>
@@ -2037,22 +2065,22 @@ const LicenseManagementContent: React.FC = () => {
           title="批量设置解绑次数限制"
           open={batchUnbindLimitVisible}
           onOk={handleBatchUnbindLimitSubmit}
-          onCancel={() => setBatchUnbindLimitVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setBatchUnbindLimitVisible(false))(); }}
           okText="确定设置"
           cancelText="取消"
-          width={520}
+          width={520} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密统一设置解绑次数限制。
             输入 <Text code>0</Text> 表示不限制。
           </Paragraph>
-          <Form form={batchUnbindLimitForm} layout="vertical">
+          <Form form={batchUnbindLimitForm} layout="vertical" disabled={mutationPending}>
             <Form.Item
               label="解绑次数限制"
               name="unbindLimit"
               rules={[{ required: true, message: '请输入解绑次数限制' }]}
             >
-              <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" />
+              <InputNumber min={0} style={{ width: '100%' }} placeholder="0=不限" precision={0} />
             </Form.Item>
           </Form>
         </Modal>
@@ -2061,19 +2089,19 @@ const LicenseManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={batchUseTimeVisible}
-          onClose={() => setBatchUseTimeVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setBatchUseTimeVisible(false))(); }}
           title="批量设置使用时间段限制"
           footer={<>
-            <Button onClick={() => setBatchUseTimeVisible(false)} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
-            <Button type="primary" onClick={handleBatchUseTimeSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }}>确定设置</Button>
+            <Button onClick={() => { if (mutationLock.current) return; (() => setBatchUseTimeVisible(false))(); }} style={{ flex: 1, height: 44, borderRadius: 10 }} disabled={mutationPending}>取消</Button>
+            <Button type="primary" onClick={handleBatchUseTimeSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }} loading={mutationPending} disabled={mutationPending}>确定设置</Button>
           </>}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密统一设置可使用时间段。
           </Paragraph>
-          <Form form={batchUseTimeForm} layout="vertical">
+          <Form form={batchUseTimeForm} layout="vertical" disabled={mutationPending}>
             <Form.Item name="clearTimeRange" valuePropName="checked">
-              <Checkbox>清空时间段限制</Checkbox>
+              <Checkbox disabled={mutationPending}>清空时间段限制</Checkbox>
             </Form.Item>
             <Form.Item noStyle shouldUpdate>
               {({ getFieldValue }) => {
@@ -2117,17 +2145,17 @@ const LicenseManagementContent: React.FC = () => {
           title="批量设置使用时间段限制"
           open={batchUseTimeVisible}
           onOk={handleBatchUseTimeSubmit}
-          onCancel={() => setBatchUseTimeVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setBatchUseTimeVisible(false))(); }}
           okText="确定设置"
           cancelText="取消"
-          width={560}
+          width={560} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密统一设置可使用时间段。
           </Paragraph>
-          <Form form={batchUseTimeForm} layout="vertical">
+          <Form form={batchUseTimeForm} layout="vertical" disabled={mutationPending}>
             <Form.Item name="clearTimeRange" valuePropName="checked">
-              <Checkbox>清空时间段限制</Checkbox>
+              <Checkbox disabled={mutationPending}>清空时间段限制</Checkbox>
             </Form.Item>
             <Form.Item noStyle shouldUpdate>
               {({ getFieldValue }) => {
@@ -2171,18 +2199,18 @@ const LicenseManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={batchAddTimeVisible}
-          onClose={() => setBatchAddTimeVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setBatchAddTimeVisible(false))(); }}
           title="批量加时"
           footer={<>
-            <Button onClick={() => setBatchAddTimeVisible(false)} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
-            <Button type="primary" onClick={handleBatchAddTimeSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }}>确定加时</Button>
+            <Button onClick={() => { if (mutationLock.current) return; (() => setBatchAddTimeVisible(false))(); }} style={{ flex: 1, height: 44, borderRadius: 10 }} disabled={mutationPending}>取消</Button>
+            <Button type="primary" onClick={handleBatchAddTimeSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }} loading={mutationPending} disabled={mutationPending}>确定加时</Button>
           </>}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密延长到期时间。
             仅<strong>已激活</strong>（已首次使用）且有到期时间的卡密会生效；未激活的会在结果中提示「该卡密未激活」。
           </Paragraph>
-          <Form form={addTimeForm} layout="vertical">
+          <Form form={addTimeForm} layout="vertical" disabled={mutationPending}>
             <Row gutter={16}>
               <Col span={12}>
                 <Form.Item
@@ -2190,7 +2218,7 @@ const LicenseManagementContent: React.FC = () => {
                   name="durationValue"
                   rules={[{ required: true, message: '请输入延长数值' }]}
                 >
-                  <InputNumber min={1} max={99999} style={{ width: '100%' }} placeholder="正整数" />
+                  <InputNumber min={1} max={99999} style={{ width: '100%' }} placeholder="正整数" precision={0} />
                 </Form.Item>
               </Col>
               <Col span={12}>
@@ -2199,7 +2227,7 @@ const LicenseManagementContent: React.FC = () => {
                   name="durationUnit"
                   rules={[{ required: true, message: '请选择单位' }]}
                 >
-                  <Select placeholder="选择单位">
+                  <Select placeholder="选择单位" disabled={mutationPending}>
                     <Option value="MINUTE">分钟</Option>
                     <Option value="HOUR">小时</Option>
                     <Option value="DAY">天</Option>
@@ -2217,16 +2245,16 @@ const LicenseManagementContent: React.FC = () => {
           title="批量加时"
           open={batchAddTimeVisible}
           onOk={handleBatchAddTimeSubmit}
-          onCancel={() => setBatchAddTimeVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setBatchAddTimeVisible(false))(); }}
           okText="确定加时"
           cancelText="取消"
-          width={520}
+          width={520} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密延长到期时间。
             仅<strong>已激活</strong>（已首次使用）且有到期时间的卡密会生效；未激活的会在结果中提示「该卡密未激活」。
           </Paragraph>
-          <Form form={addTimeForm} layout="vertical">
+          <Form form={addTimeForm} layout="vertical" disabled={mutationPending}>
             <Row gutter={16}>
               <Col span={12}>
                 <Form.Item
@@ -2234,7 +2262,7 @@ const LicenseManagementContent: React.FC = () => {
                   name="durationValue"
                   rules={[{ required: true, message: '请输入延长数值' }]}
                 >
-                  <InputNumber min={1} max={99999} style={{ width: '100%' }} placeholder="正整数" />
+                  <InputNumber min={1} max={99999} style={{ width: '100%' }} placeholder="正整数" precision={0} />
                 </Form.Item>
               </Col>
               <Col span={12}>
@@ -2243,7 +2271,7 @@ const LicenseManagementContent: React.FC = () => {
                   name="durationUnit"
                   rules={[{ required: true, message: '请选择单位' }]}
                 >
-                  <Select placeholder="选择单位">
+                  <Select placeholder="选择单位" disabled={mutationPending}>
                     <Option value="MINUTE">分钟</Option>
                     <Option value="HOUR">小时</Option>
                     <Option value="DAY">天</Option>
@@ -2260,18 +2288,18 @@ const LicenseManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={batchSubtractTimeVisible}
-          onClose={() => setBatchSubtractTimeVisible(false)}
+          onClose={() => { if (mutationLock.current) return; (() => setBatchSubtractTimeVisible(false))(); }}
           title="批量扣时"
           footer={<>
-            <Button onClick={() => setBatchSubtractTimeVisible(false)} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
-            <Button type="primary" onClick={handleBatchSubtractTimeSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }}>确定扣时</Button>
+            <Button onClick={() => { if (mutationLock.current) return; (() => setBatchSubtractTimeVisible(false))(); }} style={{ flex: 1, height: 44, borderRadius: 10 }} disabled={mutationPending}>取消</Button>
+            <Button type="primary" onClick={handleBatchSubtractTimeSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }} loading={mutationPending} disabled={mutationPending}>确定扣时</Button>
           </>}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密扣减到期时间。
             仅<strong>已激活</strong>（已首次使用）且有到期时间的卡密会生效；未激活的会在结果中提示「该卡密未激活」。
           </Paragraph>
-          <Form form={subtractTimeForm} layout="vertical">
+          <Form form={subtractTimeForm} layout="vertical" disabled={mutationPending}>
             <Row gutter={16}>
               <Col span={12}>
                 <Form.Item
@@ -2279,7 +2307,7 @@ const LicenseManagementContent: React.FC = () => {
                   name="durationValue"
                   rules={[{ required: true, message: '请输入扣减数值' }]}
                 >
-                  <InputNumber min={1} max={99999} style={{ width: '100%' }} placeholder="正整数" />
+                  <InputNumber min={1} max={99999} style={{ width: '100%' }} placeholder="正整数" precision={0} />
                 </Form.Item>
               </Col>
               <Col span={12}>
@@ -2288,7 +2316,7 @@ const LicenseManagementContent: React.FC = () => {
                   name="durationUnit"
                   rules={[{ required: true, message: '请选择单位' }]}
                 >
-                  <Select placeholder="选择单位">
+                  <Select placeholder="选择单位" disabled={mutationPending}>
                     <Option value="MINUTE">分钟</Option>
                     <Option value="HOUR">小时</Option>
                     <Option value="DAY">天</Option>
@@ -2306,16 +2334,16 @@ const LicenseManagementContent: React.FC = () => {
           title="批量扣时"
           open={batchSubtractTimeVisible}
           onOk={handleBatchSubtractTimeSubmit}
-          onCancel={() => setBatchSubtractTimeVisible(false)}
+          onCancel={() => { if (mutationLock.current) return; (() => setBatchSubtractTimeVisible(false))(); }}
           okText="确定扣时"
           cancelText="取消"
-          width={520}
+          width={520} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <Paragraph type="secondary" style={{ marginBottom: 16 }}>
             将对当前已勾选的 <Text strong>{selectedRowKeys.length}</Text> 条卡密扣减到期时间。
             仅<strong>已激活</strong>（已首次使用）且有到期时间的卡密会生效；未激活的会在结果中提示「该卡密未激活」。
           </Paragraph>
-          <Form form={subtractTimeForm} layout="vertical">
+          <Form form={subtractTimeForm} layout="vertical" disabled={mutationPending}>
             <Row gutter={16}>
               <Col span={12}>
                 <Form.Item
@@ -2323,7 +2351,7 @@ const LicenseManagementContent: React.FC = () => {
                   name="durationValue"
                   rules={[{ required: true, message: '请输入扣减数值' }]}
                 >
-                  <InputNumber min={1} max={99999} style={{ width: '100%' }} placeholder="正整数" />
+                  <InputNumber min={1} max={99999} style={{ width: '100%' }} placeholder="正整数" precision={0} />
                 </Form.Item>
               </Col>
               <Col span={12}>
@@ -2332,7 +2360,7 @@ const LicenseManagementContent: React.FC = () => {
                   name="durationUnit"
                   rules={[{ required: true, message: '请选择单位' }]}
                 >
-                  <Select placeholder="选择单位">
+                  <Select placeholder="选择单位" disabled={mutationPending}>
                     <Option value="MINUTE">分钟</Option>
                     <Option value="HOUR">小时</Option>
                     <Option value="DAY">天</Option>
@@ -2351,7 +2379,7 @@ const LicenseManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={importVisible}
-          onClose={() => { setImportVisible(false); setImportResult(null); }}
+          onClose={() => { if (mutationLock.current) return; (() => { setImportVisible(false); setImportResult(null); })(); }}
           title="导入卡密"
           closeText="关闭"
           maxHeight="90vh"
@@ -2362,7 +2390,7 @@ const LicenseManagementContent: React.FC = () => {
                 导入将使用当前筛选的应用（{filters.appId ? applications.find(a => a.id === filters.appId)?.appName || 'ID: ' + filters.appId : '请先选择应用'}）。
                 请先下载模板，填写后上传 .xlsx 文件。
               </Text>
-              <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate}>下载导入模板</Button>
+              <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate} disabled={mutationPending}>下载导入模板</Button>
             </Space>
           </div>
           <Upload.Dragger
@@ -2404,9 +2432,9 @@ const LicenseManagementContent: React.FC = () => {
         <Modal
           title="导入卡密"
           open={importVisible}
-          onCancel={() => { setImportVisible(false); setImportResult(null); }}
+          onCancel={() => { if (mutationLock.current) return; (() => { setImportVisible(false); setImportResult(null); })(); }}
           footer={null}
-          width={600}
+          width={600} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <div style={{ marginBottom: 16 }}>
             <Space direction="vertical" style={{ width: '100%' }}>
@@ -2414,7 +2442,7 @@ const LicenseManagementContent: React.FC = () => {
                 导入将使用当前筛选的应用（{filters.appId ? applications.find(a => a.id === filters.appId)?.appName || 'ID: ' + filters.appId : '请先选择应用'}）。
                 请先下载模板，填写后上传 .xlsx 文件。
               </Text>
-              <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate}>下载导入模板</Button>
+              <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate} disabled={mutationPending}>下载导入模板</Button>
             </Space>
           </div>
           <Upload.Dragger

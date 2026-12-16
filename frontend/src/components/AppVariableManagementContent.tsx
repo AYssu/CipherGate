@@ -45,7 +45,7 @@ import {
 } from '@ant-design/icons';
 import CodeMirror from '@uiw/react-codemirror';
 import { json } from '@codemirror/lang-json';
-import { getApplicationList, type Application } from '../services/applicationService';
+import { getAllApplicationOptions, type Application } from '../services/applicationService';
 import {
   batchDeleteVariables,
   copyVariable,
@@ -195,7 +195,7 @@ const AppVariableManagementContent: React.FC = () => {
 
   const fetchApplications = async () => {
     try {
-      const res = await getApplicationList({ current: 1, size: 200 });
+      const res = await getAllApplicationOptions();
       if (res.code === 200) {
         setApplications(res.data?.records || []);
       }

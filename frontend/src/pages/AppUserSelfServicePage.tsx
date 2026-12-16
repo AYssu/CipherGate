@@ -1,3 +1,4 @@
+import PublicApplicationContext from '../components/PublicApplicationContext';
 import { usePublicChallenge } from '../components/usePublicChallenge';
 import PublicServiceLayout from '../components/PublicServiceLayout';
 import React, { useMemo, useState } from 'react';
@@ -76,6 +77,7 @@ const AppUserSelfServicePage: React.FC = () => {
 
   return (
     <PublicServiceLayout title="用户自助管理" description="查询会员到期时间，或使用卡密为账号充值会员时长。">
+      <PublicApplicationContext appId={appId} />
             {!appId && (
               <Alert
                 type="warning"
@@ -118,13 +120,13 @@ const AppUserSelfServicePage: React.FC = () => {
                 <Text>{data.emailMasked}</Text>
               </Descriptions.Item>
               <Descriptions.Item label="会员状态">
-                {data.memberActive ? <Tag color="processing">有效</Tag> : <Tag>未生效/已到期</Tag>}
+                {data.permanent ? <Tag color="gold">永久会员</Tag> : data.memberActive ? <Tag color="processing">有效</Tag> : <Tag>未生效/已到期</Tag>}
               </Descriptions.Item>
               <Descriptions.Item label="到期时间">
-                {data.memberExpiresAt ? new Date(data.memberExpiresAt).toLocaleString('zh-CN') : <Text type="secondary">未开通会员</Text>}
+                {data.permanent ? '长期有效' : data.memberExpiresAt ? new Date(data.memberExpiresAt).toLocaleString('zh-CN') : <Text type="secondary">未开通会员</Text>}
               </Descriptions.Item>
               <Descriptions.Item label="剩余时长">
-                <Text strong>{data.remainingSeconds > 0 ? formatRemaining(data.remainingSeconds) : '0分'}</Text>
+                <Text strong>{data.permanent ? '不限' : data.remainingSeconds > 0 ? formatRemaining(data.remainingSeconds) : '0分'}</Text>
               </Descriptions.Item>
             </Descriptions>
           )}

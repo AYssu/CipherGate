@@ -38,7 +38,7 @@ import {
   type ThirdPartyCredential,
   type ThirdPartyCredentialDTO,
 } from '../services/thirdPartyCredentialService';
-import { getApplicationList, type Application } from '../services/applicationService';
+import { getAllApplicationOptions, type Application } from '../services/applicationService';
 import M5BottomSheet from './M5BottomSheet';
 
 const { Text } = Typography;
@@ -72,7 +72,7 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
 
   const fetchApps = async () => {
     try {
-      const res = await getApplicationList({ current: 1, size: 1000 });
+      const res = await getAllApplicationOptions();
       if (res.code === 200) {
         setApps(res.data?.records || []);
       }

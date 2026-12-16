@@ -8,6 +8,12 @@ public interface PaymentOrderService extends IService<PaymentOrder> {
 
     PaymentOrder createOrder(Long userId, Long productId, int quantity);
 
+    PaymentOrder createOrder(Long userId, Long productId, int quantity, String requestKey);
+
+    PaymentOrder createRechargeOrder(Long userId, Long amountFen, String requestKey);
+
+    String resumeRecharge(Long userId, String orderNo);
+
     PaymentOrder createPendingOrder(Long userId, String productName, Long amountFen, String orderNo, String productType);
 
     PaymentOrder getByOrderNo(String orderNo);

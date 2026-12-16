@@ -59,6 +59,15 @@ public class PortalPaymentController {
         catch (IllegalArgumentException e) { return Result.badRequest(e.getMessage()); }
     }
 
+    @PostMapping("/orders/{orderNo}/pay")
+    @Operation(summary = "继续支付本人当前应用的未过期订单")
+    public Result<Map<String,String>> resumeOrder(@PathVariable String orderNo) {
+        Long userId = getCurrentUserId(); Long appId = getCurrentAppId();
+        if (userId == null || appId == null) return Result.error(401,"未登录");
+        try { return Result.success(Map.of("payUrl",paymentService.resumePayment(userId,appId,orderNo))); }
+        catch (IllegalArgumentException rejected) { return Result.badRequest(rejected.getMessage()); }
+    }
+
     @RequestMapping(value = "/notify", method = {RequestMethod.GET, RequestMethod.POST})
     @Operation(summary = "支付异步回调")
     public Result<String> notify(HttpServletRequest request) {

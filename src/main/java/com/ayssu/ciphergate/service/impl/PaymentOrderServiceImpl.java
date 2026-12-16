@@ -28,6 +28,13 @@ import java.util.concurrent.ThreadLocalRandom;
 public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, PaymentOrder> implements PaymentOrderService {
 
     @Autowired
+    private com.ayssu.ciphergate.service.FinancialOperationService financialOperations;
+
+    @Autowired
+    @org.springframework.context.annotation.Lazy
+    private com.ayssu.ciphergate.service.EpayService epayService;
+
+    @Autowired
     private PaymentOrderMapper paymentOrderMapper;
 
     @Autowired
@@ -38,6 +45,52 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
 
     @Autowired
     private RabbitTemplate rabbitTemplate;
+
+    @Autowired
+    private com.ayssu.ciphergate.mapper.UserMapper userMapper;
+
+    @Override
+    @Transactional
+    public PaymentOrder createOrder(Long userId, Long productId, int quantity, String requestKey) {
+        if (requestKey == null) return createOrder(userId, productId, quantity);
+        String orderNo = financialOperations.execute(userId, "BUY_QUOTA", requestKey, productId + ":" + quantity,
+                () -> createOrder(userId, productId, quantity).getOrderNo());
+        return getByOrderNo(orderNo);
+    }
+
+    @Override
+    public PaymentOrder createRechargeOrder(Long userId, Long amountFen, String requestKey) {
+        if (amountFen == null || amountFen <= 0) throw new IllegalArgumentException("充值金额必须大于0");
+        String key = requestKey == null ? java.util.UUID.randomUUID().toString() : requestKey;
+        // Commit the merchant order BEFORE contacting the gateway. A lost gateway response
+        // must leave a stable order which verified callbacks and retries can still find.
+        String number = financialOperations.reserve(userId, "RECHARGE", key, String.valueOf(amountFen), () -> {
+            String orderNo = "RB" + java.util.UUID.randomUUID().toString().replace("-", "");
+            createPendingOrder(userId, "余额充值", amountFen, orderNo, "RECHARGE");
+            return orderNo;
+        });
+        PaymentOrder order = getByOrderNo(number);
+        if (Integer.valueOf(1).equals(order.getStatus())) return order;
+        financialOperations.transaction(() -> resumeRecharge(userId, number));
+        return getByOrderNo(number);
+    }
+
+    @Override
+    @Transactional
+    public String resumeRecharge(Long userId, String orderNo) {
+        PaymentOrder order = paymentOrderMapper.selectOne(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<PaymentOrder>()
+                .eq(PaymentOrder::getOrderNo,orderNo).last("FOR UPDATE"));
+        if (order == null || !userId.equals(order.getUserId())) throw new IllegalArgumentException("订单不存在");
+        if (!"RECHARGE".equals(order.getProductType()) || !Integer.valueOf(0).equals(order.getStatus())
+                || order.getCreatedAt() == null || !order.getCreatedAt().isAfter(LocalDateTime.now().minusMinutes(5)))
+            throw new IllegalArgumentException("此订单已不能继续支付，请刷新订单状态");
+        if (order.getPayUrl() != null && !order.getPayUrl().isBlank()) return order.getPayUrl();
+        String url = epayService.createEpayOrder(userId, "余额充值", order.getTotalAmount(), orderNo);
+        if (url == null || url.isBlank()) throw new IllegalStateException("支付地址创建失败，请保留订单等待核对");
+        if (!lambdaUpdate().eq(PaymentOrder::getId, order.getId()).eq(PaymentOrder::getStatus, 0).set(PaymentOrder::getPayUrl, url).update())
+            throw new IllegalStateException("订单状态已变更，请刷新");
+        return url;
+    }
 
     @Override
     @Transactional
@@ -75,7 +128,7 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
             order.setCreatedAt(LocalDateTime.now());
             if (!save(order)) throw new IllegalStateException("订单保存失败");
 
-            userMembershipService.upgradeLevel(userId, product.getQuotaValue(), null, "余额购买会员");
+            userMembershipService.purchaseLevel(userId, product.getQuotaValue(), null, "余额购买会员");
             return order;
         }
 
@@ -147,12 +200,16 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
 
         boolean claimed = lambdaUpdate()
                 .eq(PaymentOrder::getOrderNo, orderNo)
-                .eq(PaymentOrder::getStatus, 0)
+                .in(PaymentOrder::getStatus, "RECHARGE".equals(order.getProductType()) ? java.util.List.of(0, 2) : java.util.List.of(0))
                 .set(PaymentOrder::getStatus, 1)
+                .set(PaymentOrder::getPayAmount, order.getTotalAmount())
                 .set(PaymentOrder::getTradeNo, tradeNo)
                 .set(PaymentOrder::getPaidAt, LocalDateTime.now())
                 .update();
         if (!claimed) {
+            PaymentOrder current = paymentOrderMapper.selectOne(new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<PaymentOrder>()
+                    .eq(PaymentOrder::getOrderNo, orderNo).last("FOR UPDATE"));
+            if (current == null || !Integer.valueOf(1).equals(current.getStatus())) throw new IllegalStateException("订单状态不允许入账，请联系管理员核对");
             log.info("支付回调重复到达，忽略: orderNo={}", orderNo);
             return;
         }
@@ -163,7 +220,7 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
             QuotaProduct product = quotaProductService.getById(order.getProductId());
             if (product == null) throw new IllegalStateException("订单商品不存在，无法发放");
             if ("MEMBERSHIP".equals(product.getProductType())) {
-                userMembershipService.upgradeLevel(order.getUserId(), product.getQuotaValue(), null, "在线购买会员");
+                userMembershipService.purchaseLevel(order.getUserId(), product.getQuotaValue(), null, "在线购买会员");
             } else {
                 grantQuotaByProduct(order.getUserId(), product, order.getQuantity());
             }
@@ -197,7 +254,7 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
             QuotaProduct product = quotaProductService.getById(order.getProductId());
             if (product == null) throw new IllegalStateException("订单商品不存在，无法发放");
             if ("MEMBERSHIP".equals(product.getProductType())) {
-                userMembershipService.upgradeLevel(order.getUserId(), product.getQuotaValue(), adminId, "管理员确认会员订单");
+                userMembershipService.purchaseLevel(order.getUserId(), product.getQuotaValue(), adminId, "管理员确认会员订单");
             } else {
                 grantQuotaByProduct(order.getUserId(), product, order.getQuantity());
             }
@@ -233,7 +290,16 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
         if (status != null) {
             query.eq(PaymentOrder::getStatus, status);
         }
-        return query.orderByDesc(PaymentOrder::getCreatedAt).page(com.ayssu.ciphergate.util.IdPageQuery.page(page, size));
+        Page<PaymentOrder> result = query.orderByDesc(PaymentOrder::getCreatedAt).page(com.ayssu.ciphergate.util.IdPageQuery.page(page, size));
+        var ids = result.getRecords().stream().map(PaymentOrder::getUserId).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        var users = ids.isEmpty() ? java.util.Map.<Long,com.ayssu.ciphergate.entity.User>of()
+                : userMapper.selectList(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<com.ayssu.ciphergate.entity.User>()
+                        .select("id","login","name","email").in("id",ids)).stream().collect(java.util.stream.Collectors.toMap(com.ayssu.ciphergate.entity.User::getId, value -> value));
+        for (PaymentOrder order : result.getRecords()) {
+            var user = users.get(order.getUserId()); order.setIdentityAvailable(user != null);
+            if (user != null) { order.setUserLogin(user.getLogin()); order.setUserName(user.getName()); order.setUserEmail(user.getEmail()); }
+        }
+        return result;
     }
 
     private void grantQuotaByProduct(Long userId, QuotaProduct product, int quantity) {
@@ -253,7 +319,6 @@ public class PaymentOrderServiceImpl extends ServiceImpl<PaymentOrderMapper, Pay
     }
 
     private String generateOrderNo() {
-        return "ORD" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
-                + String.format("%04d", ThreadLocalRandom.current().nextInt(10000));
+        return "ORD" + java.util.UUID.randomUUID().toString().replace("-", "");
     }
 }

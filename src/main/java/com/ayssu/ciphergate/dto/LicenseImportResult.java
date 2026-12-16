@@ -1,6 +1,7 @@
 package com.ayssu.ciphergate.dto;
 
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.util.List;
 
@@ -12,6 +13,7 @@ public class LicenseImportResult {
     private List<FailItem> failItems;
 
     @Data
+    @NoArgsConstructor
     public static class FailItem {
         private int rowNumber;
         private String keyCode;

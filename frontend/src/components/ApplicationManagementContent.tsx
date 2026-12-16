@@ -66,7 +66,6 @@ import {
   resetAppKeys,
   updateApplicationStatus,
   getEncryptionConfig,
-  updateEncryptionConfig,
   listEncryptionPlugins,
   patchApplication,
   uploadApplicationUpdatePackage,
@@ -81,8 +80,6 @@ import {
   listAppAgents,
   createAppAgent,
   updateAppAgent,
-  updateAppAgentPermissions,
-  updateAppAgentQuotas,
   lookupAppAgentBindUser,
   type AppAgentDTO,
   type AgentBindUserDTO,
@@ -135,7 +132,9 @@ function parseEncryptionConfig(raw: string): JsonObject {
   return value;
 }
 type PaymentFormValues = Pick<ApplicationEpayConfig, 'epayUrl' | 'epayPid' | 'epayKey'>;
-type AgentFormValues = AppAgentDTO & { quotaText?: string };
+type AgentQuotaRow = { keyType?: string; total?: number };
+type AgentFormValues = Omit<AppAgentDTO, 'quotas'> & { quotaRows?: AgentQuotaRow[] };
+const AGENT_QUOTA_TYPES = [{ value: 'DAY', label: '天卡' }, { value: 'WEEK', label: '周卡' }, { value: 'MONTH', label: '月卡' }, { value: 'QUARTER', label: '季卡' }, { value: 'HALF_YEAR', label: '半年卡' }, { value: 'YEAR', label: '年卡' }, { value: 'PERMANENT', label: '永久卡' }, { value: 'CUSTOM', label: '自定义时长卡' }];
 
 const ApplicationManagementContent: React.FC = () => {
   const screens = Grid.useBreakpoint();
@@ -191,6 +190,21 @@ const ApplicationManagementContent: React.FC = () => {
   const [paymentApp, setPaymentApp] = useState<Application | null>(null);
   const [paymentConfig, setPaymentConfig] = useState<PaymentFormValues | null>(null);
   const [paymentSaving, setPaymentSaving] = useState(false);
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [paymentReady, setPaymentReady] = useState(false);
+  const [paymentError, setPaymentError] = useState('');
+  const [paymentSaveError, setPaymentSaveError] = useState('');
+  const paymentRequest = useRef({ generation: 0, appId: null as number | null, ready: false });
+  const paymentPending = useRef(false);
+  const encryptionRequest = useRef({ generation: 0, appId: null as number | null, ready: false });
+  const encryptionPending = useRef(false);
+  const [encryptionError, setEncryptionError] = useState('');
+  const [encryptionSaveError, setEncryptionSaveError] = useState('');
+  const agentPending = useRef(false);
+  const agentRequest = useRef({ generation: 0, appId: null as number | null });
+  const lookupRequest = useRef(0);
+  const [agentError, setAgentError] = useState('');
+
   const [pricingModalVisible, setPricingModalVisible] = useState(false);
   const [pricingApp, setPricingApp] = useState<Application | null>(null);
   const [pricingList, setPricingList] = useState<PricingPlan[]>([]);
@@ -200,6 +214,11 @@ const ApplicationManagementContent: React.FC = () => {
   const pricingRequest = useRef(0);
   const [editingPricing, setEditingPricing] = useState<PricingPlan | null>(null);
   const [showPricingForm, setShowPricingForm] = useState(false);
+
+  useEffect(() => {
+    const payment = paymentRequest, encryption = encryptionRequest, agents = agentRequest, lookup = lookupRequest;
+    return () => { payment.current.generation++; encryption.current.generation++; agents.current.generation++; lookup.current++; };
+  }, []);
 
   const getEncryptionJsonError = (raw: string): string | null => {
     const trimmed = (raw || '').trim();
@@ -455,7 +474,12 @@ const ApplicationManagementContent: React.FC = () => {
   };
 
   const openEncryptionConfigModal = async (record: Application) => {
-    setEncryptionApp(record);
+    if (encryptionPending.current) return;
+    const generation = encryptionRequest.current.generation + 1;
+    encryptionRequest.current = { generation, appId: record.id, ready: false };
+    const current = () => encryptionRequest.current.generation === generation && encryptionRequest.current.appId === record.id;
+    setEncryptionError(''); setEncryptionSaveError(''); setEncryptionPlugins([]); setSelectedPluginId('');
+    setEncryptionApp({ ...record });
     setEncryptionModalVisible(true);
     setEncryptionLoading(true);
     setEncryptionConfigJson('{}');
@@ -467,6 +491,9 @@ const ApplicationManagementContent: React.FC = () => {
         listEncryptionPlugins(),
       ]);
 
+      if (!current()) return;
+      if (configRes.code !== 200 || !isJsonObject(configRes.data) || pluginsRes.code !== 200 || !Array.isArray(pluginsRes.data)) throw new Error('加密配置读取不完整，请重新加载');
+      encryptionRequest.current.ready = true;
       // 加载应用加密配置
       let configObj: JsonObject = {};
       if (configRes.code === 200 && isJsonObject(configRes.data)) {
@@ -498,16 +525,15 @@ const ApplicationManagementContent: React.FC = () => {
         }
       }
     } catch (e) {
-      console.error(e);
-      message.error('加载加密配置失败');
-      setEncryptionConfigJson('{}');
+      if (current()) setEncryptionError(getErrorMessage(e, '加载加密配置失败'));
     } finally {
-      setEncryptionLoading(false);
+      if (current()) setEncryptionLoading(false);
     }
   };
 
   const handleSaveEncryptionConfig = async () => {
-    if (!encryptionApp) return;
+    if (!encryptionApp || encryptionPending.current || !encryptionRequest.current.ready || encryptionRequest.current.appId !== encryptionApp.id) return;
+    const generation = encryptionRequest.current.generation;
     let parsed: JsonObject;
     try {
       const raw = (encryptionConfigJson || '').trim();
@@ -529,41 +555,43 @@ const ApplicationManagementContent: React.FC = () => {
         okText: '继续保存',
         cancelText: '取消',
         okButtonProps: { danger: true },
-        onOk: () => doSaveEncryptionConfig(parsed),
+        onOk: () => doSaveEncryptionConfig(parsed, encryptionApp, selectedPluginId, generation),
       });
       return;
     }
 
-    await doSaveEncryptionConfig(parsed);
+    await doSaveEncryptionConfig(parsed, encryptionApp, selectedPluginId, generation);
   };
 
-  const doSaveEncryptionConfig = async (parsed: JsonObject) => {
-    if (!encryptionApp) return;
-    setEncryptionSaving(true);
+  const doSaveEncryptionConfig = async (parsed: JsonObject, target: Application, pluginId: string, generation: number) => {
+    if (encryptionPending.current || generation !== encryptionRequest.current.generation || !encryptionRequest.current.ready || encryptionRequest.current.appId !== target.id) return;
+    const request = { ...encryptionRequest.current };
+    encryptionPending.current = true; setEncryptionSaving(true); setEncryptionSaveError('');
     try {
-      // 同时保存加密插件标识和加密配置
-      const configRes = await updateEncryptionConfig(encryptionApp.id, parsed);
-      if (selectedPluginId && selectedPluginId !== encryptionApp.encryptionPlugin) {
-        await patchApplication(encryptionApp.id, { encryptionPlugin: selectedPluginId });
-      }
-      if (configRes.code === 200) {
-        message.success('加密配置已保存');
-        setEncryptionModalVisible(false);
-        setEncryptionApp(null);
-        fetchApplications();
-      } else {
-        message.error(configRes.message || '保存失败');
-      }
-    } catch (e) {
-      console.error(e);
-      message.error('保存加密配置失败');
-    } finally {
-      setEncryptionSaving(false);
-    }
+      const configRes = await patchApplication(target.id, { encryptionConfig: parsed, encryptionPlugin: pluginId });
+      if (request.generation !== encryptionRequest.current.generation || request.appId !== encryptionRequest.current.appId) return;
+      if (configRes.code !== 200) throw new Error(configRes.message || '保存失败');
+      message.success('加密配置已保存');
+      setEncryptionModalVisible(false); setEncryptionApp(null); encryptionRequest.current.ready = false;
+      fetchApplications();
+    } catch (error) {
+      if (request.generation === encryptionRequest.current.generation) setEncryptionSaveError(getErrorMessage(error, '保存失败，已保留输入，可重试'));
+    } finally { encryptionPending.current = false; setEncryptionSaving(false); }
   };
+
+  const closeEncryption = () => {
+    if (encryptionPending.current) return;
+    encryptionRequest.current = { generation: encryptionRequest.current.generation + 1, appId: null, ready: false };
+    setEncryptionModalVisible(false); setEncryptionApp(null); setTemplateMismatch(false);
+  };
+  const encryptionFeedback = <>
+    {encryptionError && <Alert type="error" showIcon message={encryptionError} action={<Button onClick={() => encryptionApp && void openEncryptionConfigModal(encryptionApp)}>重新加载</Button>} />}
+    {encryptionSaveError && <Alert type="error" showIcon message={encryptionSaveError} />}
+  </>;
 
   // 切换加密插件
   const handlePluginChange = (pluginId: string) => {
+    if (encryptionPending.current || !encryptionRequest.current.ready) return;
     setSelectedPluginId(pluginId);
     const plugin = encryptionPlugins.find(p => p.pluginId === pluginId);
     if (plugin) {
@@ -622,6 +650,7 @@ const ApplicationManagementContent: React.FC = () => {
 
   // 应用新模板
   const handleApplyTemplate = () => {
+    if (encryptionPending.current || !encryptionRequest.current.ready) return;
     const plugin = encryptionPlugins.find(p => p.pluginId === selectedPluginId);
     if (!plugin || plugin.keys.length === 0) {
       message.warning('当前插件模板为空');
@@ -650,62 +679,57 @@ const ApplicationManagementContent: React.FC = () => {
   ];
 
   const loadAppAgents = async (appId: number) => {
-    setAgentLoading(true);
+    const generation = ++agentRequest.current.generation;
+    agentRequest.current.appId = appId;
+    setAgentLoading(true); setAgentError('');
     try {
       const res = await listAppAgents(appId);
-      if (res.code === 200) {
-        setAgentList(res.data || []);
-      } else {
-        message.error(res.message || '加载代理配置失败');
-      }
-    } finally {
-      setAgentLoading(false);
-    }
+      if (generation !== agentRequest.current.generation || appId !== agentRequest.current.appId) return;
+      if (res.code !== 200 || !Array.isArray(res.data)) throw new Error('加载代理配置失败');
+      setAgentList(res.data);
+    } catch (error) {
+      if (generation === agentRequest.current.generation) setAgentError(getErrorMessage(error, '加载代理配置失败'));
+    } finally { if (generation === agentRequest.current.generation) setAgentLoading(false); }
   };
 
   const openAgentModal = async (app: Application) => {
-    setAgentApp(app);
-    setEditingAgent(null);
-    agentForm.resetFields();
-    setBindGithubId('');
-    setBindUser(null);
-    setAgentModalVisible(true);
-    try {
-      await loadAppAgents(app.id);
-    } catch (e) {
-      console.error(e);
-      message.error('加载代理配置失败');
-    }
+    if (agentPending.current) return;
+    lookupRequest.current++;
+    setBindLookupLoading(false);
+    setAgentApp({ ...app }); setAgentList([]); setEditingAgent(null);
+    agentForm.resetFields(); setBindGithubId(''); setBindUser(null); setAgentModalVisible(true);
+    await loadAppAgents(app.id);
   };
 
-  const parseQuotaText = (text: string | undefined): Record<string, number> => {
-    const out: Record<string, number> = {};
-    const raw = (text || '').trim();
-    if (!raw) {
-      return out;
+  const parseQuotaRows = (rows: AgentQuotaRow[] = []): Record<string, number> => {
+    const quotas: Record<string, number> = {};
+    for (const [index, row] of rows.entries()) {
+      if (!row.keyType || !AGENT_QUOTA_TYPES.some(type => type.value === row.keyType)) throw new Error(`第 ${index + 1} 项请选择卡密类型`);
+      if (!Number.isSafeInteger(row.total) || row.total! < 0) throw new Error(`第 ${index + 1} 项总额度必须为非负整数`);
+      if (Object.hasOwn(quotas, row.keyType)) throw new Error('同一种卡密只能设置一条额度');
+      quotas[row.keyType] = row.total!;
     }
-    raw.split('\n').forEach((line) => {
-      const s = line.trim();
-      if (!s) return;
-      const parts = s.split(':');
-      if (parts.length !== 2) return;
-      const keyType = parts[0].trim().toUpperCase();
-      const total = Number(parts[1].trim());
-      if (keyType && Number.isFinite(total) && total >= 0) {
-        out[keyType] = total;
-      }
-    });
-    return out;
+    return quotas;
   };
-
-  const toQuotaText = (quotas?: Record<string, number>) => {
-    if (!quotas) return '';
-    return Object.entries(quotas)
-      .map(([k, v]) => `${k}:${v}`)
-      .join('\n');
-  };
+  const quotaFields = <Form.List name="quotaRows">
+    {(fields, { add, remove }) => <>
+      <Text type="secondary">设置各类卡密的总额度。已使用数量会保留，总额度不能低于已使用数量；移除一项只关闭其剩余额度，不会恢复已消耗额度。</Text>
+      {fields.map(field => <Row key={field.key} gutter={8} align="top" style={{ marginTop: 8 }}>
+        <Col flex="auto"><Form.Item name={[field.name, 'keyType']} label="卡密类型" rules={[{ required: true, message: '请选择类型' }]}>
+          <Select options={AGENT_QUOTA_TYPES} placeholder="选择卡密类型" />
+        </Form.Item></Col>
+        <Col flex="140px"><Form.Item name={[field.name, 'total']} label="总额度" rules={[{ required: true, message: '请输入总额度' }]}>
+          <InputNumber min={0} max={Number.MAX_SAFE_INTEGER} precision={0} style={{ width: '100%' }} />
+        </Form.Item></Col>
+        <Col><Button aria-label={`移除第 ${field.name + 1} 项额度`} disabled={agentSaving} danger style={{ marginTop: 30 }} onClick={() => remove(field.name)}>移除</Button></Col>
+      </Row>)}
+      <Button disabled={agentSaving} style={{ marginTop: 8, marginBottom: 16 }} onClick={() => add({ total: 0 })} icon={<PlusOutlined />}>添加卡密额度</Button>
+    </>}
+  </Form.List>;
 
   const onEditAgent = (agent: AppAgentDTO) => {
+    if (agentPending.current || agentLoading || agentError) return;
+    lookupRequest.current++; setBindLookupLoading(false);
     setEditingAgent(agent);
     setBindUser(agent.userId ? { id: agent.userId, githubId: '', name: `#${agent.userId}` } : null);
     setBindGithubId('');
@@ -715,37 +739,34 @@ const ApplicationManagementContent: React.FC = () => {
       scopeMode: agent.scopeMode || 'OWN_ONLY',
       enabled: agent.enabled ?? true,
       permissions: agent.permissions || [],
-      quotaText: toQuotaText(agent.quotas),
+      quotaRows: Object.entries(agent.quotas || {}).map(([keyType, total]) => ({ keyType, total })),
       remark: agent.remark,
     });
   };
 
   const handleLookupBindUser = async () => {
-    if (!agentApp) return;
+    const app = agentApp;
+    if (!app || agentPending.current) return;
     const githubId = bindGithubId.trim();
-    if (!githubId) {
-      message.warning('请先输入 GitHub ID');
-      return;
-    }
-    setBindLookupLoading(true);
-    setBindUser(null);
+    if (!githubId) { message.warning('请先输入 GitHub ID'); return; }
+    const request = ++lookupRequest.current;
+    const current = () => request === lookupRequest.current && agentRequest.current.appId === app.id;
+    setBindLookupLoading(true); setBindUser(null); agentForm.setFieldValue('userId', undefined);
     try {
-      const res = await lookupAppAgentBindUser(agentApp.id, githubId);
-      if (res.code === 200 && res.data) {
-        setBindUser(res.data);
-        agentForm.setFieldValue('userId', res.data.id);
-        message.success('已找到用户，可进行绑定');
-      } else {
-        agentForm.setFieldValue('userId', undefined);
-        message.error(res.message || '用户不存在');
-      }
-    } finally {
-      setBindLookupLoading(false);
-    }
+      const res = await lookupAppAgentBindUser(app.id, githubId);
+      if (!current()) return;
+      if (res.code !== 200 || !res.data) throw new Error(res.message || '用户不存在');
+      setBindUser(res.data); agentForm.setFieldValue('userId', res.data.id);
+      message.success('已找到用户，可进行绑定');
+    } catch (error) { if (current()) message.error(getErrorMessage(error, '查询失败，请重试')); }
+    finally { if (current()) setBindLookupLoading(false); }
   };
 
   const submitAgentForm = async () => {
-    if (!agentApp) return;
+    if (!agentApp || agentPending.current || agentLoading || agentError) return;
+    agentPending.current = true;
+    setAgentSaving(true);
+    try {
     const values = await agentForm.validateFields();
     const dto: AppAgentDTO = {
       agentCode: values.agentCode,
@@ -755,10 +776,10 @@ const ApplicationManagementContent: React.FC = () => {
       permissions: values.permissions || [],
       remark: values.remark,
     };
-    const quotas = parseQuotaText(values.quotaText);
-    setAgentSaving(true);
-    try {
-      let targetId = editingAgent?.id;
+    let quotas: Record<string,number>;
+    try { quotas = parseQuotaRows(values.quotaRows); }
+    catch (failure) { message.error(failure instanceof Error ? failure.message : '额度配置无效'); return; }
+    dto.quotas = quotas;
       if (editingAgent?.id) {
         const res = await updateAppAgent(agentApp.id, editingAgent.id, dto);
         if (res.code !== 200) {
@@ -771,27 +792,73 @@ const ApplicationManagementContent: React.FC = () => {
           message.error(res.message || '创建代理失败');
           return;
         }
-        targetId = res.data.id;
-      }
-      if (!targetId) return;
-      const permRes = await updateAppAgentPermissions(agentApp.id, targetId, dto.permissions || []);
-      if (permRes.code !== 200) {
-        message.error(permRes.message || '保存代理权限失败');
-        return;
-      }
-      const quotaRes = await updateAppAgentQuotas(agentApp.id, targetId, quotas);
-      if (quotaRes.code !== 200) {
-        message.error(quotaRes.message || '保存代理额度失败');
-        return;
       }
       message.success(editingAgent ? '代理已更新' : '代理已创建');
       setEditingAgent(null);
       agentForm.resetFields();
       await loadAppAgents(agentApp.id);
+    } catch (error) {
+      if (!(error && typeof error === 'object' && 'errorFields' in error)) message.error(getErrorMessage(error, '代理保存失败，已保留输入'));
     } finally {
-      setAgentSaving(false);
+      agentPending.current = false; setAgentSaving(false);
     }
   };
+
+  const closePayment = () => {
+    if (paymentPending.current) return;
+    paymentRequest.current = { generation: paymentRequest.current.generation + 1, appId: null, ready: false };
+    setPaymentModalVisible(false); setPaymentApp(null); setPaymentConfig(null); setPaymentReady(false);
+  };
+  const openPayment = async (app: Application) => {
+    if (paymentPending.current) return;
+    const generation = paymentRequest.current.generation + 1;
+    paymentRequest.current = { generation, appId: app.id, ready: false };
+    const current = () => generation === paymentRequest.current.generation && paymentRequest.current.appId === app.id;
+    setPaymentApp({ ...app }); setPaymentModalVisible(true); setPaymentLoading(true);
+    setPaymentReady(false); setPaymentConfig(null); setPaymentError(''); setPaymentSaveError('');
+    try {
+      const res = await applicationEpayConfigApi.getConfig(app.id);
+      if (!current()) return;
+      if (res.code !== 200 || res.data === undefined) throw new Error('支付配置读取结果不完整');
+      setPaymentConfig(res.data || { epayUrl: '', epayPid: '', epayKey: '' });
+      paymentRequest.current.ready = true; setPaymentReady(true);
+    } catch (error) { if (current()) setPaymentError(getErrorMessage(error, '支付配置加载失败')); }
+    finally { if (current()) setPaymentLoading(false); }
+  };
+  const savePayment = async () => {
+    const target = paymentApp;
+    const request = { ...paymentRequest.current };
+    if (paymentPending.current || !target || !request.ready || target.id !== request.appId || !paymentConfig) return;
+    if (![paymentConfig.epayUrl, paymentConfig.epayPid, paymentConfig.epayKey].every(value => value?.trim())) {
+      message.error('请填写支付域名、商户 ID 和密钥'); return;
+    }
+    paymentPending.current = true; setPaymentSaving(true); setPaymentSaveError('');
+    try {
+      await applicationEpayConfigApi.saveConfig(target.id, { ...paymentConfig });
+      if (request.generation === paymentRequest.current.generation && target.id === paymentRequest.current.appId) {
+        message.success('支付配置已保存'); setPaymentModalVisible(false); setPaymentConfig(null); setPaymentReady(false);
+        paymentRequest.current.ready = false;
+      }
+    } catch (error) { if (request.generation === paymentRequest.current.generation) setPaymentSaveError(getErrorMessage(error, '保存失败，已保留输入，可重试')); }
+    finally { paymentPending.current = false; setPaymentSaving(false); }
+  };
+  const togglePayment = async (enabled: boolean) => {
+    const target = paymentApp;
+    if (paymentPending.current || !target || !paymentRequest.current.ready || paymentRequest.current.appId !== target.id) return;
+    const generation = paymentRequest.current.generation;
+    paymentPending.current = true; setPaymentSaving(true);
+    try {
+      await applicationEpayConfigApi.togglePayment(target.id, enabled);
+      if (generation === paymentRequest.current.generation) setPaymentApp({ ...target, portalPaymentEnabled: enabled });
+      message.success(enabled ? '已开启购买功能' : '已关闭购买功能'); fetchApplications();
+    } catch (error) { setPaymentSaveError(getErrorMessage(error, '操作失败，请重试')); }
+    finally { paymentPending.current = false; setPaymentSaving(false); }
+  };
+  const paymentFeedback = <>
+    {paymentLoading && <Spin tip="正在读取支付配置"><div style={{ minHeight: 48 }} /></Spin>}
+    {paymentError && <Alert type="error" showIcon message={paymentError} action={<Button onClick={() => paymentApp && void openPayment(paymentApp)}>重新加载</Button>} />}
+    {paymentSaveError && <Alert type="error" showIcon message={paymentSaveError} />}
+  </>;
 
   const getAppMenuItems = (record: Application): MenuProps['items'] => [
     {
@@ -852,13 +919,7 @@ const ApplicationManagementContent: React.FC = () => {
       key: 'paymentConfig',
       icon: <SafetyOutlined />,
       label: '支付配置',
-      onClick: () => {
-        setPaymentApp(record);
-        setPaymentModalVisible(true);
-        applicationEpayConfigApi.getConfig(record.id).then((res) => {
-          setPaymentConfig(res?.data || { epayUrl: '', epayPid: '', epayKey: '' });
-        });
-      },
+      onClick: () => { void openPayment(record); },
     },
     {
       key: 'pricingPlan',
@@ -1482,23 +1543,16 @@ const ApplicationManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={encryptionModalVisible}
-          onClose={() => {
-            setEncryptionModalVisible(false);
-            setEncryptionApp(null);
-            setTemplateMismatch(false);
-          }}
+          onClose={closeEncryption}
           title="加密配置"
           footer={
             <>
-              <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => {
-                setEncryptionModalVisible(false);
-                setEncryptionApp(null);
-                setTemplateMismatch(false);
-              }}>取消</Button>
-              <Button type="primary" style={{ flex: 1, height: 44, borderRadius: 10 }} disabled={!!encryptionJsonError || encryptionLoading || encryptionSaving} loading={encryptionSaving} onClick={() => void handleSaveEncryptionConfig()}>确定</Button>
+              <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={closeEncryption} disabled={encryptionSaving}>取消</Button>
+              <Button type="primary" style={{ flex: 1, height: 44, borderRadius: 10 }} disabled={!encryptionRequest.current.ready || !!encryptionError || encryptionSaving || (!!encryptionJsonError || encryptionLoading || encryptionSaving)} loading={encryptionSaving} onClick={() => void handleSaveEncryptionConfig()}>确定</Button>
             </>
           }
         >
+          {encryptionFeedback}
           {/* 加密方式选择 */}
           {encryptionPlugins.length > 0 && (
             <div style={{ marginBottom: 16 }}>
@@ -1510,7 +1564,7 @@ const ApplicationManagementContent: React.FC = () => {
                 options={encryptionPlugins.map(p => ({
                   label: p.pluginName || p.pluginId,
                   value: p.pluginId,
-                }))}
+                }))} disabled={encryptionLoading || encryptionSaving || !!encryptionError}
               />
             </div>
           )}
@@ -1531,7 +1585,7 @@ const ApplicationManagementContent: React.FC = () => {
               value={encryptionConfigJson}
               height="340px"
               extensions={[json()]}
-              editable={!encryptionLoading}
+              editable={!encryptionLoading && !encryptionSaving && !encryptionError && encryptionRequest.current.ready}
               basicSetup={{
                 lineNumbers: true,
                 highlightActiveLine: true,
@@ -1594,19 +1648,16 @@ const ApplicationManagementContent: React.FC = () => {
             )
           }
           open={encryptionModalVisible}
-          onCancel={() => {
-            setEncryptionModalVisible(false);
-            setEncryptionApp(null);
-            setTemplateMismatch(false);
-          }}
+          onCancel={closeEncryption}
           width={720}
           okText="保存"
           cancelText="取消"
           confirmLoading={encryptionSaving}
-          okButtonProps={{ disabled: !!encryptionJsonError || encryptionLoading }}
+          okButtonProps={{ disabled: !!encryptionJsonError || encryptionLoading || !!encryptionError || !encryptionRequest.current.ready }}
           onOk={() => void handleSaveEncryptionConfig()}
-          destroyOnHidden
+          destroyOnHidden closable={!encryptionSaving} maskClosable={!encryptionSaving} keyboard={!encryptionSaving} cancelButtonProps={{ disabled: encryptionSaving }}
         >
+          {encryptionFeedback}
           {/* 加密方式选择 */}
           {encryptionPlugins.length > 0 && (
             <div style={{ marginBottom: 16 }}>
@@ -1618,7 +1669,7 @@ const ApplicationManagementContent: React.FC = () => {
                 options={encryptionPlugins.map(p => ({
                   label: p.pluginName || p.pluginId,
                   value: p.pluginId,
-                }))}
+                }))} disabled={encryptionLoading || encryptionSaving || !!encryptionError}
               />
             </div>
           )}
@@ -1639,7 +1690,7 @@ const ApplicationManagementContent: React.FC = () => {
               value={encryptionConfigJson}
               height="340px"
               extensions={[json()]}
-              editable={!encryptionLoading}
+              editable={!encryptionLoading && !encryptionSaving && !encryptionError && encryptionRequest.current.ready}
               basicSetup={{
                 lineNumbers: true,
                 highlightActiveLine: true,
@@ -1682,26 +1733,26 @@ const ApplicationManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={agentModalVisible}
-          onClose={() => {
+          onClose={() => { if (agentPending.current) return; agentRequest.current.generation++; lookupRequest.current++; (() => {
             setAgentModalVisible(false);
             setAgentApp(null);
             setEditingAgent(null);
             setBindGithubId('');
             setBindUser(null);
             agentForm.resetFields();
-          }}
+          })(); }}
           title={agentApp ? `代理配置 - ${agentApp.appName} (ID: ${agentApp.id})` : '代理配置'}
           footer={
             <>
-              <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => {
+              <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { if (agentPending.current) return; agentRequest.current.generation++; lookupRequest.current++; (() => {
                 setAgentModalVisible(false);
                 setAgentApp(null);
                 setEditingAgent(null);
                 setBindGithubId('');
                 setBindUser(null);
                 agentForm.resetFields();
-              }}>取消</Button>
-              <Button type="primary" style={{ flex: 1, height: 44, borderRadius: 10 }} loading={agentSaving} onClick={() => void submitAgentForm()}>确定</Button>
+              })(); }}>取消</Button>
+              <Button type="primary" style={{ flex: 1, height: 44, borderRadius: 10 }} loading={agentSaving} onClick={() => void submitAgentForm()} disabled={agentSaving || agentLoading || !!agentError}>确定</Button>
             </>
           }
         >
@@ -1737,10 +1788,11 @@ const ApplicationManagementContent: React.FC = () => {
             </Col>
             <Col xs={24} sm={10}>
               <Card size="small" title={editingAgent ? '编辑代理' : '新建代理'}>
+                {agentError && <Alert type="error" showIcon message={agentError} action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
                 <Form
                   form={agentForm}
                   layout="vertical"
-                  initialValues={{ scopeMode: 'OWN_ONLY', enabled: true, permissions: [] }}
+                  initialValues={{ scopeMode: 'OWN_ONLY', enabled: true, permissions: [] }} disabled={agentSaving || agentLoading || !!agentError}
                 >
                   <Form.Item name="agentCode" label="代理名称" rules={[{ required: true, message: '请输入代理名称' }]}>
                     <Input placeholder="例如 华东渠道A" />
@@ -1749,7 +1801,7 @@ const ApplicationManagementContent: React.FC = () => {
                     <Space.Compact style={{ width: '100%' }}>
                       <Input
                         value={bindGithubId}
-                        onChange={(e) => setBindGithubId(e.target.value)}
+                        onChange={(e) => { lookupRequest.current++; setBindLookupLoading(false); setBindGithubId(e.target.value); setBindUser(null); agentForm.setFieldValue('userId', undefined); }}
                         placeholder="输入对方 GitHub ID"
                       />
                       <Button loading={bindLookupLoading} onClick={() => void handleLookupBindUser()}>
@@ -1783,22 +1835,19 @@ const ApplicationManagementContent: React.FC = () => {
                   <Form.Item name="permissions" label="代理权限">
                     <Select mode="multiple" options={AGENT_PERMISSION_OPTIONS} />
                   </Form.Item>
-                  <Form.Item
-                    name="quotaText"
-                    label="额度配置"
-                    extra="每行一个：KEY_TYPE:数量，如 MONTH:100"
-                  >
-                    <TextArea placeholder={'DAY:50\nMONTH:100\nYEAR:10'} autoSize={{ minRows: 4, maxRows: 8 }} />
-                  </Form.Item>
+                  {quotaFields}
                   <Form.Item name="remark" label="备注">
                     <TextArea autoSize={{ minRows: 2, maxRows: 4 }} />
                   </Form.Item>
                   <Space>
-                    <Button type="primary" loading={agentSaving} onClick={() => void submitAgentForm()}>
+                    <Button type="primary" loading={agentSaving} onClick={() => void submitAgentForm()} disabled={agentSaving || agentLoading || !!agentError}>
                       保存
                     </Button>
                     <Button
+                      disabled={agentSaving}
                       onClick={() => {
+                        if (agentPending.current) return;
+                        lookupRequest.current++; setBindLookupLoading(false);
                         setEditingAgent(null);
                         setBindGithubId('');
                         setBindUser(null);
@@ -1817,17 +1866,17 @@ const ApplicationManagementContent: React.FC = () => {
         <Modal
           title={agentApp ? `代理配置 - ${agentApp.appName} (ID: ${agentApp.id})` : '代理配置'}
           open={agentModalVisible}
-          onCancel={() => {
+          onCancel={() => { if (agentPending.current) return; agentRequest.current.generation++; lookupRequest.current++; (() => {
             setAgentModalVisible(false);
             setAgentApp(null);
             setEditingAgent(null);
             setBindGithubId('');
             setBindUser(null);
             agentForm.resetFields();
-          }}
+          })(); }}
           width={960}
           footer={null}
-          destroyOnHidden
+          destroyOnHidden closable={!agentSaving} maskClosable={!agentSaving} keyboard={!agentSaving}
         >
           <Row gutter={isMobile ? [0, 16] : 16}>
             <Col xs={24} sm={14}>
@@ -1861,10 +1910,11 @@ const ApplicationManagementContent: React.FC = () => {
             </Col>
             <Col xs={24} sm={10}>
               <Card size="small" title={editingAgent ? '编辑代理' : '新建代理'}>
+                {agentError && <Alert type="error" showIcon message={agentError} action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
                 <Form
                   form={agentForm}
                   layout="vertical"
-                  initialValues={{ scopeMode: 'OWN_ONLY', enabled: true, permissions: [] }}
+                  initialValues={{ scopeMode: 'OWN_ONLY', enabled: true, permissions: [] }} disabled={agentSaving || agentLoading || !!agentError}
                 >
                   <Form.Item name="agentCode" label="代理名称" rules={[{ required: true, message: '请输入代理名称' }]}>
                     <Input placeholder="例如 华东渠道A" />
@@ -1873,7 +1923,7 @@ const ApplicationManagementContent: React.FC = () => {
                     <Space.Compact style={{ width: '100%' }}>
                       <Input
                         value={bindGithubId}
-                        onChange={(e) => setBindGithubId(e.target.value)}
+                        onChange={(e) => { lookupRequest.current++; setBindLookupLoading(false); setBindGithubId(e.target.value); setBindUser(null); agentForm.setFieldValue('userId', undefined); }}
                         placeholder="输入对方 GitHub ID"
                       />
                       <Button loading={bindLookupLoading} onClick={() => void handleLookupBindUser()}>
@@ -1907,22 +1957,19 @@ const ApplicationManagementContent: React.FC = () => {
                   <Form.Item name="permissions" label="代理权限">
                     <Select mode="multiple" options={AGENT_PERMISSION_OPTIONS} />
                   </Form.Item>
-                  <Form.Item
-                    name="quotaText"
-                    label="额度配置"
-                    extra="每行一个：KEY_TYPE:数量，如 MONTH:100"
-                  >
-                    <TextArea placeholder={'DAY:50\nMONTH:100\nYEAR:10'} autoSize={{ minRows: 4, maxRows: 8 }} />
-                  </Form.Item>
+                  {quotaFields}
                   <Form.Item name="remark" label="备注">
                     <TextArea autoSize={{ minRows: 2, maxRows: 4 }} />
                   </Form.Item>
                   <Space>
-                    <Button type="primary" loading={agentSaving} onClick={() => void submitAgentForm()}>
+                    <Button type="primary" loading={agentSaving} onClick={() => void submitAgentForm()} disabled={agentSaving || agentLoading || !!agentError}>
                       保存
                     </Button>
                     <Button
+                      disabled={agentSaving}
                       onClick={() => {
+                        if (agentPending.current) return;
+                        lookupRequest.current++; setBindLookupLoading(false);
                         setEditingAgent(null);
                         setBindGithubId('');
                         setBindUser(null);
@@ -1954,30 +2001,16 @@ const ApplicationManagementContent: React.FC = () => {
       {isMobile ? (
         <M5BottomSheet
           open={paymentModalVisible}
-          onClose={() => { setPaymentModalVisible(false); setPaymentConfig(null); }}
+          onClose={closePayment}
           title={`支付配置 - ${paymentApp?.appName || ''}`}
           footer={
             <>
-              <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { setPaymentModalVisible(false); setPaymentConfig(null); }}>取消</Button>
-              <Button type="primary" style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={async () => {
-                if (!paymentConfig?.epayUrl || !paymentConfig?.epayPid || !paymentConfig?.epayKey) {
-                  message.error('请填写必填项');
-                  return;
-                }
-                setPaymentSaving(true);
-                try {
-                  await applicationEpayConfigApi.saveConfig(paymentApp!.id, paymentConfig);
-                  message.success('保存成功');
-                  setPaymentModalVisible(false);
-                } catch {
-                  // handled by interceptor
-                } finally {
-                  setPaymentSaving(false);
-                }
-              }}>确定</Button>
+              <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={closePayment} disabled={paymentSaving}>取消</Button>
+              <Button type="primary" style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={savePayment} disabled={!paymentReady || paymentLoading || paymentSaving || !!paymentError}>确定</Button>
             </>
           }
         >
+          {paymentFeedback}
           {paymentConfig && (
             <div>
               <div style={{ marginBottom: 16, padding: 12, background: '#fff7e6', borderRadius: 8, border: '1px solid #ffd591' }}>
@@ -1986,7 +2019,7 @@ const ApplicationManagementContent: React.FC = () => {
                   回调地址使用系统统一回调，无需手动填写。
                 </Text>
               </div>
-              <Form layout="vertical">
+              <Form layout="vertical" disabled={!paymentReady || paymentLoading || paymentSaving}>
                 <Form.Item label="易支付域名" required>
                   <Input
                     value={paymentConfig.epayUrl}
@@ -2019,22 +2052,7 @@ const ApplicationManagementContent: React.FC = () => {
                     <Button
                       type="primary"
                       loading={paymentSaving}
-                      onClick={async () => {
-                        if (!paymentConfig.epayUrl || !paymentConfig.epayPid || !paymentConfig.epayKey) {
-                          message.error('请填写必填项');
-                          return;
-                        }
-                        setPaymentSaving(true);
-                        try {
-                          await applicationEpayConfigApi.saveConfig(paymentApp!.id, paymentConfig);
-                          message.success('保存成功');
-                          setPaymentModalVisible(false);
-                        } catch {
-                          // handled by interceptor
-                        } finally {
-                          setPaymentSaving(false);
-                        }
-                      }}
+                      onClick={savePayment} disabled={!paymentReady || paymentLoading || paymentSaving || !!paymentError}
                     >
                       保存配置
                     </Button>
@@ -2044,16 +2062,7 @@ const ApplicationManagementContent: React.FC = () => {
                           checkedChildren="开启购买"
                           unCheckedChildren="关闭购买"
                           checked={paymentApp.portalPaymentEnabled}
-                          onChange={async (checked) => {
-                            try {
-                              await applicationEpayConfigApi.togglePayment(paymentApp.id, checked);
-                              message.success(checked ? '已开启购买功能' : '已关闭购买功能');
-                              setPaymentApp({ ...paymentApp, portalPaymentEnabled: checked });
-                              fetchApplications();
-                            } catch {
-                              // handled by interceptor
-                            }
-                          }}
+                          onChange={togglePayment} disabled={!paymentReady || paymentLoading || paymentSaving || !!paymentError} loading={paymentSaving}
                         />
                       ) : (
                         <Tag color={paymentApp.portalPaymentEnabled ? 'success' : 'default'}>
@@ -2071,10 +2080,11 @@ const ApplicationManagementContent: React.FC = () => {
         <Modal
           title={`支付配置 - ${paymentApp?.appName || ''}`}
           open={paymentModalVisible}
-          onCancel={() => { setPaymentModalVisible(false); setPaymentConfig(null); }}
+          onCancel={closePayment}
           footer={null}
-          width={600}
+          width={600} closable={!paymentSaving} maskClosable={!paymentSaving} keyboard={!paymentSaving}
         >
+          {paymentFeedback}
           {paymentConfig && (
             <div>
               <div style={{ marginBottom: 16, padding: 12, background: '#fff7e6', borderRadius: 8, border: '1px solid #ffd591' }}>
@@ -2083,7 +2093,7 @@ const ApplicationManagementContent: React.FC = () => {
                   回调地址使用系统统一回调，无需手动填写。
                 </Text>
               </div>
-              <Form layout="vertical">
+              <Form layout="vertical" disabled={!paymentReady || paymentLoading || paymentSaving}>
                 <Form.Item label="易支付域名" required>
                   <Input
                     value={paymentConfig.epayUrl}
@@ -2116,22 +2126,7 @@ const ApplicationManagementContent: React.FC = () => {
                     <Button
                       type="primary"
                       loading={paymentSaving}
-                      onClick={async () => {
-                        if (!paymentConfig.epayUrl || !paymentConfig.epayPid || !paymentConfig.epayKey) {
-                          message.error('请填写必填项');
-                          return;
-                        }
-                        setPaymentSaving(true);
-                        try {
-                          await applicationEpayConfigApi.saveConfig(paymentApp!.id, paymentConfig);
-                          message.success('保存成功');
-                          setPaymentModalVisible(false);
-                        } catch {
-                          // handled by interceptor
-                        } finally {
-                          setPaymentSaving(false);
-                        }
-                      }}
+                      onClick={savePayment} disabled={!paymentReady || paymentLoading || paymentSaving || !!paymentError}
                     >
                       保存配置
                     </Button>
@@ -2141,16 +2136,7 @@ const ApplicationManagementContent: React.FC = () => {
                           checkedChildren="开启购买"
                           unCheckedChildren="关闭购买"
                           checked={paymentApp.portalPaymentEnabled}
-                          onChange={async (checked) => {
-                            try {
-                              await applicationEpayConfigApi.togglePayment(paymentApp.id, checked);
-                              message.success(checked ? '已开启购买功能' : '已关闭购买功能');
-                              setPaymentApp({ ...paymentApp, portalPaymentEnabled: checked });
-                              fetchApplications();
-                            } catch {
-                              // handled by interceptor
-                            }
-                          }}
+                          onChange={togglePayment} disabled={!paymentReady || paymentLoading || paymentSaving || !!paymentError} loading={paymentSaving}
                         />
                       ) : (
                         <Tag color={paymentApp.portalPaymentEnabled ? 'success' : 'default'}>

@@ -65,7 +65,7 @@ jobs:
         env:
           MYSQL_CONTAINER: ${{ job.services.mysql.id }}
         run: |
-          for database in migration credential transfer boot; do
+          for database in migration credential transfer boot operation; do
             docker exec -e MYSQL_PWD=ci-only-password "$MYSQL_CONTAINER" mysql -uroot -e "CREATE DATABASE ciphergate_${database}_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
           done
       - name: Unit tests, required integration tests, and coverage

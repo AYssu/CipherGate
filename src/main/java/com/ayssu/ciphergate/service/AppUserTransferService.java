@@ -66,7 +66,7 @@ public class AppUserTransferService {
             throw new IllegalArgumentException("已选用户必须为 1 到 100 个有效 ID");
         }
         if (StringUtils.hasText(filters.getMemberStatus())
-                && !Set.of("ACTIVE", "EXPIRED", "NONE").contains(filters.getMemberStatus())) {
+                && !Set.of("ACTIVE", "PERMANENT", "EXPIRED", "NONE").contains(filters.getMemberStatus())) {
             throw new IllegalArgumentException("会员状态筛选无效");
         }
         var query = new LambdaQueryWrapper<AppUser>()
@@ -80,7 +80,8 @@ public class AppUserTransferService {
         if (StringUtils.hasText(filters.getEmail())) query.like(AppUser::getEmail, filters.getEmail().trim());
         if (StringUtils.hasText(filters.getPhone())) query.like(AppUser::getPhone, filters.getPhone().trim());
         LocalDateTime now = LocalDateTime.now();
-        if ("ACTIVE".equals(filters.getMemberStatus())) query.gt(AppUser::getMemberExpiresAt, now);
+        if ("ACTIVE".equals(filters.getMemberStatus())) query.gt(AppUser::getMemberExpiresAt, now).lt(AppUser::getMemberExpiresAt, com.ayssu.ciphergate.util.PermanentMembershipPolicy.START);
+        if ("PERMANENT".equals(filters.getMemberStatus())) query.ge(AppUser::getMemberExpiresAt, com.ayssu.ciphergate.util.PermanentMembershipPolicy.START);
         if ("EXPIRED".equals(filters.getMemberStatus())) query.le(AppUser::getMemberExpiresAt, now);
         if ("NONE".equals(filters.getMemberStatus())) query.isNull(AppUser::getMemberExpiresAt);
         if (ids != null) query.in(AppUser::getId, ids);

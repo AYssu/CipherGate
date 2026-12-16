@@ -28,7 +28,7 @@ const menuItems = [
 function getAvatarUrl(email: string): string | undefined {
   if (email && email.endsWith('@qq.com')) {
     const qqNumber = email.split('@')[0];
-    return `http://q.qlogo.cn/headimg_dl?dst_uin=${qqNumber}&spec=640&img_type=jpg`;
+    return `https://q.qlogo.cn/headimg_dl?dst_uin=${qqNumber}&spec=640&img_type=jpg`;
   }
   return undefined;
 }

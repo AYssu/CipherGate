@@ -11,7 +11,7 @@ import type { TransferApplication, TransferItem, TransferRequest, TransferResult
 const { Text, Paragraph } = Typography;
 const actionLabels: Record<TransferItem['action'], string> = { CREATE: '新建', OVERWRITE: '覆盖', RESTORE: '恢复', SKIP: '跳过', BLOCK: '阻止' };
 const filterLabels: Record<keyof TransferUserFilters, string> = { username: '用户名', nickname: '昵称', email: '邮箱', phone: '手机号', memberStatus: '会员状态' };
-const memberLabels = { ACTIVE: '未到期', EXPIRED: '已到期', NONE: '未开通' };
+const memberLabels = { ACTIVE: '未到期', PERMANENT: '永久', EXPIRED: '已到期', NONE: '未开通' };
 const actionColors: Record<TransferItem['action'], string> = { CREATE: 'success', OVERWRITE: 'warning', RESTORE: 'processing', SKIP: 'default', BLOCK: 'error' };
 
 /** 与其他管理页一致：桌面表格、移动卡片；用户跨页勾选，不隐式选中整个应用。 */

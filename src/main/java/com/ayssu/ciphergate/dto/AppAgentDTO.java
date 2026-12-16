@@ -19,5 +19,17 @@ public class AppAgentDTO {
     private String remark;
     private List<String> permissions;
     private Map<String, Long> quotas;
+
+    @com.fasterxml.jackson.annotation.JsonSetter("quotas")
+    public void setQuotaValues(Map<String, java.math.BigDecimal> values) {
+        if (values == null) { this.quotas = null; return; }
+        java.util.Map<String,Long> exact = new java.util.LinkedHashMap<>();
+        for (var entry : values.entrySet()) {
+            if (entry.getValue() == null) throw new IllegalArgumentException("代理额度不能为空");
+            try { exact.put(entry.getKey(),entry.getValue().longValueExact()); }
+            catch (ArithmeticException invalid) { throw new IllegalArgumentException("代理额度须为非负整数"); }
+        }
+        this.quotas = exact;
+    }
 }
 
