@@ -95,7 +95,7 @@ export default function EmailBindingGate({ onBound, onLogout }: Props) {
             <Button type="primary" size="large" htmlType="submit" loading={saving} block>验证并进入工作台</Button>
           </Form>
           <Button type="text" onClick={onLogout} block>退出登录</Button>
-          {mailOptions.canConfigureMail && <Button type="link" onClick={() => setSetupOpen(true)} block>邮件服务设置</Button>}
+          {mailOptions.mailReady === false && mailOptions.canConfigureMail && <Button type="link" onClick={() => setSetupOpen(true)} block>邮件服务设置</Button>}
         </Space>
       </Card>
       <Modal title="邮件服务设置" open={setupOpen} onCancel={() => { setSetupOpen(false); mailForm.resetFields(); }}
