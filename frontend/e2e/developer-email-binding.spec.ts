@@ -109,13 +109,14 @@ test('send-code cooldown expires after 60 seconds and verified binding unlocks d
 });
 
 
-test('configured SMTP hides setup from an unbound super administrator while keeping email verification available', async ({ page }) => {
+test('configured SMTP hides setup from an unbound super administrator while keeping email verification available', async ({ page }, testInfo) => {
   const api = await bindingApi(page, false, { mailReady: true, canConfigureMail: true });
   await page.goto('/bind-email');
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('heading', { name: '绑定联系邮箱' })).toBeVisible();
   await expect(page.getByRole('button', { name: '邮件服务设置', exact: true })).toHaveCount(0);
   await expect(page.getByText('请先设置邮件服务，再获取验证码', { exact: true })).toHaveCount(0);
+  await testInfo.attach('configured-mail-binding', { body: await page.screenshot(), contentType: 'image/png' });
   await page.getByLabel('邮箱', { exact: true }).fill('owner@example.test');
   await page.getByRole('button', { name: '获取验证码', exact: true }).click();
   await expect.poll(() => api.sends).toEqual([{ email: 'owner@example.test' }]);
