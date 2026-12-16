@@ -12,6 +12,7 @@ export default function EmailBindingGate({ onBound, onLogout }: Props) {
   const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
   const [cooldown, setCooldown] = useState(0);
+  const [resendAt, setResendAt] = useState(0);
   const [sentEmail, setSentEmail] = useState('');
   const [mailOptions, setMailOptions] = useState<{ mailReady?: boolean; canConfigureMail?: boolean }>({});
   const [setupOpen, setSetupOpen] = useState(false);
@@ -24,10 +25,14 @@ export default function EmailBindingGate({ onBound, onLogout }: Props) {
   }, []);
 
   useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = window.setTimeout(() => setCooldown(value => Math.max(0, value - 1)), 1000);
-    return () => window.clearTimeout(timer);
-  }, [cooldown]);
+    if (!resendAt) return;
+    const timer = window.setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((resendAt - Date.now()) / 1000));
+      setCooldown(seconds);
+      if (!seconds) window.clearInterval(timer);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [resendAt]);
 
   async function sendCode() {
     const { email } = await form.validateFields(['email']);
@@ -36,6 +41,7 @@ export default function EmailBindingGate({ onBound, onLogout }: Props) {
       await request.post<unknown, ApiResponse<null>>('/user/email-binding/send-code', { email });
       setSentEmail(email.trim());
       setCooldown(60);
+      setResendAt(Date.now() + 60_000);
       message.success('验证码已发送，请查收邮件');
     } finally { setSending(false); }
   }

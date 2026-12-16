@@ -91,9 +91,11 @@ test('send-code cooldown expires after 60 seconds and verified binding unlocks d
   await expect(page.getByRole('button', { name: '60 秒后重发' })).toBeDisabled();
   await page.clock.runFor(1_000);
   await expect(page.getByRole('button', { name: '59 秒后重发' })).toBeDisabled();
-  await page.clock.runFor(59_000);
-  await expect(page.getByRole('button', { name: '获取验证码', exact: true })).toBeEnabled();
+  await page.clock.runFor(59_250);
+  await expect(page.getByRole('button', { name: /获取验证码$/ })).toBeEnabled();
   expect(api.sends).toHaveLength(1);
+  await page.getByRole('button', { name: /获取验证码$/ }).click();
+  await expect.poll(() => api.sends.length).toBe(2);
   expect(api.requests.filter(protectedPath)).toEqual([]);
   await page.getByLabel('邮箱验证码', { exact: true }).fill('123456');
   await page.getByRole('button', { name: '验证并进入工作台' }).click();
