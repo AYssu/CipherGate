@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import com.ayssu.ciphergate.util.PermanentMembershipPolicy;
 import com.ayssu.ciphergate.util.SkPaymentSignature;
 import com.ayssu.ciphergate.util.SkPaymentGateway;
 import java.time.LocalDateTime;
@@ -291,9 +292,9 @@ public class PortalPaymentService {
 
         if (order.getDurationDays() == null || order.getDurationDays() <= 0) {
             // 永久会员
-            appUser.setMemberExpiresAt(LocalDateTime.of(2099, 12, 31, 23, 59, 59));
+            appUser.setMemberExpiresAt(PermanentMembershipPolicy.EXPIRES_AT);
         } else {
-            appUser.setMemberExpiresAt(baseTime.plusDays(order.getDurationDays()));
+            appUser.setMemberExpiresAt(PermanentMembershipPolicy.cap(baseTime.plusDays(order.getDurationDays())));
         }
 
         appUser.setUpdatedAt(LocalDateTime.now());

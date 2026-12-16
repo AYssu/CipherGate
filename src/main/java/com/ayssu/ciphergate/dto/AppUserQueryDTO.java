@@ -33,7 +33,7 @@ public class AppUserQueryDTO {
 
     /**
      * 会员状态：
-     * - ACTIVE：未到期（memberExpiresAt > now）
+     * - ACTIVE：非永久且未到期（memberExpiresAt > now）
      * - EXPIRED：已到期（memberExpiresAt <= now）
      * - PERMANENT：永久（memberExpiresAt >= 2099-01-01）
      * - NONE：未开通（memberExpiresAt is null）

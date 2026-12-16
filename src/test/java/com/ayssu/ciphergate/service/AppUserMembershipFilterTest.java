@@ -53,12 +53,22 @@ class AppUserMembershipFilterTest {
         assertTrue(wrapper.getParamNameValuePairs().containsValue(40L));
     }
 
-    @Test void activeStillIncludesAllFutureMemberships() {
-        var query = new AppUserQueryDTO(); query.setMemberStatus("ACTIVE");
+    @Test void activeIncludesOnlyFutureNonPermanentMembershipsAndRetainsApplicationScope() {
+        var query = new AppUserQueryDTO(); query.setAppId(40L); query.setMemberStatus("ACTIVE");
+        LocalDateTime before = LocalDateTime.now();
         service.getAppUserPage(query, 7L);
+        LocalDateTime after = LocalDateTime.now();
         var captured = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
         verify(mapper).selectPage(any(Page.class), captured.capture());
-        assertTrue(captured.getValue().getSqlSegment().contains("member_expires_at >"));
-        assertFalse(captured.getValue().getSqlSegment().contains("member_expires_at <"));
+        var wrapper = captured.getValue(); String sql = wrapper.getSqlSegment();
+        assertTrue(sql.contains("member_expires_at >"));
+        assertTrue(sql.contains("member_expires_at <"));
+        assertFalse(sql.contains("member_expires_at <="));
+        assertTrue(sql.contains("app_id =")); assertTrue(sql.contains("deleted ="));
+        var parameters = wrapper.getParamNameValuePairs();
+        assertTrue(parameters.containsValue(40L));
+        assertTrue(parameters.containsValue(LocalDateTime.of(2099, 1, 1, 0, 0)));
+        assertTrue(parameters.values().stream().anyMatch(value -> value instanceof LocalDateTime date
+                && !date.isBefore(before) && !date.isAfter(after)));
     }
 }

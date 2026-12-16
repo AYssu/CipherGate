@@ -144,6 +144,51 @@ class ActiveUserSessionFilterTest {
         verify(chain).doFilter(request, response);
     }
 
+    @Test
+    void githubWithoutVerifiedEmailCannotUseAnyBusinessEndpointIncludingDirectRequests() throws Exception {
+        for (String path : List.of("/api/applications", "/api/user/profile", "/api/portal/admin/plans", "/api/user/email-binding/confirm/extra", "/user", "/api/public/license/query")) {
+            loginOAuth(Map.of("id", 42, "login", "example"));
+            User current = user(null, "SUPER_ADMIN"); current.setGithubId("42"); current.setEmail("imported@example.test");
+            when(users.getUserByGithubId("42")).thenReturn(current);
+            when(users.getUserWithRolesAndPermissions(1L)).thenReturn(current);
+            request = newRequestWithSession(); request.setRequestURI(path);
+            response = new MockHttpServletResponse(); reset(chain);
+            filter.doFilter(request, response, chain);
+            assertEquals(403, response.getStatus(), path);
+            assertTrue(response.getContentAsString().contains("EMAIL_BINDING_REQUIRED"));
+            assertFalse(session.isInvalid());
+            verifyNoInteractions(chain);
+        }
+    }
+
+    @Test
+    void unboundGithubCanFetchOwnStateCsrfBindAndLogout() throws Exception {
+        for (String path : List.of("/api/user/info", "/api/user/status", "/api/csrf", "/api/user/email-binding/send-code", "/api/user/email-binding/confirm", "/logout")) {
+            loginOAuth(Map.of("id", 42, "login", "example"));
+            User current = user(null, "USER"); current.setGithubId("42");
+            when(users.getUserByGithubId("42")).thenReturn(current);
+            when(users.getUserWithRolesAndPermissions(1L)).thenReturn(current);
+            request = newRequestWithSession(); request.setRequestURI(path); reset(chain);
+            filter.doFilter(request, response, chain);
+            verify(chain).doFilter(request, response);
+        }
+    }
+
+    @Test
+    void bindingUnlocksExistingSessionFromDatabaseOnNextRequest() throws Exception {
+        loginOAuth(Map.of("id", 42, "login", "example"));
+        User current = user(null, "USER"); current.setGithubId("42"); current.setEmail("bound@example.test");
+        when(users.getUserByGithubId("42")).thenReturn(current);
+        when(users.getUserWithRolesAndPermissions(1L)).thenReturn(current);
+        request.setRequestURI("/api/applications");
+        filter.doFilter(request, response, chain);
+        assertEquals(403, response.getStatus());
+        current.setEmailBoundAt(java.time.LocalDateTime.now());
+        request = newRequestWithSession(); request.setRequestURI("/api/applications"); response = new MockHttpServletResponse();
+        filter.doFilter(request, response, chain);
+        verify(chain).doFilter(request, response);
+    }
+
     private void loginPassword() {
         User snapshot = user("hash-before", "SUPER_ADMIN");
         var auth = new UsernamePasswordAuthenticationToken(snapshot, null,

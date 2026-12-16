@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Layout, Menu, Typography, Space, Avatar, Dropdown, Button, Badge, Drawer, List, Tag, Empty, Modal, Grid } from 'antd';
 import { useNavigate, useLocation, Outlet } from 'react-router-dom';
 import {
@@ -29,6 +29,7 @@ import { announcementApi, type SystemAnnouncement } from '../services/announceme
 import type { DocMenuCategory } from '../services/docService';
 import { docApi } from '../services/docService';
 import ThemeSwitcher from '../components/ThemeSwitcher';
+import EmailBindingGate from '../components/EmailBindingGate';
 import type { User, Menu as UserMenu } from '../services/userService';
 
 const { Header, Sider, Content } = Layout;
@@ -63,18 +64,33 @@ const MainLayout: React.FC = () => {
     setOpenKeys(keys);
   };
 
+  const fetchUserInfo = useCallback(async () => {
+    setLoading(true);
+    try {
+      const result = await userApi.getCurrentUserInfo();
+      setUserInfo(result.data);
+    } catch (error) {
+      setUserInfo(null);
+      console.error('获取用户信息失败:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const canUseFeatures = !loading && userInfo !== null && !userInfo.emailBindingRequired;
+
   useEffect(() => {
-    const fetchUserInfo = async () => {
-      try {
-        const result = await userApi.getCurrentUserInfo();
-        setUserInfo(result.data);
-      } catch (error) {
-        console.error('获取用户信息失败:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-    
+    void fetchUserInfo();
+  }, [fetchUserInfo]);
+
+  useEffect(() => {
+    if (canUseFeatures && location.pathname === '/bind-email') {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [canUseFeatures, location.pathname, navigate]);
+
+  useEffect(() => {
+    if (!canUseFeatures) return;
     const fetchUnreadCount = async () => {
       try {
         const result = await activityApi.getUnreadCount();
@@ -86,7 +102,6 @@ const MainLayout: React.FC = () => {
       }
     };
     
-    fetchUserInfo();
     fetchUnreadCount();
     
     // 每30秒刷新一次未读消息数
@@ -102,10 +117,11 @@ const MainLayout: React.FC = () => {
       clearInterval(interval);
       window.removeEventListener('ciphergate-unread-refresh', handleUnreadCountRefresh);
     };
-  }, []);
+  }, [canUseFeatures]);
 
-  // 检查公告弹窗
+  // 邮箱绑定完成后再加载工作台附属数据。
   useEffect(() => {
+    if (!canUseFeatures) return;
     const checkAnnouncements = async () => {
       try {
         const result = await announcementApi.getActiveAnnouncements();
@@ -138,7 +154,7 @@ const MainLayout: React.FC = () => {
       }
     };
     fetchDocMenu();
-  }, []);
+  }, [canUseFeatures]);
 
   const handleLogout = async () => {
     try {
@@ -613,6 +629,23 @@ const MainLayout: React.FC = () => {
         <SafetyOutlined spin style={{ fontSize: 48, color: '#1890ff' }} />
       </div>
     );
+  }
+
+  if (!userInfo) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+        <Empty description="暂时无法获取账号信息">
+          <Space>
+            <Button type="primary" onClick={() => void fetchUserInfo()}>重试</Button>
+            <Button onClick={() => void handleLogout()}>退出登录</Button>
+          </Space>
+        </Empty>
+      </div>
+    );
+  }
+
+  if (userInfo.emailBindingRequired) {
+    return <EmailBindingGate onBound={() => void fetchUserInfo()} onLogout={() => void handleLogout()} />;
   }
 
   const sidebarMenuItems = userInfo?.menus ? generateSidebarMenus(userInfo.menus) : [];

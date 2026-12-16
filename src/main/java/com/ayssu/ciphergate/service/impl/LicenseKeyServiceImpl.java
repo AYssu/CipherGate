@@ -427,7 +427,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         }
         if (dto.getExpiresAt() != null) {
             LocalDateTime now = LocalDateTime.now();
-            licenseKey.setExpiresAt(dto.getExpiresAt());
+            licenseKey.setExpiresAt(com.ayssu.ciphergate.util.PermanentMembershipPolicy.cap(dto.getExpiresAt()));
             if (licenseKey.getStatus() != null && licenseKey.getStatus() != 4) {
                 licenseKey.setStatus(dto.getExpiresAt().isAfter(now) ? 2 : 3);
             }
@@ -762,7 +762,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 String expiresStr = getCellStringValue(sheet, i, 8);
                 if (StringUtils.hasText(expiresStr)) {
                     try {
-                        lk.setExpiresAt(LocalDateTime.parse(expiresStr.trim(), DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+                        lk.setExpiresAt(com.ayssu.ciphergate.util.PermanentMembershipPolicy.cap(LocalDateTime.parse(expiresStr.trim(), DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))));
                     } catch (Exception e) {
                         failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "到期时间格式必须为 yyyy-MM-dd HH:mm:ss: " + expiresStr));
                         continue;
@@ -1149,7 +1149,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 base = now;
             }
             LocalDateTime newExp = plusDurationOnBase(base, dv, dto.getDurationUnit());
-            key.setExpiresAt(newExp);
+            key.setExpiresAt(com.ayssu.ciphergate.util.PermanentMembershipPolicy.cap(newExp));
             if (key.getStatus() != null && key.getStatus() == 3 && newExp.isAfter(now)) {
                 key.setStatus(2);
             }
@@ -1205,8 +1205,9 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 result.getFailures().add(new LicenseBatchAddTimeFailItem(id, key.getKeyCode(), "该卡密无到期时间，无法扣时"));
                 continue;
             }
-            LocalDateTime newExp = minusDurationOnBase(key.getExpiresAt(), dv, dto.getDurationUnit());
-            key.setExpiresAt(newExp);
+            LocalDateTime newExp = minusDurationOnBase(
+                    com.ayssu.ciphergate.util.PermanentMembershipPolicy.cap(key.getExpiresAt()), dv, dto.getDurationUnit());
+            key.setExpiresAt(com.ayssu.ciphergate.util.PermanentMembershipPolicy.cap(newExp));
             if (newExp.isAfter(now)) {
                 key.setStatus(2);
             } else {

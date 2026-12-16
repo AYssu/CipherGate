@@ -18,10 +18,13 @@ public class PublicLicenseQueryResponse {
     @Schema(description = "已兑换为用户会员的时间；有值时卡密不能再使用")
     private LocalDateTime redeemedAt;
 
-    @Schema(description = "到期时间；永久卡为空")
+    @Schema(description = "是否永久：未兑换，且满足卡类型为 PERMANENT 或到期时间在 2099 年及以后")
+    private Boolean permanent;
+
+    @Schema(description = "到期时间；未激活且未设置固定到期时间时为空，永久到期上限为 2099-12-12 23:59:59")
     private LocalDateTime expiresAt;
 
-    @Schema(description = "剩余秒数；永久卡为 -1", example = "3600")
+    @Schema(description = "剩余秒数；永久卡为 -1，未激活且无到期时间的非永久卡为空，其他情况最小为 0", example = "3600")
     private Long remainingSeconds;
 
     @Schema(description = "是否绑定设备", example = "true")

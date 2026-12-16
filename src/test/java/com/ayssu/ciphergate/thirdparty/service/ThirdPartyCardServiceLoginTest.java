@@ -138,8 +138,84 @@ class ThirdPartyCardServiceLoginTest {
         verifyNoInteractions(heartbeat, events);
     }
 
+    @Test
+    void permanentCardReceivesCanonicalExpiryOnlyWhenActivated() {
+        LicenseKey card = prepareUnactivatedCard("PERMANENT");
+        assertNull(card.getExpiresAt());
+
+        var response = service.login(1L, request, "192.0.2.1");
+
+        LocalDateTime expected = LocalDateTime.of(2099, 12, 12, 23, 59, 59);
+        assertEquals(expected, response.getExpiresAt());
+        assertEquals(expected, card.getExpiresAt());
+        assertNotNull(card.getFirstUsedAt());
+        verify(cards).updateById(card);
+        verify(heartbeat).storeToken(eq(1L), eq(11L), eq(card.getKeyCode()),
+                eq("test-device"), eq(expected), eq(60));
+    }
+
+    @Test
+    void permanentCardTypeTakesPriorityOverAccidentallyStoredDurationUnit() {
+        LicenseKey card = prepareUnactivatedCard("PERMANENT");
+        card.setDurationUnit("DAY");
+        card.setDurationValue(1);
+
+        var response = service.login(1L, request, "192.0.2.1");
+
+        assertEquals(LocalDateTime.of(2099, 12, 12, 23, 59, 59), response.getExpiresAt());
+    }
+
+    @Test
+    void alreadyActivatedFarFutureExpiryIsCappedBeforeResponseAndHeartbeat() {
+        LicenseKey card = preparePaidCard();
+        card.setKeyType("PERMANENT");
+        card.setExpiresAt(LocalDateTime.of(2126, 1, 1, 0, 0));
+        LocalDateTime activatedAt = card.getFirstUsedAt();
+
+        var response = service.login(1L, request, "192.0.2.1");
+
+        LocalDateTime expected = LocalDateTime.of(2099, 12, 12, 23, 59, 59);
+        assertEquals(expected, response.getExpiresAt());
+        assertEquals(expected, card.getExpiresAt());
+        assertEquals(activatedAt, card.getFirstUsedAt());
+        verify(heartbeat).storeToken(eq(1L), eq(11L), eq(card.getKeyCode()),
+                eq("test-device"), eq(expected), eq(60));
+    }
+
+    @Test
+    void earlierExplicitExpiryRemainsUnchangedWhenPermanentCardIsActivated() {
+        LicenseKey card = prepareUnactivatedCard("PERMANENT");
+        LocalDateTime expected = LocalDateTime.of(2035, 6, 1, 12, 0);
+        card.setExpiresAt(expected);
+
+        assertEquals(expected, service.login(1L, request, "192.0.2.1").getExpiresAt());
+    }
+
+    @Test
+    void ordinaryDurationCardStillStartsItsDurationAtActivation() {
+        LicenseKey card = prepareUnactivatedCard("DAY");
+        card.setDurationUnit("DAY");
+        card.setDurationValue(2);
+        LocalDateTime earliestExpiry = LocalDateTime.now().plusDays(2);
+
+        var response = service.login(1L, request, "192.0.2.1");
+
+        assertFalse(response.getExpiresAt().isBefore(earliestExpiry));
+        assertFalse(response.getExpiresAt().isAfter(LocalDateTime.now().plusDays(2)));
+        assertEquals(response.getExpiresAt(), card.getExpiresAt());
+    }
+
+    private LicenseKey prepareUnactivatedCard(String type) {
+        LicenseKey card = preparePaidCard();
+        card.setKeyType(type);
+        card.setStatus(1);
+        card.setFirstUsedAt(null);
+        card.setExpiresAt(null);
+        return card;
+    }
+
     @SuppressWarnings("unchecked")
-    private void preparePaidCard() {
+    private LicenseKey preparePaidCard() {
         app.setBusinessModel(1);
         request.setCardCode("TEST-CARD-NOT-REAL");
         LicenseKey card = new LicenseKey();
@@ -151,5 +227,6 @@ class ThirdPartyCardServiceLoginTest {
         card.setFirstUsedAt(LocalDateTime.now().minusDays(1));
         card.setExpiresAt(LocalDateTime.now().plusDays(1));
         when(cards.selectOne(any(LambdaQueryWrapper.class))).thenReturn(card);
+        return card;
     }
 }

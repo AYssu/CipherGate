@@ -62,7 +62,7 @@ test('only one purchase can be pending and postponing payment preserves its orde
   await expect(buy.first()).toBeEnabled();
   expect(submissions).toBe(1);
   await page.setViewportSize({ width: 320, height: 740 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath('recharge-mobile.png'), fullPage: true });
 });
 

@@ -309,3 +309,18 @@ test('footer links only configured site records to official query services', asy
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+for (const permanent of [false, true]) test(`card query distinguishes unactivated regular and permanent cards: ${permanent}`, async ({ page }) => {
+  await mock(page);
+  await page.route('**/api/public/license/query-remaining', route => route.fulfill({ json: envelope({
+    keyCodeMasked: 'ABCD****1234', status: 1, permanent, remainingSeconds: permanent ? -1 : null,
+    boundDevice: false, boundIp: false, unbindCount: 0, unbindLimit: 0, unbindRemaining: -1,
+  }) }));
+  await page.goto('/license?id=12');
+  await page.getByLabel('卡密', { exact: true }).fill('abcd1234');
+  await page.getByLabel('查询验证码', { exact: true }).fill('12345');
+  await page.getByRole('button', { name: /查\s*询$/ }).click();
+  await expect(page.getByText('ABCD****1234', { exact: true })).toBeVisible();
+  await expect(page.getByText(permanent ? '永久' : '尚未激活', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(permanent ? '尚未激活' : '永久', { exact: true })).toHaveCount(0);
+});

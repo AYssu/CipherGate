@@ -9,6 +9,9 @@ import lombok.Data;
 @Schema(description = "按应用筛选「未到期会员」并批量加/扣时")
 public class AppUserAppNotExpiredDurationDTO {
 
+    @Schema(description = "是否发送邮件通知，默认不发送")
+    private boolean notifyEmail;
+
     @NotNull(message = "appId 不能为空")
     @Schema(description = "应用ID", requiredMode = Schema.RequiredMode.REQUIRED)
     private Long appId;

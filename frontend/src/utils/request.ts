@@ -5,6 +5,7 @@ import { message } from 'antd';
 
 // 防止 401 弹窗重复弹出
 let isRedirectingToLogin = false;
+let isRedirectingToEmailBinding = false;
 
 // 创建 axios 实例
 const request = axios.create({
@@ -34,6 +35,13 @@ request.interceptors.response.use(
     catch (error) { message.error(getErrorMessage(error, '请求失败')); return Promise.reject(error); }
   },
   (error) => {
+    if (error.response?.status === 403 && error.response?.data?.reason === 'EMAIL_BINDING_REQUIRED') {
+      if (window.location.pathname !== '/bind-email' && !isRedirectingToEmailBinding) {
+        isRedirectingToEmailBinding = true;
+        window.location.replace('/bind-email');
+      }
+      return Promise.reject(error);
+    }
     const failure = toApiError(error);
     if (error.response?.status === 401 && shouldExpireSession(error.config?.url, 'admin')) {
       if (!isRedirectingToLogin) {

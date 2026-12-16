@@ -214,6 +214,7 @@ public class ThirdPartyRechargeServiceImpl implements ThirdPartyRechargeService 
                     currentBase = currentNow;
                 }
                 LocalDateTime currentAfter = currentBase.plus(dto.getDays(), ChronoUnit.DAYS);
+                currentAfter = com.ayssu.ciphergate.util.PermanentMembershipPolicy.cap(currentAfter);
                 currentUser.setMemberExpiresAt(currentAfter);
                 currentUser.setUpdatedAt(currentNow);
                 appUserMapper.updateById(currentUser);

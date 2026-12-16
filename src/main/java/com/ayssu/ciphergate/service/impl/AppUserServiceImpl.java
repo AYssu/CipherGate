@@ -26,6 +26,7 @@ import com.ayssu.ciphergate.mapper.AppUserTrialMapper;
 import com.ayssu.ciphergate.mapper.ApplicationMapper;
 import com.ayssu.ciphergate.mapper.UserMapper;
 import com.ayssu.ciphergate.service.AppUserService;
+import com.ayssu.ciphergate.service.AppUserAdminNotificationService;
 import com.ayssu.ciphergate.service.AppUserPresenceService;
 import com.ayssu.ciphergate.service.GeoIpService;
 import com.ayssu.ciphergate.service.SystemMessageService;
@@ -33,7 +34,9 @@ import com.ayssu.ciphergate.service.UserMembershipService;
 import com.ayssu.ciphergate.thirdparty.ws.service.AppUserWsPresenceRegistry;
 import com.ayssu.ciphergate.thirdparty.ws.service.AppUserWsSessionKickService;
 import com.ayssu.ciphergate.util.SecurityUtils;
+import com.ayssu.ciphergate.util.PermanentMembershipPolicy;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.ayssu.ciphergate.util.IdPageQuery;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +45,8 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
@@ -61,6 +66,7 @@ import java.util.List;
 public class AppUserServiceImpl implements AppUserService {
     
     private final AppUserMapper appUserMapper;
+    private final AppUserAdminNotificationService adminNotificationService;
     private final AppUserPresenceService appUserPresenceService;
     private final AppUserBindingMapper appUserBindingMapper;
     private final AppUserTrialMapper appUserTrialMapper;
@@ -111,8 +117,9 @@ public class AppUserServiceImpl implements AppUserService {
             String s = queryDTO.getMemberStatus().trim().toUpperCase();
             LocalDateTime now = LocalDateTime.now();
             switch (s) {
-                case "ACTIVE" -> wrapper.gt(AppUser::getMemberExpiresAt, now);
-                case "PERMANENT" -> wrapper.ge(AppUser::getMemberExpiresAt, LocalDateTime.of(2099, 1, 1, 0, 0));
+                case "ACTIVE" -> wrapper.gt(AppUser::getMemberExpiresAt, now)
+                        .lt(AppUser::getMemberExpiresAt, PermanentMembershipPolicy.START);
+                case "PERMANENT" -> wrapper.ge(AppUser::getMemberExpiresAt, PermanentMembershipPolicy.START);
                 case "EXPIRED" -> wrapper.isNotNull(AppUser::getMemberExpiresAt).le(AppUser::getMemberExpiresAt, now);
                 case "NONE" -> wrapper.isNull(AppUser::getMemberExpiresAt);
                 default -> {
@@ -310,6 +317,7 @@ public class AppUserServiceImpl implements AppUserService {
         
         AppUser appUser = new AppUser();
         BeanUtils.copyProperties(dto, appUser);
+        appUser.setMemberExpiresAt(PermanentMembershipPolicy.cap(appUser.getMemberExpiresAt()));
         
         // 使用 Hutool BCrypt 加密密码
         if (StringUtils.hasText(dto.getPassword())) {
@@ -390,7 +398,7 @@ public class AppUserServiceImpl implements AppUserService {
             appUser.setSignature(dto.getSignature());
         }
         if (dto.getMemberExpiresAt() != null) {
-            appUser.setMemberExpiresAt(dto.getMemberExpiresAt());
+            appUser.setMemberExpiresAt(PermanentMembershipPolicy.cap(dto.getMemberExpiresAt()));
         }
         
         appUser.setUpdatedAt(LocalDateTime.now());
@@ -441,6 +449,12 @@ public class AppUserServiceImpl implements AppUserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void resetPassword(Long id, String newPassword, Long operatorId) {
+        resetPassword(id, newPassword, operatorId, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void resetPassword(Long id, String newPassword, Long operatorId, boolean notifyEmail) {
         AppUser appUser = appUserMapper.selectForUpdate(id);
         if (appUser == null || appUser.getDeleted() == 1) {
             throw new RuntimeException("用户不存在");
@@ -449,11 +463,13 @@ public class AppUserServiceImpl implements AppUserService {
         // 检查权限
         ensureAppUserRecordPermission(appUser, operatorId, AgentPermissionCodes.APP_USER_UPDATE, "无权限操作此用户");
         
+        validateNotification(appUser, notifyEmail);
+
         // 使用 Hutool BCrypt 加密并更新密码
         com.ayssu.ciphergate.util.PasswordPolicy.validate(newPassword);
         appUser.setPassword(BCrypt.hashpw(newPassword));
         appUser.setUpdatedAt(LocalDateTime.now());
-        appUserMapper.updateById(appUser);
+        persistAppUserChange(appUser, "PASSWORD_RESET", appUser.getMemberExpiresAt(), notifyEmail);
         
         log.info("重置用户密码成功: id={}, username={}, operatorId={}", 
                 id, appUser.getUsername(), operatorId);
@@ -801,6 +817,12 @@ public class AppUserServiceImpl implements AppUserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AppUser extendMemberByDays(Long id, int days, Long operatorId) {
+        return extendMemberByDays(id, days, operatorId, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AppUser extendMemberByDays(Long id, int days, Long operatorId, boolean notifyEmail) {
         if (days < 1) {
             throw new RuntimeException("延长天数至少为 1");
         }
@@ -809,16 +831,18 @@ public class AppUserServiceImpl implements AppUserService {
             throw new RuntimeException("用户不存在");
         }
         ensureAppUserRecordPermission(appUser, operatorId, AgentPermissionCodes.APP_USER_UPDATE, "无权限操作此用户");
+        validateNotification(appUser, notifyEmail);
+        LocalDateTime previousExpiresAt = appUser.getMemberExpiresAt();
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime base = appUser.getMemberExpiresAt();
+        LocalDateTime base = PermanentMembershipPolicy.cap(appUser.getMemberExpiresAt());
         if (base == null || base.isBefore(now) || base.isEqual(now)) {
             base = now;
         }
         LocalDateTime newExp = base.plus(days, ChronoUnit.DAYS);
-        appUser.setMemberExpiresAt(newExp);
+        appUser.setMemberExpiresAt(PermanentMembershipPolicy.cap(newExp));
         appUser.setUpdatedAt(now);
-        appUserMapper.updateById(appUser);
-        log.info("延长会员: userId={}, days={}, newExpiresAt={}, operatorId={}", id, days, newExp, operatorId);
+        persistAppUserChange(appUser, "MEMBERSHIP_EXTENDED", previousExpiresAt, notifyEmail);
+        log.info("延长会员: userId={}, days={}, newExpiresAt={}, operatorId={}", id, days, appUser.getMemberExpiresAt(), operatorId);
         fillRelatedInfo(appUser);
         return appUser;
     }
@@ -834,9 +858,11 @@ public class AppUserServiceImpl implements AppUserService {
             throw new RuntimeException("用户不存在");
         }
         ensureAppUserRecordPermission(appUser, operatorId, AgentPermissionCodes.APP_USER_UPDATE, "无权限操作此用户");
+        validateNotification(appUser, body.isNotifyEmail());
+        LocalDateTime previousExpiresAt = appUser.getMemberExpiresAt();
 
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime base = appUser.getMemberExpiresAt();
+        LocalDateTime base = PermanentMembershipPolicy.cap(appUser.getMemberExpiresAt());
         if (base == null || !base.isAfter(now)) {
             base = now;
         }
@@ -846,7 +872,7 @@ public class AppUserServiceImpl implements AppUserService {
         int amount = amountObj == null ? 0 : amountObj;
 
         LocalDateTime newExp = switch (unit) {
-            case "PERMANENT" -> LocalDateTime.of(2099, 12, 31, 23, 59, 59);
+            case "PERMANENT" -> PermanentMembershipPolicy.EXPIRES_AT;
             case "MINUTE" -> base.plusMinutes(requirePositiveAmount(amount, "分钟"));
             case "HOUR" -> base.plusHours(requirePositiveAmount(amount, "小时"));
             case "DAY" -> base.plusDays(requirePositiveAmount(amount, "天"));
@@ -856,11 +882,11 @@ public class AppUserServiceImpl implements AppUserService {
             default -> throw new RuntimeException("不支持的单位: " + unit);
         };
 
-        appUser.setMemberExpiresAt(newExp);
+        appUser.setMemberExpiresAt(PermanentMembershipPolicy.cap(newExp));
         appUser.setUpdatedAt(now);
-        appUserMapper.updateById(appUser);
+        persistAppUserChange(appUser, "MEMBERSHIP_EXTENDED", previousExpiresAt, body.isNotifyEmail());
         log.info("按单位延长会员: userId={}, unit={}, amount={}, newExpiresAt={}, operatorId={}",
-                id, unit, amountObj, newExp, operatorId);
+                id, unit, amountObj, appUser.getMemberExpiresAt(), operatorId);
         fillRelatedInfo(appUser);
         return appUser;
     }
@@ -881,7 +907,7 @@ public class AppUserServiceImpl implements AppUserService {
             if (!allowPermanent) {
                 throw new RuntimeException("永久不支持");
             }
-            return LocalDateTime.of(2099, 12, 31, 23, 59, 59);
+            return PermanentMembershipPolicy.EXPIRES_AT;
         }
         if (amount < 1) {
             throw new RuntimeException("数值至少为 1");
@@ -922,15 +948,23 @@ public class AppUserServiceImpl implements AppUserService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public AppUser setMemberExpiresAt(Long id, LocalDateTime memberExpiresAt, Long operatorId) {
+        return setMemberExpiresAt(id, memberExpiresAt, operatorId, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public AppUser setMemberExpiresAt(Long id, LocalDateTime memberExpiresAt, Long operatorId, boolean notifyEmail) {
         AppUser appUser = appUserMapper.selectForUpdate(id);
         if (appUser == null || appUser.getDeleted() == 1) {
             throw new RuntimeException("用户不存在");
         }
         ensureAppUserRecordPermission(appUser, operatorId, AgentPermissionCodes.APP_USER_UPDATE, "无权限操作此用户");
-        appUser.setMemberExpiresAt(memberExpiresAt);
+        validateNotification(appUser, notifyEmail);
+        LocalDateTime previousExpiresAt = appUser.getMemberExpiresAt();
+        appUser.setMemberExpiresAt(PermanentMembershipPolicy.cap(memberExpiresAt));
         appUser.setUpdatedAt(LocalDateTime.now());
-        appUserMapper.updateById(appUser);
-        log.info("设置会员到期: userId={}, memberExpiresAt={}, operatorId={}", id, memberExpiresAt, operatorId);
+        persistAppUserChange(appUser, "MEMBERSHIP_UPDATED", previousExpiresAt, notifyEmail);
+        log.info("设置会员到期: userId={}, memberExpiresAt={}, operatorId={}", id, appUser.getMemberExpiresAt(), operatorId);
         fillRelatedInfo(appUser);
         return appUser;
     }
@@ -961,14 +995,16 @@ public class AppUserServiceImpl implements AppUserService {
                     continue;
                 }
                 ensureAppUserRecordPermission(appUser, operatorId, AgentPermissionCodes.APP_USER_UPDATE, "无权限操作此用户");
-                LocalDateTime base = appUser.getMemberExpiresAt();
+                validateNotification(appUser, dto.isNotifyEmail());
+                LocalDateTime previousExpiresAt = appUser.getMemberExpiresAt();
+                LocalDateTime base = PermanentMembershipPolicy.cap(appUser.getMemberExpiresAt());
                 if (base == null || !base.isAfter(now)) {
                     base = now;
                 }
                 LocalDateTime newExp = base.plus(days, ChronoUnit.DAYS);
-                appUser.setMemberExpiresAt(newExp);
+                appUser.setMemberExpiresAt(PermanentMembershipPolicy.cap(newExp));
                 appUser.setUpdatedAt(now);
-                appUserMapper.updateById(appUser);
+                persistAppUserChange(appUser, "MEMBERSHIP_EXTENDED", previousExpiresAt, dto.isNotifyEmail());
                 success++;
             } catch (Exception e) {
                 String reason = e.getMessage() != null ? e.getMessage() : "操作失败";
@@ -1021,13 +1057,15 @@ public class AppUserServiceImpl implements AppUserService {
                     continue;
                 }
                 ensureAppUserRecordPermission(appUser, operatorId, AgentPermissionCodes.APP_USER_UPDATE, "无权限操作此用户");
+                validateNotification(appUser, dto.isNotifyEmail());
+                LocalDateTime previousExpiresAt = appUser.getMemberExpiresAt();
 
-                LocalDateTime base = appUser.getMemberExpiresAt();
+                LocalDateTime base = PermanentMembershipPolicy.cap(appUser.getMemberExpiresAt());
                 if (base == null || !base.isAfter(now)) {
                     base = now;
                 }
                 LocalDateTime newExp = switch (unit) {
-                    case "PERMANENT" -> LocalDateTime.of(2099, 12, 31, 23, 59, 59);
+                    case "PERMANENT" -> PermanentMembershipPolicy.EXPIRES_AT;
                     case "MINUTE" -> base.plusMinutes(amount);
                     case "HOUR" -> base.plusHours(amount);
                     case "DAY" -> base.plusDays(amount);
@@ -1036,9 +1074,9 @@ public class AppUserServiceImpl implements AppUserService {
                     case "YEAR" -> base.plusYears(amount);
                     default -> throw new RuntimeException("不支持的单位: " + unit);
                 };
-                appUser.setMemberExpiresAt(newExp);
+                appUser.setMemberExpiresAt(PermanentMembershipPolicy.cap(newExp));
                 appUser.setUpdatedAt(now);
-                appUserMapper.updateById(appUser);
+                persistAppUserChange(appUser, "MEMBERSHIP_EXTENDED", previousExpiresAt, dto.isNotifyEmail());
                 success++;
             } catch (Exception e) {
                 String reason = e.getMessage() != null ? e.getMessage() : "操作失败";
@@ -1083,15 +1121,17 @@ public class AppUserServiceImpl implements AppUserService {
                     continue;
                 }
                 ensureAppUserRecordPermission(appUser, operatorId, AgentPermissionCodes.APP_USER_UPDATE, "无权限操作此用户");
+                validateNotification(appUser, dto.isNotifyEmail());
+                LocalDateTime previousExpiresAt = appUser.getMemberExpiresAt();
                 LocalDateTime exp = appUser.getMemberExpiresAt();
                 if (exp == null) {
                     result.getFailures().add(new AppUserBatchExtendMemberFailItem(id, appUser.getUsername(), "该用户未开通会员"));
                     continue;
                 }
-                LocalDateTime newExp = minusByUnit(exp, dto.getUnit(), amount);
-                appUser.setMemberExpiresAt(newExp);
+                LocalDateTime newExp = minusByUnit(PermanentMembershipPolicy.cap(exp), dto.getUnit(), amount);
+                appUser.setMemberExpiresAt(PermanentMembershipPolicy.cap(newExp));
                 appUser.setUpdatedAt(now);
-                appUserMapper.updateById(appUser);
+                persistAppUserChange(appUser, "MEMBERSHIP_REDUCED", previousExpiresAt, dto.isNotifyEmail());
                 success++;
             } catch (Exception e) {
                 String reason = e.getMessage() != null ? e.getMessage() : "操作失败";
@@ -1208,18 +1248,13 @@ public class AppUserServiceImpl implements AppUserService {
             throw new RuntimeException("appId 不能为空");
         }
         LocalDateTime now = LocalDateTime.now();
-        ensureAppUserListPermission(dto.getAppId(), operatorId, "无权限操作此应用的终端用户");
 
         int amount = dto.getAmount() == null ? 0 : dto.getAmount();
         if (amount < 1) {
             throw new RuntimeException("数值至少为 1");
         }
 
-        List<AppUser> list = appUserMapper.selectList(new LambdaQueryWrapper<AppUser>()
-                .eq(AppUser::getAppId, dto.getAppId())
-                .eq(AppUser::getDeleted, 0)
-                .gt(AppUser::getMemberExpiresAt, now)
-                .select(AppUser::getId, AppUser::getUsername, AppUser::getMemberExpiresAt).last("FOR UPDATE"));
+        List<AppUser> list = selectNotExpiredUsersForUpdate(dto.getAppId(), operatorId, now);
 
         AppUserBatchExtendMemberResultDTO result = new AppUserBatchExtendMemberResultDTO();
         result.setFailures(new ArrayList<>());
@@ -1227,12 +1262,14 @@ public class AppUserServiceImpl implements AppUserService {
         for (AppUser u : list) {
             if (u == null || u.getId() == null) continue;
             try {
+                ensureAppUserRecordPermission(u, operatorId, AgentPermissionCodes.APP_USER_UPDATE, "无权限操作此用户");
+                validateNotification(u, dto.isNotifyEmail());
                 LocalDateTime exp = u.getMemberExpiresAt();
-                if (exp == null || !exp.isAfter(now)) continue;
+                if (exp == null || !exp.isAfter(now) || PermanentMembershipPolicy.isPermanent(exp)) continue;
                 LocalDateTime newExp = plusByUnit(exp, dto.getUnit(), amount, false);
-                u.setMemberExpiresAt(newExp);
+                u.setMemberExpiresAt(PermanentMembershipPolicy.cap(newExp));
                 u.setUpdatedAt(now);
-                appUserMapper.updateById(u);
+                persistAppUserChange(u, "MEMBERSHIP_EXTENDED", exp, dto.isNotifyEmail());
                 success++;
             } catch (Exception e) {
                 String reason = e.getMessage() != null ? e.getMessage() : "操作失败";
@@ -1251,18 +1288,13 @@ public class AppUserServiceImpl implements AppUserService {
             throw new RuntimeException("appId 不能为空");
         }
         LocalDateTime now = LocalDateTime.now();
-        ensureAppUserListPermission(dto.getAppId(), operatorId, "无权限操作此应用的终端用户");
 
         int amount = dto.getAmount() == null ? 0 : dto.getAmount();
         if (amount < 1) {
             throw new RuntimeException("数值至少为 1");
         }
 
-        List<AppUser> list = appUserMapper.selectList(new LambdaQueryWrapper<AppUser>()
-                .eq(AppUser::getAppId, dto.getAppId())
-                .eq(AppUser::getDeleted, 0)
-                .gt(AppUser::getMemberExpiresAt, now)
-                .select(AppUser::getId, AppUser::getUsername, AppUser::getMemberExpiresAt).last("FOR UPDATE"));
+        List<AppUser> list = selectNotExpiredUsersForUpdate(dto.getAppId(), operatorId, now);
 
         AppUserBatchExtendMemberResultDTO result = new AppUserBatchExtendMemberResultDTO();
         result.setFailures(new ArrayList<>());
@@ -1270,12 +1302,14 @@ public class AppUserServiceImpl implements AppUserService {
         for (AppUser u : list) {
             if (u == null || u.getId() == null) continue;
             try {
+                ensureAppUserRecordPermission(u, operatorId, AgentPermissionCodes.APP_USER_UPDATE, "无权限操作此用户");
+                validateNotification(u, dto.isNotifyEmail());
                 LocalDateTime exp = u.getMemberExpiresAt();
-                if (exp == null || !exp.isAfter(now)) continue;
+                if (exp == null || !exp.isAfter(now) || PermanentMembershipPolicy.isPermanent(exp)) continue;
                 LocalDateTime newExp = minusByUnit(exp, dto.getUnit(), amount);
-                u.setMemberExpiresAt(newExp);
+                u.setMemberExpiresAt(PermanentMembershipPolicy.cap(newExp));
                 u.setUpdatedAt(now);
-                appUserMapper.updateById(u);
+                persistAppUserChange(u, "MEMBERSHIP_REDUCED", exp, dto.isNotifyEmail());
                 success++;
             } catch (Exception e) {
                 String reason = e.getMessage() != null ? e.getMessage() : "操作失败";
@@ -1285,6 +1319,64 @@ public class AppUserServiceImpl implements AppUserService {
         result.setSuccessCount(success);
         result.setFailCount(result.getFailures().size());
         return result;
+    }
+
+    private List<AppUser> selectNotExpiredUsersForUpdate(Long appId, Long operatorId, LocalDateTime now) {
+        AppAgent agent = ensureAppUserPermission(appId, operatorId, AgentPermissionCodes.APP_USER_UPDATE,
+                "无权限操作此应用的终端用户");
+        LambdaQueryWrapper<AppUser> query = new LambdaQueryWrapper<AppUser>()
+                .eq(AppUser::getAppId, appId)
+                .eq(AppUser::getDeleted, 0)
+                .gt(AppUser::getMemberExpiresAt, now)
+                .lt(AppUser::getMemberExpiresAt, PermanentMembershipPolicy.START);
+        if (agent != null && !agentAuthorizationService.isScopeAllInApp(agent)
+                && !hasAgentPermission(agent, AgentPermissionCodes.APP_USER_VIEW_ALL)) {
+            query.eq(AppUser::getAgentId, agent.getId());
+        }
+        return appUserMapper.selectList(query.last("FOR UPDATE"));
+    }
+
+    private void validateNotification(AppUser appUser, boolean enabled) {
+        if (enabled) {
+            adminNotificationService.validate(appUser, true);
+        }
+    }
+
+    /** Keep each batch item's mutation and notification together on partial failure. */
+    private void persistAppUserChange(AppUser appUser, String action, LocalDateTime before, boolean notifyEmail) {
+        TransactionStatus transaction = TransactionSynchronizationManager.isActualTransactionActive()
+                ? TransactionAspectSupport.currentTransactionStatus() : null;
+        Object savepoint = transaction != null ? transaction.createSavepoint() : null;
+        try {
+            LambdaUpdateWrapper<AppUser> update = new LambdaUpdateWrapper<AppUser>()
+                    .eq(AppUser::getId, appUser.getId())
+                    .eq(AppUser::getDeleted, 0)
+                    .set(AppUser::getMemberExpiresAt, appUser.getMemberExpiresAt())
+                    .set(AppUser::getUpdatedAt, appUser.getUpdatedAt());
+            if ("PASSWORD_RESET".equals(action)) {
+                update.set(AppUser::getPassword, appUser.getPassword());
+            }
+            if (appUserMapper.update(null, update) != 1) {
+                throw new IllegalStateException("用户更新失败，请刷新后重试");
+            }
+            if (notifyEmail) {
+                adminNotificationService.enqueue(appUser, action, before, appUser.getMemberExpiresAt(), true);
+            }
+            if (savepoint != null) {
+                transaction.releaseSavepoint(savepoint);
+            }
+        } catch (RuntimeException failure) {
+            if (savepoint != null) {
+                try {
+                    transaction.rollbackToSavepoint(savepoint);
+                    transaction.releaseSavepoint(savepoint);
+                } catch (RuntimeException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                    transaction.setRollbackOnly();
+                }
+            }
+            throw failure;
+        }
     }
 
     /**
