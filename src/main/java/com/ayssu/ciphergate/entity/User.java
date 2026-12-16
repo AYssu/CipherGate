@@ -20,6 +20,14 @@ public class User implements Serializable {
     private String login;
     private String name;
     private String email;
+
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private LocalDateTime emailBoundAt;
+
+    public boolean isEmailBindingRequired() {
+        return githubId != null && !githubId.isBlank()
+                && (emailBoundAt == null || !com.ayssu.ciphergate.service.AppUserAdminNotificationService.validEmail(email));
+    }
     private String avatarUrl;
     private String accessToken;
 

@@ -10,6 +10,9 @@ import lombok.Data;
 @Schema(description = "管理员延长会员天数（在「当前时间」与「原到期时间」中较晚者基础上累加）")
 public class ExtendMemberDaysDTO {
 
+    @Schema(description = "是否发送邮件通知，默认不发送")
+    private boolean notifyEmail;
+
     @NotNull
     @Min(1)
     @Max(36500)

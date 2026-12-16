@@ -15,6 +15,7 @@ import com.ayssu.ciphergate.dto.AppUserQueryDTO;
 import com.ayssu.ciphergate.dto.ExtendMemberDaysDTO;
 import com.ayssu.ciphergate.dto.ExtendMemberDurationDTO;
 import com.ayssu.ciphergate.dto.MemberExpiresAtDTO;
+import com.ayssu.ciphergate.dto.ResetAppUserPasswordDTO;
 import com.ayssu.ciphergate.entity.AppUser;
 import com.ayssu.ciphergate.entity.AppUserBinding;
 import com.ayssu.ciphergate.entity.User;
@@ -145,15 +146,15 @@ public class AppUserController {
     @Operation(summary = "重置用户密码")
     public Result<Void> resetPassword(
             @PathVariable Long id,
-            @RequestBody Map<String, String> request) {
+            @Valid @RequestBody ResetAppUserPasswordDTO request) {
         try {
-            String newPassword = request.get("newPassword");
+            String newPassword = request.getNewPassword();
             if (newPassword == null || newPassword.trim().isEmpty()) {
                 return Result.error("新密码不能为空");
             }
             
             User currentUser = getCurrentUser();
-            appUserService.resetPassword(id, newPassword, currentUser.getId());
+            appUserService.resetPassword(id, newPassword, currentUser.getId(), request.isNotifyEmail());
             return Result.success("密码重置成功", null);
         } catch (Exception e) {
             log.error("重置用户密码失败: id={}", id, e);
@@ -247,7 +248,7 @@ public class AppUserController {
             @Valid @RequestBody ExtendMemberDaysDTO body) {
         try {
             User currentUser = getCurrentUser();
-            AppUser updated = appUserService.extendMemberByDays(id, body.getDays(), currentUser.getId());
+            AppUser updated = appUserService.extendMemberByDays(id, body.getDays(), currentUser.getId(), body.isNotifyEmail());
             return Result.success("延长成功", updated);
         } catch (Exception e) {
             log.error("延长会员失败: id={}", id, e);
@@ -283,7 +284,7 @@ public class AppUserController {
             User currentUser = getCurrentUser();
             AppUser updated = appUserService.setMemberExpiresAt(id,
                     body != null ? body.getMemberExpiresAt() : null,
-                    currentUser.getId());
+                    currentUser.getId(), body != null && body.isNotifyEmail());
             return Result.success("保存成功", updated);
         } catch (Exception e) {
             log.error("设置会员到期失败: id={}", id, e);

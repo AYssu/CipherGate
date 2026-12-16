@@ -1,6 +1,7 @@
 package com.ayssu.ciphergate.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.ayssu.ciphergate.entity.User;
 import com.ayssu.ciphergate.entity.Permission;
@@ -57,15 +58,11 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         User existingUser = getUserByGithubId(githubId);
         
         if (existingUser != null) {
-            // 更新现有用户
-            existingUser.setLogin(login);
-            existingUser.setName(name);
-            existingUser.setEmail(email);
-            existingUser.setAvatarUrl(avatarUrl);
-            existingUser.setAccessToken(accessToken);
-            existingUser.setUpdatedAt(LocalDateTime.now());
-            updateById(existingUser);
-            return existingUser;
+            // OAuth refresh owns display/login fields only. Never overwrite a verified mailbox.
+            userMapper.update(null, new LambdaUpdateWrapper<User>().eq(User::getId, existingUser.getId())
+                    .set(User::getLogin, login).set(User::getName, name).set(User::getAvatarUrl, avatarUrl)
+                    .set(User::getAccessToken, accessToken).set(User::getUpdatedAt, LocalDateTime.now()));
+            return userMapper.selectById(existingUser.getId());
         } else {
             // 创建新用户
             User newUser = new User();
@@ -95,11 +92,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
     @Override
     public void updateLastLoginTime(Long userId) {
-        User user = getById(userId);
-        if (user != null) {
-            user.setLastLoginAt(LocalDateTime.now());
-            updateById(user);
-        }
+        userMapper.update(null, new LambdaUpdateWrapper<User>().eq(User::getId, userId)
+                .set(User::getLastLoginAt, LocalDateTime.now()));
     }
     
     @Override
@@ -191,20 +185,12 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         if (existingUser != null) {
             log.info("找到现有用户: {}", existingUser);
             
-            // 更新最后登录时间和用户信息
-            existingUser.setLastLoginAt(LocalDateTime.now());
-            existingUser.setName(getStringAttribute(oauth2User, "name"));
-            existingUser.setEmail(getStringAttribute(oauth2User, "email"));
-            existingUser.setAvatarUrl(getStringAttribute(oauth2User, "avatar_url"));
-            existingUser.setUpdatedAt(LocalDateTime.now());
-            
-            log.info("更新用户信息: name={}, email={}, avatar_url={}", 
-                existingUser.getName(), 
-                existingUser.getEmail(), 
-                existingUser.getAvatarUrl());
-            
-            updateById(existingUser);
-            return existingUser;
+            LocalDateTime now = LocalDateTime.now();
+            userMapper.update(null, new LambdaUpdateWrapper<User>().eq(User::getId, existingUser.getId())
+                    .set(User::getLastLoginAt, now).set(User::getName, getStringAttribute(oauth2User, "name"))
+                    .set(User::getAvatarUrl, getStringAttribute(oauth2User, "avatar_url"))
+                    .set(User::getUpdatedAt, now));
+            return userMapper.selectById(existingUser.getId());
         } else {
             log.info("创建新用户");
             

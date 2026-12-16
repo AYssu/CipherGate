@@ -49,6 +49,8 @@ public interface AppUserService {
      * 重置用户密码
      */
     void resetPassword(Long id, String newPassword, Long operatorId);
+
+    void resetPassword(Long id, String newPassword, Long operatorId, boolean notifyEmail);
     
     /**
      * 封禁/解封用户
@@ -70,6 +72,8 @@ public interface AppUserService {
      */
     AppUser extendMemberByDays(Long id, int days, Long operatorId);
 
+    AppUser extendMemberByDays(Long id, int days, Long operatorId, boolean notifyEmail);
+
     /**
      * 按单位延长会员：MINUTE/HOUR/DAY/WEEK/MONTH/YEAR/PERMANENT
      */
@@ -79,6 +83,8 @@ public interface AppUserService {
      * 直接设置或清空会员到期时间（null 表示清空）
      */
     AppUser setMemberExpiresAt(Long id, LocalDateTime memberExpiresAt, Long operatorId);
+
+    AppUser setMemberExpiresAt(Long id, LocalDateTime memberExpiresAt, Long operatorId, boolean notifyEmail);
 
     /**
      * 批量延长会员天数（逐条处理，返回成功/失败明细）

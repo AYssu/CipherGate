@@ -75,7 +75,7 @@ public class AppUserLicenseRechargeService {
         if (amount <= 0) throw new IllegalArgumentException("卡密时长无效");
         String unit = StringUtils.hasText(key.getDurationUnit()) ? normalize(key.getDurationUnit()) : normalize(key.getKeyType());
         if ("CUSTOM".equals(unit)) throw new IllegalArgumentException("自定义时长卡必须设置时长单位");
-        LocalDateTime after = addDuration(base, amount, unit);
+        LocalDateTime after = com.ayssu.ciphergate.util.PermanentMembershipPolicy.cap(addDuration(base, amount, unit));
         if (after.getYear() > 9999) throw new IllegalArgumentException("充值后会员到期时间超出范围");
         String masked = code.length() <= 8 ? code.substring(0, Math.min(2, code.length())) + "****"
                 : code.substring(0, 4) + "****" + code.substring(code.length() - 4);

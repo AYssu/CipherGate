@@ -7,7 +7,8 @@ export interface PublicLicenseQueryResponse {
   status: number;
   redeemedAt?: string;
   expiresAt?: string;
-  remainingSeconds: number;
+  remainingSeconds?: number | null;
+  permanent?: boolean;
   boundDevice: boolean;
   boundIp: boolean;
   unbindCount: number;

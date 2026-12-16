@@ -71,7 +71,7 @@ export interface AppUserQueryDTO {
   nickname?: string;
   /** true=已封禁，false=正常 */
   banned?: boolean;
-  /** ACTIVE=未到期，EXPIRED=已到期，PERMANENT=2099年及以后到期，NONE=未开通 */
+  /** ACTIVE=非永久且未到期，EXPIRED=已到期，PERMANENT=2099年及以后到期，NONE=未开通 */
   memberStatus?: 'ACTIVE' | 'EXPIRED' | 'PERMANENT' | 'NONE';
   /** 综合状态：WS 在线或 HTTP 最近 5 分钟活跃 */
   online?: boolean;
@@ -107,8 +107,8 @@ export const deleteAppUser = (id: number) => {
 };
 
 // 重置用户密码
-export const resetPassword = (id: number, newPassword: string) => {
-  return request.post<unknown, ApiResponse<null>>(`/app-users/${id}/reset-password`, { newPassword });
+export const resetPassword = (id: number, newPassword: string, notifyEmail = false) => {
+  return request.post<unknown, ApiResponse<null>>(`/app-users/${id}/reset-password`, { newPassword, notifyEmail });
 };
 
 // 封禁/解封用户
@@ -131,6 +131,7 @@ export interface BatchBanDTO extends BatchIdsDTO {
 }
 
 export interface AppUserAppNotExpiredDurationDTO {
+  notifyEmail?: boolean;
   appId: number;
   amount: number;
   unit: Exclude<MemberExtendUnit, 'PERMANENT'>;
@@ -167,6 +168,7 @@ export interface AppUserBinding {
 }
 
 export interface AppUserBatchExtendMemberDTO {
+  notifyEmail?: boolean;
   ids: number[];
   days: number;
 }
@@ -198,23 +200,25 @@ export const unbindDevice = (userId: number, bindingId: number, reason?: string)
 };
 
 /** 延长会员天数（在「当前时间」与「原到期时间」中较晚者基础上累加） */
-export const extendMemberDays = (id: number, days: number) => {
-  return request.post<unknown, ApiResponse<AppUser>>(`/app-users/${id}/extend-member`, { days });
+export const extendMemberDays = (id: number, days: number, notifyEmail = false) => {
+  return request.post<unknown, ApiResponse<AppUser>>(`/app-users/${id}/extend-member`, { days, notifyEmail });
 };
 
 /** 批量延长会员天数（按天累加到到期时间） */
 export const batchExtendMemberDays = (data: AppUserBatchExtendMemberDTO) => {
-  return request.post<unknown, ApiResponse<AppUserBatchExtendMemberResultDTO>>('/app-users/batch-extend-member', data);
+  return request.post<unknown, ApiResponse<AppUserBatchExtendMemberResultDTO>>('/app-users/batch-extend-member', { ...data, notifyEmail: data.notifyEmail === true });
 };
 
 export type MemberExtendUnit = 'MINUTE' | 'HOUR' | 'DAY' | 'WEEK' | 'MONTH' | 'YEAR' | 'PERMANENT';
 
 export interface ExtendMemberDurationDTO {
+  notifyEmail?: boolean;
   amount?: number;
   unit: MemberExtendUnit;
 }
 
 export interface AppUserBatchExtendMemberDurationDTO {
+  notifyEmail?: boolean;
   ids: number[];
   amount?: number;
   unit: MemberExtendUnit;
@@ -222,17 +226,17 @@ export interface AppUserBatchExtendMemberDurationDTO {
 
 /** 按单位延长会员（分钟/小时/天/周/月/年/永久） */
 export const extendMemberDuration = (id: number, body: ExtendMemberDurationDTO) => {
-  return request.post<unknown, ApiResponse<AppUser>>(`/app-users/${id}/extend-member-duration`, body);
+  return request.post<unknown, ApiResponse<AppUser>>(`/app-users/${id}/extend-member-duration`, { ...body, notifyEmail: body.notifyEmail === true });
 };
 
 /** 批量按单位延长会员（分钟/小时/天/周/月/年/永久） */
 export const batchExtendMemberDuration = (body: AppUserBatchExtendMemberDurationDTO) => {
-  return request.post<unknown, ApiResponse<AppUserBatchExtendMemberResultDTO>>('/app-users/batch-extend-member-duration', body);
+  return request.post<unknown, ApiResponse<AppUserBatchExtendMemberResultDTO>>('/app-users/batch-extend-member-duration', { ...body, notifyEmail: body.notifyEmail === true });
 };
 
 /** 批量按单位扣时（不支持永久） */
 export const batchSubtractMemberDuration = (body: AppUserBatchExtendMemberDurationDTO) => {
-  return request.post<unknown, ApiResponse<AppUserBatchExtendMemberResultDTO>>('/app-users/batch-subtract-member-duration', body);
+  return request.post<unknown, ApiResponse<AppUserBatchExtendMemberResultDTO>>('/app-users/batch-subtract-member-duration', { ...body, notifyEmail: body.notifyEmail === true });
 };
 
 /** 批量下线 WS（CloseStatus=MEMBER_EXPIRED） */
@@ -252,15 +256,15 @@ export const batchDeleteAppUsers = (body: BatchIdsDTO) => {
 
 /** 选中应用：未到期会员批量加时 */
 export const extendNotExpiredInApp = (body: AppUserAppNotExpiredDurationDTO) => {
-  return request.post<unknown, ApiResponse<AppUserBatchExtendMemberResultDTO>>('/app-users/extend-not-expired-in-app', body);
+  return request.post<unknown, ApiResponse<AppUserBatchExtendMemberResultDTO>>('/app-users/extend-not-expired-in-app', { ...body, notifyEmail: body.notifyEmail === true });
 };
 
 /** 选中应用：未到期会员批量扣时 */
 export const subtractNotExpiredInApp = (body: AppUserAppNotExpiredDurationDTO) => {
-  return request.post<unknown, ApiResponse<AppUserBatchExtendMemberResultDTO>>('/app-users/subtract-not-expired-in-app', body);
+  return request.post<unknown, ApiResponse<AppUserBatchExtendMemberResultDTO>>('/app-users/subtract-not-expired-in-app', { ...body, notifyEmail: body.notifyEmail === true });
 };
 
 /** 直接设置或清空会员到期；memberExpiresAt 为 null 表示清空 */
-export const setMemberExpiresAt = (id: number, memberExpiresAt: string | null) => {
-  return request.put<unknown, ApiResponse<AppUser>>(`/app-users/${id}/member-expires`, { memberExpiresAt });
+export const setMemberExpiresAt = (id: number, memberExpiresAt: string | null, notifyEmail = false) => {
+  return request.put<unknown, ApiResponse<AppUser>>(`/app-users/${id}/member-expires`, { memberExpiresAt, notifyEmail });
 };

@@ -108,7 +108,21 @@ public class ActiveUserSessionFilter extends OncePerRequestFilter {
             }
         }
 
+        HttpSession currentSession = request.getSession(false);
+        if (currentSession != null && currentSession.getAttribute("user") instanceof User user
+                && user.isEmailBindingRequired() && !bindingEndpoint(request.getRequestURI())) {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            response.setContentType("application/json;charset=UTF-8");
+            response.getWriter().write("{\"code\":403,\"reason\":\"EMAIL_BINDING_REQUIRED\",\"message\":\"请先验证并绑定邮箱\"}");
+            return;
+        }
         filterChain.doFilter(request, response);
+    }
+
+    private boolean bindingEndpoint(String path) {
+        return java.util.Set.of("/", "/bind-email", "/error", "/api/user/info", "/api/user/status", "/api/csrf",
+                "/api/user/email-binding/options", "/api/user/email-binding/mail-setup",
+                "/api/user/email-binding/send-code", "/api/user/email-binding/confirm", "/logout", "/api/logout").contains(path);
     }
 
     private List<SimpleGrantedAuthority> authoritiesFor(User user) {

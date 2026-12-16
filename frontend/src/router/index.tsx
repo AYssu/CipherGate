@@ -25,6 +25,7 @@ export const router = createBrowserRouter([
   {
     element: <MainLayout />,
     children: [
+      { path: '/bind-email', element: null },
       {
         path: '/dashboard',
         element: <DashboardPage />,

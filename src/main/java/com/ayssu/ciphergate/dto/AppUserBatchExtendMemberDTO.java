@@ -12,6 +12,9 @@ import java.util.List;
 @Schema(description = "终端用户批量延长会员天数")
 public class AppUserBatchExtendMemberDTO {
 
+    @Schema(description = "是否发送邮件通知，默认不发送")
+    private boolean notifyEmail;
+
     @NotEmpty(message = "请至少选择一条终端用户")
     @Schema(description = "终端用户ID列表", requiredMode = Schema.RequiredMode.REQUIRED)
     private List<Long> ids;

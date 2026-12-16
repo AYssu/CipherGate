@@ -28,7 +28,8 @@ import {
 
 const { Text } = Typography;
 
-const formatRemaining = (sec: number) => {
+const formatRemaining = (sec?: number | null) => {
+  if (sec == null) return '尚未激活';
   if (sec < 0) return '永久';
   const s = Math.max(0, Math.floor(sec));
   const d = Math.floor(s / 86400);
@@ -194,12 +195,12 @@ const LicenseSelfServicePage: React.FC = () => {
                 </Descriptions.Item>
                 <Descriptions.Item label="状态">{data.redeemedAt ? <Tag color="purple">已兑换为用户会员</Tag> : statusTag(data.status)}</Descriptions.Item>
                 <Descriptions.Item label="到期时间">
-                  {data.remainingSeconds < 0 ? (
+                  {(data.permanent ?? (data.remainingSeconds != null && data.remainingSeconds < 0)) ? (
                     <Tag color="green">永久</Tag>
                   ) : data.expiresAt ? (
                     <Text>{new Date(data.expiresAt).toLocaleString('zh-CN')}</Text>
                   ) : (
-                    <Text type="secondary">-</Text>
+                    <Text type="secondary">尚未激活</Text>
                   )}
                 </Descriptions.Item>
                 <Descriptions.Item label="剩余时间">

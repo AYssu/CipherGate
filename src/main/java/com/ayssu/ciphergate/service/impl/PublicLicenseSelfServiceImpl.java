@@ -8,6 +8,7 @@ import com.ayssu.ciphergate.entity.LicenseKey;
 import com.ayssu.ciphergate.mapper.ApplicationMapper;
 import com.ayssu.ciphergate.mapper.LicenseKeyMapper;
 import com.ayssu.ciphergate.service.PublicLicenseSelfService;
+import com.ayssu.ciphergate.util.PermanentMembershipPolicy;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.RequiredArgsConstructor;
@@ -37,10 +38,14 @@ public class PublicLicenseSelfServiceImpl implements PublicLicenseSelfService {
         resp.setKeyCodeMasked(maskKeyCode(key.getKeyCode()));
         resp.setStatus(key.getStatus());
         resp.setRedeemedAt(key.getRedeemedAt());
-        resp.setExpiresAt(key.getExpiresAt());
+        boolean permanent = key.getRedeemedAt() == null
+                && ("PERMANENT".equalsIgnoreCase(key.getKeyType() == null ? null : key.getKeyType().trim())
+                || PermanentMembershipPolicy.isPermanent(key.getExpiresAt()));
+        resp.setPermanent(permanent);
+        resp.setExpiresAt(PermanentMembershipPolicy.cap(key.getExpiresAt()));
         resp.setBoundDevice(StringUtils.hasText(key.getBindDeviceId()));
         resp.setBoundIp(StringUtils.hasText(key.getBindIp()));
-        resp.setRemainingSeconds(calcRemainingSeconds(key.getExpiresAt()));
+        resp.setRemainingSeconds(permanent ? Long.valueOf(-1L) : calcRemainingSeconds(resp.getExpiresAt()));
         int used = key.getUnbindCount() == null ? 0 : key.getUnbindCount();
         int limit = key.getUnbindLimit() == null ? 0 : key.getUnbindLimit();
         resp.setUnbindCount(used);
@@ -117,9 +122,9 @@ public class PublicLicenseSelfServiceImpl implements PublicLicenseSelfService {
         return key;
     }
 
-    private static long calcRemainingSeconds(LocalDateTime expiresAt) {
+    private static Long calcRemainingSeconds(LocalDateTime expiresAt) {
         if (expiresAt == null) {
-            return -1L;
+            return null;
         }
         long sec = Duration.between(LocalDateTime.now(), expiresAt).getSeconds();
         return Math.max(0L, sec);

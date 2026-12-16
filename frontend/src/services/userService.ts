@@ -8,6 +8,8 @@ export interface User {
   login: string;
   name: string;
   email: string;
+  emailBindingRequired?: boolean;
+  emailBoundAt?: string;
   avatarUrl: string;
   status: number;
   createdAt: string;

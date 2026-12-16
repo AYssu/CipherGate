@@ -72,6 +72,10 @@ public class OAuth2LoginSuccessHandler extends SimpleUrlAuthenticationSuccessHan
         // 重定向到前端（从配置中获取前端地址）
         String frontendUrl = systemConfigService.getFrontendUrl();
         log.info("重定向到前端: {}", frontendUrl);
+        if (sessionUser.isEmailBindingRequired()) {
+            java.net.URI origin = java.net.URI.create(frontendUrl);
+            frontendUrl = origin.resolve("/bind-email").toString();
+        }
         getRedirectStrategy().sendRedirect(request, response, frontendUrl);
     }
     

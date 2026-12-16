@@ -74,7 +74,7 @@ import { applicationScope } from '../utils/applicationScope';
 import './AppUserManagementContent.css';
 
 type AppUserFormValues = Omit<AppUserDTO, 'memberExpiresAt'> & { memberExpiresAt?: string | Dayjs };
-type DurationFormValues = { unit?: MemberExtendUnit; amount?: number; days?: number; appId?: number };
+type DurationFormValues = { unit?: MemberExtendUnit; amount?: number; days?: number; appId?: number; notifyEmail?: boolean };
 type UserFilterFormValues = AppUserQueryDTO & { expiresFilter?: 'not_expired' | 'expired' | 'permanent' };
 
 const { Text } = Typography;
@@ -106,12 +106,12 @@ const AppUserManagementContent: React.FC = () => {
   const [memberExpModalVisible, setMemberExpModalVisible] = useState(false);
   const [memberExpUser, setMemberExpUser] = useState<AppUser | null>(null);
   const [form] = Form.useForm<AppUserFormValues>();
-  const [passwordForm] = Form.useForm<{newPassword: string}>();
+  const [passwordForm] = Form.useForm<{newPassword: string; notifyEmail?: boolean}>();
   const [extendForm] = Form.useForm<DurationFormValues>();
   const [batchExtendForm] = Form.useForm<DurationFormValues>();
   const [batchSubtractForm] = Form.useForm<DurationFormValues>();
   const [notExpiredForm] = Form.useForm<DurationFormValues>();
-  const [memberExpForm] = Form.useForm<{expires?: Dayjs}>();
+  const [memberExpForm] = Form.useForm<{expires?: Dayjs; notifyEmail?: boolean}>();
   const [listFilterForm] = Form.useForm<UserFilterFormValues>();
   const [pagination, setPagination] = useState({
     current: 1,
@@ -407,7 +407,7 @@ const AppUserManagementContent: React.FC = () => {
       const values = await passwordForm.validateFields();
       if (!resetUserId) return;
 
-      const result = await resetPassword(resetUserId, values.newPassword);
+      const result = await resetPassword(resetUserId, values.newPassword, values.notifyEmail === true);
       if (result.code === 200) {
         message.success('密码重置成功');
         setPasswordModalVisible(false);
@@ -485,7 +485,7 @@ const AppUserManagementContent: React.FC = () => {
       if (!extendUserId) return;
       const unit = v.unit ?? 'DAY';
       const amount = unit === 'PERMANENT' ? undefined : Number(v.amount);
-      const result = await extendMemberDuration(extendUserId, { unit, amount });
+      const result = await extendMemberDuration(extendUserId, { unit, amount, notifyEmail: v.notifyEmail === true });
       if (result.code === 200) {
         message.success('会员已延长');
         setExtendModalVisible(false);
@@ -504,7 +504,7 @@ const AppUserManagementContent: React.FC = () => {
       message.warning('请先勾选需要加时的用户');
       return;
     }
-    batchExtendForm.setFieldsValue({ unit: 'DAY', amount: 30 });
+    batchExtendForm.setFieldsValue({ unit: 'DAY', amount: 30, notifyEmail: false });
     setBatchExtendVisible(true);
   };
 
@@ -513,19 +513,19 @@ const AppUserManagementContent: React.FC = () => {
       message.warning('请先勾选需要扣时的用户');
       return;
     }
-    batchSubtractForm.setFieldsValue({ unit: 'DAY', amount: 1 });
+    batchSubtractForm.setFieldsValue({ unit: 'DAY', amount: 1, notifyEmail: false });
     setBatchSubtractVisible(true);
   };
 
   const openNotExpiredInAppAddModal = () => {
     notExpiredForm.resetFields();
-    notExpiredForm.setFieldsValue({ unit: 'DAY', amount: 30 });
+    notExpiredForm.setFieldsValue({ unit: 'DAY', amount: 30, notifyEmail: false });
     setNotExpiredAddVisible(true);
   };
 
   const openNotExpiredInAppSubtractModal = () => {
     notExpiredForm.resetFields();
-    notExpiredForm.setFieldsValue({ unit: 'DAY', amount: 1 });
+    notExpiredForm.setFieldsValue({ unit: 'DAY', amount: 1, notifyEmail: false });
     setNotExpiredSubtractVisible(true);
   };
 
@@ -542,6 +542,7 @@ const AppUserManagementContent: React.FC = () => {
         ids: selectedRowKeys.map((k) => Number(k)),
         unit,
         amount,
+        notifyEmail: v.notifyEmail === true,
       });
       if (result.code === 200 && result.data) {
         const r = result.data;
@@ -593,6 +594,7 @@ const AppUserManagementContent: React.FC = () => {
         ids: selectedRowKeys.map((k) => Number(k)),
         unit,
         amount,
+        notifyEmail: v.notifyEmail === true,
       });
       if (result.code === 200 && result.data) {
         const r = result.data;
@@ -714,7 +716,7 @@ const AppUserManagementContent: React.FC = () => {
       }
       const amount = Number(v.amount);
       const api = mode === 'ADD' ? extendNotExpiredInApp : subtractNotExpiredInApp;
-      const result = await api({ appId, unit, amount });
+      const result = await api({ appId, unit, amount, notifyEmail: v.notifyEmail === true });
       if (result.code === 200 && result.data) {
         const r = result.data;
         setNotExpiredAddVisible(false);
@@ -779,14 +781,14 @@ const AppUserManagementContent: React.FC = () => {
 
   const handleMemberExpiresOk = async () => {
     try {
-      const { expires } = await memberExpForm.validateFields();
+      const { expires, notifyEmail } = await memberExpForm.validateFields();
       if (!memberExpUser) return;
       if (!expires) {
         message.warning('请选择到期时间，或使用下方「清空会员」');
         return;
       }
       const iso = dayjs(expires).format('YYYY-MM-DDTHH:mm:ss');
-      const result = await setMemberExpiresAt(memberExpUser.id, iso);
+      const result = await setMemberExpiresAt(memberExpUser.id, iso, notifyEmail === true);
       if (result.code === 200) {
         message.success('已保存');
         setMemberExpModalVisible(false);
@@ -806,7 +808,7 @@ const AppUserManagementContent: React.FC = () => {
       title: '清空会员',
       content: '确定取消该用户的会员到期时间？',
       onOk: async () => {
-        const result = await setMemberExpiresAt(memberExpUser.id, null);
+        const result = await setMemberExpiresAt(memberExpUser.id, null, memberExpForm.getFieldValue('notifyEmail') === true);
         if (result.code === 200) {
           message.success('已清空');
           setMemberExpModalVisible(false);
@@ -893,7 +895,7 @@ const AppUserManagementContent: React.FC = () => {
         label: '延长会员',
         onClick: () => {
           setExtendUserId(record.id);
-          extendForm.setFieldsValue({ days: 30 });
+          extendForm.setFieldsValue({ unit: 'DAY', amount: 30, notifyEmail: false });
           setExtendModalVisible(true);
         },
       },
@@ -905,6 +907,7 @@ const AppUserManagementContent: React.FC = () => {
           setMemberExpUser(record);
           memberExpForm.setFieldsValue({
             expires: record.memberExpiresAt ? dayjs(record.memberExpiresAt) : undefined,
+            notifyEmail: false,
           });
           setMemberExpModalVisible(true);
         },
@@ -1346,6 +1349,9 @@ const AppUserManagementContent: React.FC = () => {
             <Text type="secondary" style={{ fontSize: 12 }}>
               在「当前时间」与「原到期时间」中较晚的时间点上累加；未开通则从当前时间起算。
             </Text>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
+            </Form.Item>
           </Form>
         </M5BottomSheet>
       ) : (
@@ -1406,6 +1412,9 @@ const AppUserManagementContent: React.FC = () => {
             <Text type="secondary" style={{ fontSize: 12 }}>
               在「当前时间」与「原到期时间」中较晚的时间点上累加；未开通则从当前时间起算。
             </Text>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
+            </Form.Item>
           </Form>
         </Modal>
       )}
@@ -1468,6 +1477,9 @@ const AppUserManagementContent: React.FC = () => {
             <Text type="secondary" style={{ fontSize: 12 }}>
               在「当前时间」与「原到期时间」中较晚的时间点上累加；未开通则从当前时间起算。
             </Text>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
+            </Form.Item>
           </Form>
         </M5BottomSheet>
       ) : (
@@ -1528,6 +1540,9 @@ const AppUserManagementContent: React.FC = () => {
             <Text type="secondary" style={{ fontSize: 12 }}>
               在「当前时间」与「原到期时间」中较晚的时间点上累加；未开通则从当前时间起算。
             </Text>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
+            </Form.Item>
           </Form>
         </Modal>
       )}
@@ -1580,6 +1595,9 @@ const AppUserManagementContent: React.FC = () => {
             <Text type="secondary" style={{ fontSize: 12 }}>
               直接从当前到期时间上扣减；未开通会员会计入失败明细。
             </Text>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
+            </Form.Item>
           </Form>
         </M5BottomSheet>
       ) : (
@@ -1630,6 +1648,9 @@ const AppUserManagementContent: React.FC = () => {
             <Text type="secondary" style={{ fontSize: 12 }}>
               直接从当前到期时间上扣减；未开通会员会计入失败明细。
             </Text>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
+            </Form.Item>
           </Form>
         </Modal>
       )}
@@ -1645,7 +1666,7 @@ const AppUserManagementContent: React.FC = () => {
           </>}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-            将筛选所选应用下所有「未到期会员」的用户并批量加时。
+            将为所选应用下未到期的非永久会员批量加时。
           </Text>
           <Form form={notExpiredForm} layout="vertical">
             <Form.Item
@@ -1691,6 +1712,9 @@ const AppUserManagementContent: React.FC = () => {
                 </Form.Item>
               </Col>
             </Row>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
+            </Form.Item>
           </Form>
         </M5BottomSheet>
       ) : (
@@ -1704,7 +1728,7 @@ const AppUserManagementContent: React.FC = () => {
           width={560}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-            将筛选所选应用下所有「未到期会员」的用户并批量加时。
+            将为所选应用下未到期的非永久会员批量加时。
           </Text>
           <Form form={notExpiredForm} layout="vertical">
             <Form.Item
@@ -1750,6 +1774,9 @@ const AppUserManagementContent: React.FC = () => {
                 </Form.Item>
               </Col>
             </Row>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
+            </Form.Item>
           </Form>
         </Modal>
       )}
@@ -1765,7 +1792,7 @@ const AppUserManagementContent: React.FC = () => {
           </>}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-            将筛选所选应用下所有「未到期会员」的用户并批量扣时。
+            将为所选应用下未到期的非永久会员批量扣时。
           </Text>
           <Form form={notExpiredForm} layout="vertical">
             <Form.Item
@@ -1811,6 +1838,9 @@ const AppUserManagementContent: React.FC = () => {
                 </Form.Item>
               </Col>
             </Row>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
+            </Form.Item>
           </Form>
         </M5BottomSheet>
       ) : (
@@ -1824,7 +1854,7 @@ const AppUserManagementContent: React.FC = () => {
           width={560}
         >
           <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
-            将筛选所选应用下所有「未到期会员」的用户并批量扣时。
+            将为所选应用下未到期的非永久会员批量扣时。
           </Text>
           <Form form={notExpiredForm} layout="vertical">
             <Form.Item
@@ -1870,6 +1900,9 @@ const AppUserManagementContent: React.FC = () => {
                 </Form.Item>
               </Col>
             </Row>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
+            </Form.Item>
           </Form>
         </Modal>
       )}
@@ -1896,6 +1929,9 @@ const AppUserManagementContent: React.FC = () => {
                 format="YYYY-MM-DD HH:mm:ss"
                 placeholder="选择日期时间"
               />
+            </Form.Item>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </M5BottomSheet>
@@ -1929,6 +1965,9 @@ const AppUserManagementContent: React.FC = () => {
                 format="YYYY-MM-DD HH:mm:ss"
                 placeholder="选择日期时间"
               />
+            </Form.Item>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </Modal>
@@ -1985,6 +2024,9 @@ const AppUserManagementContent: React.FC = () => {
             >
               <Input.Password placeholder="再次输入新密码" />
             </Form.Item>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
+            </Form.Item>
           </Form>
         </M5BottomSheet>
       ) : (
@@ -2033,6 +2075,9 @@ const AppUserManagementContent: React.FC = () => {
               ]}
             >
               <Input.Password placeholder="再次输入新密码" />
+            </Form.Item>
+            <Form.Item name="notifyEmail" valuePropName="checked" initialValue={false}>
+              <Checkbox>邮件通知用户</Checkbox>
             </Form.Item>
           </Form>
         </Modal>

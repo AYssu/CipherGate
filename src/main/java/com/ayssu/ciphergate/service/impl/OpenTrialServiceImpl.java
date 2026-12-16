@@ -70,7 +70,7 @@ public class OpenTrialServiceImpl implements OpenTrialService {
         if (base == null || !base.isAfter(now)) {
             base = now;
         }
-        LocalDateTime newExpiresAt = base.plus(TRIAL_DAYS, ChronoUnit.DAYS);
+        LocalDateTime newExpiresAt = com.ayssu.ciphergate.util.PermanentMembershipPolicy.cap(base.plus(TRIAL_DAYS, ChronoUnit.DAYS));
 
         AppUserTrial trial = new AppUserTrial();
         trial.setAppId(appId);

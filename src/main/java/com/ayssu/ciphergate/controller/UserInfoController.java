@@ -122,10 +122,19 @@ public class UserInfoController {
             existingUser.setName(updateUser.getName());
         }
         if (updateUser.getEmail() != null) {
+            if (existingUser.getGithubId() != null && !existingUser.getGithubId().isBlank()
+                    && !java.util.Objects.equals(updateUser.getEmail(), existingUser.getEmail())) {
+                return Result.badRequest("GitHub 账号修改邮箱需要通过邮箱验证");
+            }
             existingUser.setEmail(updateUser.getEmail());
         }
         
-        boolean updated = userService.updateById(existingUser);
+        var update = new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<User>()
+                .eq(User::getId, existingUser.getId()).set(User::getUpdatedAt, java.time.LocalDateTime.now());
+        if (updateUser.getName() != null) update.set(User::getName, updateUser.getName());
+        if ((existingUser.getGithubId() == null || existingUser.getGithubId().isBlank()) && updateUser.getEmail() != null)
+            update.set(User::getEmail, updateUser.getEmail());
+        boolean updated = userService.update(update);
         if (updated) {
             // 更新session中的用户信息
             session.setAttribute("user", existingUser);
