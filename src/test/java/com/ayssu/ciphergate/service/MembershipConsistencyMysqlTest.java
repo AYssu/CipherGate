@@ -39,6 +39,7 @@ class MembershipConsistencyMysqlTest {
     CheckinService checkins;
     UpdateDownloadTrafficService traffic;
     QuotaProductService products = mock(QuotaProductService.class);
+    EpayService gateway = mock(EpayService.class);
     long sequence = 900000L;
     long user, inviter, otherInviter;
 
@@ -66,13 +67,16 @@ class MembershipConsistencyMysqlTest {
         inject(target,"balanceTransactionMapper",sessions.getMapper(BalanceTransactionMapper.class));
         inject(target,"changeLogMapper",sessions.getMapper(MembershipChangeLogMapper.class));
         inject(target,"licenseKeyMapper",sessions.getMapper(LicenseKeyMapper.class));
+        inject(target,"financialOperations",proxy(new FinancialOperationService(jdbc)));
         members=proxy(target);
         traffic=proxy(new UpdateDownloadTrafficService(sessions.getMapper(ApplicationMapper.class),members));
         var orderTarget=new PaymentOrderServiceImpl();
         inject(orderTarget,"baseMapper",sessions.getMapper(PaymentOrderMapper.class));
         inject(orderTarget,"paymentOrderMapper",sessions.getMapper(PaymentOrderMapper.class));
         inject(orderTarget,"quotaProductService",products);inject(orderTarget,"userMembershipService",members);
-        inject(orderTarget,"rabbitTemplate",mock(RabbitTemplate.class));orders=proxy(orderTarget);
+        inject(orderTarget,"rabbitTemplate",mock(RabbitTemplate.class));
+        inject(orderTarget,"financialOperations",proxy(new FinancialOperationService(jdbc)));
+        inject(orderTarget,"epayService",gateway);orders=proxy(orderTarget);
         var inviteTarget=new InviteServiceImpl();inject(inviteTarget,"baseMapper",sessions.getMapper(InviteRecordMapper.class));
         inject(inviteTarget,"inviteRecordMapper",sessions.getMapper(InviteRecordMapper.class));inject(inviteTarget,"userMembershipService",members);
         var settings=mock(SystemConfigService.class);
@@ -88,7 +92,7 @@ class MembershipConsistencyMysqlTest {
         var factory=new ProxyFactory(target);factory.setProxyTargetClass(true);
         factory.addAdvice(new TransactionInterceptor(transactions,new AnnotationTransactionAttributeSource()));return (T)factory.getProxy();
     }
-    @BeforeEach void seed(){user=seedUser();inviter=seedUser();otherInviter=seedUser();reset(products);}
+    @BeforeEach void seed(){user=seedUser();inviter=seedUser();otherInviter=seedUser();reset(products,gateway);}
     long seedUser(){long id=++sequence;jdbc.update("INSERT INTO users(id,github_id,login) VALUES (?,?,?)",id,"audit-"+id,"audit-"+id);
         jdbc.update("INSERT INTO user_membership(user_id,invite_code,balance) VALUES (?,?,100)",id,"AUDIT-"+id);return id;}
     long balance(long id){return jdbc.queryForObject("SELECT balance FROM user_membership WHERE user_id=?",Long.class,id);}
@@ -135,8 +139,8 @@ class MembershipConsistencyMysqlTest {
         var timeout=new OrderTimeoutListener(orders);
         concurrently(()->{orders.handlePaymentSuccess(no,"audit-trade");return true;},()->{timeout.handleOrderTimeout(Map.of("orderNo",no));return true;});
         int status=jdbc.queryForObject("SELECT status FROM payment_order WHERE order_no=?",Integer.class,no);
-        assertTrue(status==1||status==2);assertEquals(status==1?150:100,balance(user));
-        assertEquals(status==1?1:0,count("balance_transaction",user));
+        assertEquals(1,status);assertEquals(150,balance(user));
+        assertEquals(1,count("balance_transaction",user));
         if(status==1){timeout.handleOrderTimeout(Map.of("orderNo",no));assertEquals(1,jdbc.queryForObject("SELECT status FROM payment_order WHERE order_no=?",Integer.class,no));}
     }
     @Test void failedLedgerInsertRollsBackBalance() {
@@ -186,6 +190,68 @@ class MembershipConsistencyMysqlTest {
         assertThrows(IllegalStateException.class,()->orders.handleAdminGrant(id,inviter));
         orders.handlePaymentSuccess(no,"later-gateway");assertEquals(150,balance(user));
         assertEquals(1,count("balance_transaction",user));
+    }
+
+    @Test void retriedPurchaseChargesAndGrantsOnceEvenAcrossConcurrentRequests() throws Exception {
+        var product = new QuotaProduct(); product.setId(71L); product.setStatus(1); product.setProductType("USER_REGISTER_QUOTA");
+        product.setPrice(20L); product.setQuotaValue(10L); product.setProductName("test quota"); when(products.getById(71L)).thenReturn(product);
+        String key = "purchase_retry_key_" + user;
+        Callable<Boolean> buy = () -> { orders.createOrder(user,71L,2,key); return true; };
+        assertEquals(List.of(true,true), concurrently(buy,buy));
+        assertEquals(60,balance(user));assertEquals(1,count("payment_order",user));
+        assertEquals(20,jdbc.queryForObject("SELECT extra_user_register_quota FROM user_membership WHERE user_id=?",Long.class,user));
+        assertEquals(1,count("balance_transaction",user));
+        assertThrows(IllegalArgumentException.class,()->orders.createOrder(user,71L,1,key));
+        assertEquals(60,balance(user));
+    }
+
+    @Test void retriedAdminCreditIsScopedToOperatorAndPayloadAndCommitsOnce() throws Exception {
+        String key = "admin_credit_retry_" + user;
+        Callable<Boolean> grant = () -> { members.grantBalance(user,29L,inviter,"test",key); return true; };
+        concurrently(grant,grant);
+        assertEquals(129,balance(user));assertEquals(1,count("balance_transaction",user));
+        assertThrows(IllegalArgumentException.class,()->members.grantBalance(user,30L,inviter,"test",key));
+        assertEquals(129,balance(user));
+        members.grantBalance(user,29L,otherInviter,"test",key);
+        assertEquals(158,balance(user));
+    }
+
+    @Test void lostGatewayResponsePreservesStableOrderForRetryAndCallback() {
+        String key = "gateway_retry_key_" + user;
+        when(gateway.createEpayOrder(eq(user),anyString(),eq(29L),anyString())).thenThrow(new IllegalStateException("test gateway down"));
+        assertThrows(IllegalStateException.class,()->orders.createRechargeOrder(user,29L,key));
+        assertEquals(1,count("payment_order",user));
+        String reserved=jdbc.queryForObject("SELECT order_no FROM payment_order WHERE user_id=?",String.class,user);
+        when(gateway.createEpayOrder(eq(user),anyString(),eq(29L),anyString())).thenReturn("https://payment.invalid/test");
+        PaymentOrder first=orders.createRechargeOrder(user,29L,key);
+        PaymentOrder retry=orders.createRechargeOrder(user,29L,key);
+        assertEquals(reserved,first.getOrderNo());assertEquals(first.getOrderNo(),retry.getOrderNo());assertEquals("https://payment.invalid/test",retry.getPayUrl());
+        assertEquals(1,count("payment_order",user));
+        assertEquals(first.getPayUrl(),orders.resumeRecharge(user,first.getOrderNo()));
+        assertThrows(IllegalArgumentException.class,()->orders.resumeRecharge(inviter,first.getOrderNo()));
+        verify(gateway,times(2)).createEpayOrder(eq(user),anyString(),eq(29L),anyString());
+    }
+
+    @Test void paidCallbackAfterRechargeTimeoutStillCreditsExactlyOnce() {
+        String no="late-payment-"+user;
+        jdbc.update("INSERT INTO payment_order(order_no,user_id,product_id,product_type,product_name,total_amount,status,created_at) VALUES (?,?,0,'RECHARGE','test',29,2,DATE_SUB(NOW(),INTERVAL 10 MINUTE))",no,user);
+        orders.handlePaymentSuccess(no,"verified-test-trade");orders.handlePaymentSuccess(no,"verified-test-trade");
+        assertEquals(129,balance(user));assertEquals(1,count("balance_transaction",user));
+        assertEquals(1,jdbc.queryForObject("SELECT status FROM payment_order WHERE order_no=?",Integer.class,no));
+        assertEquals(29,jdbc.queryForObject("SELECT pay_amount FROM payment_order WHERE order_no=?",Long.class,no));
+        assertThrows(IllegalArgumentException.class,()->orders.resumeRecharge(user,no));
+    }
+
+    @Test void renewalPreservesPaidDaysAndActiveDowngradeCannotEraseEntitlements() {
+        long next=jdbc.queryForObject("SELECT id FROM membership_level WHERE level=3",Long.class);
+        long lower=jdbc.queryForObject("SELECT id FROM membership_level WHERE level=2",Long.class);
+        jdbc.update("UPDATE membership_level SET duration_days=30 WHERE id=?",next);
+        java.time.LocalDateTime old=java.time.LocalDateTime.now().plusDays(40).withNano(0);
+        jdbc.update("UPDATE user_membership SET level_id=?,member_expires_at=? WHERE user_id=?",next,old,user);
+        members.purchaseLevel(user,next,null,"renew");
+        assertEquals(old.plusDays(30),jdbc.queryForObject("SELECT member_expires_at FROM user_membership WHERE user_id=?",java.time.LocalDateTime.class,user));
+        assertThrows(IllegalArgumentException.class,()->members.purchaseLevel(user,lower,null,"downgrade"));
+        assertEquals(next,jdbc.queryForObject("SELECT level_id FROM user_membership WHERE user_id=?",Long.class,user));
     }
 
     @Test void simultaneousDownloadsCannotReserveTheLastTrafficAllowanceTwice() throws Exception {

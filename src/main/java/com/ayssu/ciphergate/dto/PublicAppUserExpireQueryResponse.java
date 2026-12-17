@@ -20,4 +20,7 @@ public class PublicAppUserExpireQueryResponse {
 
     @Schema(description = "是否会员有效", example = "true")
     private Boolean memberActive;
+
+    @Schema(description = "是否永久会员（2099年及以后到期）")
+    private Boolean permanent;
 }

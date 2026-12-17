@@ -118,6 +118,7 @@ public class LicenseKeyController {
     @RequirePermission("LICENSE_CREATE")
     @ActivityLog(actionType = "CREATE", actionTarget = "LICENSE", description = "创建卡密")
     @Operation(summary = "创建卡密")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<LicenseKey> createLicenseKey(@RequestBody LicenseKeyDTO dto) {
         try {
             User currentUser = getCurrentUser();
@@ -136,6 +137,7 @@ public class LicenseKeyController {
     @RequirePermission("LICENSE_BATCH_CREATE")
     @ActivityLog(actionType = "CREATE", actionTarget = "LICENSE", description = "批量生成卡密")
     @Operation(summary = "批量生成卡密")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<List<LicenseKey>> batchCreateLicenseKeys(@RequestBody LicenseBatchCreateDTO dto) {
         try {
             User currentUser = getCurrentUser();
@@ -154,6 +156,7 @@ public class LicenseKeyController {
     @RequirePermission("LICENSE_UPDATE")
     @ActivityLog(actionType = "UPDATE", actionTarget = "LICENSE", description = "卡密批量加时")
     @Operation(summary = "卡密批量加时")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<LicenseBatchAddTimeResultDTO> batchAddExpiryTime(@Valid @RequestBody LicenseBatchAddTimeDTO dto) {
         try {
             User currentUser = getCurrentUser();
@@ -172,6 +175,7 @@ public class LicenseKeyController {
     @RequirePermission("LICENSE_UPDATE")
     @ActivityLog(actionType = "UPDATE", actionTarget = "LICENSE", description = "卡密批量扣时")
     @Operation(summary = "卡密批量扣时")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<LicenseBatchAddTimeResultDTO> batchSubtractExpiryTime(@Valid @RequestBody LicenseBatchAddTimeDTO dto) {
         try {
             User currentUser = getCurrentUser();
@@ -457,6 +461,7 @@ public class LicenseKeyController {
     @RequirePermission("LICENSE_CREATE")
     @ActivityLog(actionType = "IMPORT", actionTarget = "LICENSE", description = "批量导入卡密")
     @Operation(summary = "从Excel批量导入卡密")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<LicenseImportResult> importLicenseKeys(
             @RequestParam("file") MultipartFile file,
             @RequestParam Long appId) {

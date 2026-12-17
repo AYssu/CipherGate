@@ -139,12 +139,27 @@ public class MenuServiceImpl extends ServiceImpl<MenuMapper, Menu> implements Me
             menu.setSortOrder(0);
         }
         
+        validateParent(menu);
         return save(menu);
     }
     
     @Override
     public boolean updateMenu(Menu menu) {
+        if (menu == null || menu.getId() == null || getById(menu.getId()) == null) throw new IllegalArgumentException("菜单不存在");
+        validateParent(menu);
         return updateById(menu);
+    }
+
+    private void validateParent(Menu menu) {
+        Long parentId = menu.getParentId();
+        java.util.Set<Long> visited = new java.util.HashSet<>();
+        while (parentId != null && parentId != 0L) {
+            if (parentId < 0 || java.util.Objects.equals(parentId, menu.getId()) || !visited.add(parentId))
+                throw new IllegalArgumentException("父菜单不能选择自身或下级菜单");
+            Menu parent = getById(parentId);
+            if (parent == null || parent.getMenuType() == null || !java.util.Set.of(1, 2).contains(parent.getMenuType())) throw new IllegalArgumentException("请选择有效的父菜单");
+            parentId = parent.getParentId();
+        }
     }
     
     @Override

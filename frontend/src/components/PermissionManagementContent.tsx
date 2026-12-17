@@ -224,7 +224,7 @@ const PermissionManagementContent: React.FC = () => {
                 items: [
                   { key: 'edit', label: '编辑', icon: <EditOutlined />, onClick: () => handleEdit(record) },
                   { type: 'divider' },
-                  { key: 'delete', label: '删除', icon: <DeleteOutlined />, danger: true, onClick: () => handleDelete(record.id) },
+                  { key: 'delete', label: '删除', icon: <DeleteOutlined />, danger: true, onClick: () => Modal.confirm({ title: `确认删除「${record.permissionName}」？`, content: '删除后无法恢复。', okText: '确认删除', okButtonProps: { danger: true }, cancelText: '取消', onOk: () => handleDelete(record.id) }) },
                 ],
               }}
               trigger={['click']}

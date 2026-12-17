@@ -5,6 +5,8 @@ import lombok.Data;
 @Data
 public class DocItemCreateRequest {
 
+    private Integer status;
+
     private Long categoryId;
 
     private String title;

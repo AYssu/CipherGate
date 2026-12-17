@@ -52,7 +52,7 @@ python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
 集成测试会清空测试表，必须使用临时数据库，禁止填写生产连接地址。单元测试不依赖开发数据库。
 
-在 MySQL 8.0 或 8.4 创建四个专用数据库，并分别设置环境变量：
+在 MySQL 8.0 或 8.4 创建五个专用数据库；四组连接环境变量如下，操作凭证测试沿用迁移测试账号：
 
 | 数据库 | JDBC 地址环境变量 | 密码环境变量 |
 | --- | --- | --- |
@@ -60,8 +60,11 @@ python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 | `ciphergate_credential_test` | `CIPHERGATE_CREDENTIAL_JDBC_URL` | `CIPHERGATE_CREDENTIAL_JDBC_PASSWORD` |
 | `ciphergate_transfer_test` | `CIPHERGATE_TRANSFER_JDBC_URL` | `CIPHERGATE_TRANSFER_JDBC_PASSWORD` |
 | `ciphergate_boot_test` | `CIPHERGATE_BOOT_JDBC_URL` | `CIPHERGATE_BOOT_JDBC_PASSWORD` |
+| `ciphergate_operation_test` | 自动将迁移 JDBC URL 的库名替换为此名称 | 沿用 `CIPHERGATE_MIGRATION_JDBC_PASSWORD` |
 
 地址示例：`jdbc:mysql://127.0.0.1:3306/ciphergate_migration_test?allowPublicKeyRetrieval=true&useSSL=false`。关闭 TLS 和允许公钥获取仅用于隔离的本地测试。迁移测试支持通过 `CIPHERGATE_MIGRATION_JDBC_USER` 指定账号；凭证和用户迁移测试使用 `root`，启动测试支持 `CIPHERGATE_BOOT_JDBC_USER`。
+
+操作凭证测试会清空 `ciphergate_operation_test`，验证同一操作的并发重试和失败回滚；该数据库也必须预先创建并授予迁移测试账号访问权限。
 
 全部集成测试还需专用 Redis。按环境设置 `CIPHERGATE_TEST_REDIS_HOST`、`CIPHERGATE_TEST_REDIS_PORT` 和 `CIPHERGATE_TEST_REDIS_PASSWORD`；不要连接包含业务数据的 Redis。
 

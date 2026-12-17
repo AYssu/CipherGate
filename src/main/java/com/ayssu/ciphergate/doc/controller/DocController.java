@@ -70,7 +70,7 @@ public class DocController {
     @RequirePermission("DOC_CATEGORY_CREATE")
     @Operation(summary = "创建文档分类")
     public Result<DocCategory> createCategory(@RequestBody DocCategoryCreateRequest request) {
-        DocCategory category = docService.createCategory(request);
+        DocCategory category = docService.createCategory(request, request.getStatus());
         return Result.success(category);
     }
 
@@ -79,7 +79,7 @@ public class DocController {
     @Operation(summary = "更新文档分类")
     public Result<DocCategory> updateCategory(@PathVariable Long id, @RequestBody DocCategoryCreateRequest request) {
         try {
-            DocCategory category = docService.updateCategory(id, request);
+            DocCategory category = docService.updateCategory(id, request, request.getStatus());
             return Result.success(category);
         } catch (RuntimeException e) {
             return Result.notFound(e.getMessage());
@@ -120,6 +120,27 @@ public class DocController {
         }
     }
 
+    @GetMapping("/admin/categories")
+    @RequirePermission("DOC_CATEGORY_LIST")
+    @Operation(summary = "管理全部文档分类")
+    public Result<List<DocCategory>> getAdminCategories() {
+        return Result.success(docService.getAdminCategories());
+    }
+
+    @GetMapping("/admin/items/{id}")
+    @RequirePermission("DOC_ITEM_UPDATE")
+    @Operation(summary = "管理文档详情（包括停用文档）")
+    public Result<DocDetailResponse> getAdminDocDetail(@PathVariable Long id) {
+        return Result.success(docService.getAdminDocDetail(id));
+    }
+
+    @GetMapping("/admin/items/category/{categoryId}")
+    @RequirePermission("DOC_ITEM_UPDATE")
+    @Operation(summary = "管理分类下全部文档")
+    public Result<List<DocItem>> getAdminItems(@PathVariable Long categoryId) {
+        return Result.success(docService.getAdminItemsByCategory(categoryId));
+    }
+
     @PostMapping("/items")
     @RequirePermission("DOC_ITEM_CREATE")
     @Operation(summary = "创建文档")
@@ -128,7 +149,7 @@ public class DocController {
         if (userId == null) {
             return Result.unauthorized("未登录");
         }
-        DocItem item = docService.createItem(request, userId);
+        DocItem item = docService.createItem(request, userId, request.getStatus());
         return Result.success(item);
     }
 
@@ -188,6 +209,7 @@ public class DocController {
     @RequirePermission("DOC_ITEM_LIST")
     @Operation(summary = "记录附件下载")
     public Result<Void> recordDownload(@PathVariable Long id) {
+        docService.requirePublishedAttachment(id);
         docService.incrementDownloadCount(id);
         return Result.success();
     }
@@ -201,6 +223,8 @@ public class DocController {
             return ResponseEntity.status(401).build();
         }
 
+        try { docService.requirePublishedAttachment(id); }
+        catch (IllegalArgumentException unavailable) { return ResponseEntity.notFound().build(); }
         String rateLimitKey = userId + ":" + id;
         Long lastDownload = downloadTimestamps.get(rateLimitKey);
         if (lastDownload != null && System.currentTimeMillis() - lastDownload < 60000) {

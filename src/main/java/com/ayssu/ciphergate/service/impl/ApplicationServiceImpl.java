@@ -282,7 +282,8 @@ public class ApplicationServiceImpl implements ApplicationService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Application updateApplication(Long id, ApplicationDTO dto, Long userId) {
-        Application application = applicationMapper.selectById(id);
+        Application application = applicationMapper.selectOne(new LambdaQueryWrapper<Application>()
+                .eq(Application::getId, id).last("FOR UPDATE"));
         if (application == null) {
             throw new RuntimeException("应用不存在");
         }
@@ -355,7 +356,14 @@ public class ApplicationServiceImpl implements ApplicationService {
         }
         
         application.setUpdatedAt(LocalDateTime.now());
-        applicationMapper.updateById(application);
+        if (applicationMapper.updateById(application) != 1) {
+            throw new IllegalStateException("应用更新失败，请刷新后重试");
+        }
+        if ("NONE".equalsIgnoreCase(application.getUnbindTimeDeductMode())
+                && applicationMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Application>()
+                    .eq(Application::getId, id).set(Application::getUnbindTimeDeductValue, null)) != 1) {
+            throw new IllegalStateException("解绑扣时设置保存失败，已回滚本次修改");
+        }
         
         // 记录日志
         logOperation(id, userId, "UPDATE", "更新应用: " + application.getAppName(), 

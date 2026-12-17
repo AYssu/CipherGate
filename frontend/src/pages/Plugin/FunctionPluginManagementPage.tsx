@@ -1,5 +1,5 @@
 import { ListHeading } from '../../components/ManagementList';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -16,7 +16,6 @@ import {
   Tag,
   Typography,
   Upload,
-  Popconfirm,
   Dropdown,
   message,
   Grid,
@@ -48,7 +47,7 @@ import {
   type TestFunctionResponse,
   uploadFunctionPlugin,
 } from '../../services/functionPluginService';
-import { getApplicationList, type Application } from '../../services/applicationService';
+import { getAllApplicationOptions, type Application } from '../../services/applicationService';
 
 const getErrorMessage = (error: unknown, fallback: string): string => {
   if (error instanceof Error && error.message) return error.message;
@@ -91,121 +90,185 @@ const FunctionPluginManagementPage = () => {
   const [accessSaving, setAccessSaving] = useState(false);
   const [applications, setApplications] = useState<Application[]>([]);
   const [allowedAppIds, setAllowedAppIds] = useState<number[]>([]);
+  const [accessReady, setAccessReady] = useState(false);
+  const [accessError, setAccessError] = useState('');
+  const [accessSaveError, setAccessSaveError] = useState('');
+  const [functionsError, setFunctionsError] = useState('');
+  const [listError, setListError] = useState('');
+  const accessRequest = useRef({ generation: 0, pluginId: null as number | null, ready: false });
+  const detailRequest = useRef({ generation: 0, pluginId: null as number | null, ready: false });
+  const accessPending = useRef(false);
+  const testPending = useRef(false);
+  const testGeneration = useRef(0);
+  const listGeneration = useRef(0);
+  const lifecyclePending = useRef(new Set<number>());
+
 
   const loadPlugins = async () => {
+    const generation = ++listGeneration.current;
     setLoading(true);
+    setListError('');
     try {
       const res = await listFunctionPlugins() as unknown as { data?: FunctionPluginModule[] };
-      setPlugins(res.data || []);
+      if (generation === listGeneration.current) setPlugins(res.data || []);
+    } catch (error) {
+      if (generation === listGeneration.current) setListError(getErrorMessage(error, '插件列表加载失败'));
     } finally {
-      setLoading(false);
+      if (generation === listGeneration.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadPlugins();
+    const lists = listGeneration, access = accessRequest, detail = detailRequest, tests = testGeneration;
+    void loadPlugins();
+    return () => { lists.current++; access.current.generation++; detail.current.generation++; tests.current++; };
   }, []);
 
+  const closeAccess = () => {
+    if (accessPending.current) return;
+    accessRequest.current = { generation: accessRequest.current.generation + 1, pluginId: null, ready: false };
+    setAccessOpen(false); setAccessPlugin(null); setAllowedAppIds([]); setAccessReady(false);
+  };
+
   const openAppAccess = async (plugin: FunctionPluginModule) => {
-    setAccessPlugin(plugin);
-    setAccessOpen(true);
-    setAccessLoading(true);
+    if (accessPending.current) return;
+    const generation = accessRequest.current.generation + 1;
+    accessRequest.current = { generation, pluginId: plugin.id, ready: false };
+    const current = () => accessRequest.current.generation === generation && accessRequest.current.pluginId === plugin.id;
+    setAccessPlugin(plugin); setAccessOpen(true); setAccessLoading(true); setAccessReady(false);
+    setAccessError(''); setAccessSaveError(''); setAllowedAppIds([]); setApplications([]);
     try {
       const [appsRaw, accessRaw] = await Promise.all([
-        getApplicationList({ current: 1, size: 500 }),
-        getFunctionPluginAppAccess(plugin.id),
+        getAllApplicationOptions(), getFunctionPluginAppAccess(plugin.id),
       ]);
-      const appsRes = appsRaw as unknown as {
-        data?: Application[] | { records?: Application[]; list?: Application[] };
-      };
-      const accessRes = accessRaw as unknown as { data?: number[] };
-      const appData = appsRes.data;
-      setApplications(Array.isArray(appData) ? appData : appData?.records || appData?.list || []);
-      setAllowedAppIds(Array.isArray(accessRes.data) ? accessRes.data : []);
+      if (!current()) return;
+      const appData = (appsRaw as unknown as { data?: Application[] | { records?: Application[]; list?: Application[] } }).data;
+      const accessData = (accessRaw as unknown as { data?: number[] }).data;
+      const appRows = Array.isArray(appData) ? appData : appData?.records || appData?.list;
+      if (!Array.isArray(appRows) || !Array.isArray(accessData)
+          || accessData.some(id => !Number.isSafeInteger(id) || id <= 0)) throw new Error('应用授权读取不完整，请重新加载');
+      setApplications(appRows);
+      setAllowedAppIds(accessData);
+      accessRequest.current.ready = true;
+      setAccessReady(true);
     } catch (error) {
-      message.error(getErrorMessage(error, '加载应用授权失败'));
-      setAccessOpen(false);
+      if (current()) setAccessError(getErrorMessage(error, '加载应用授权失败'));
     } finally {
-      setAccessLoading(false);
+      if (current()) setAccessLoading(false);
     }
   };
 
   const saveAppAccess = async () => {
-    if (!accessPlugin) return;
-    setAccessSaving(true);
+    const target = accessPlugin;
+    const request = { ...accessRequest.current };
+    if (accessPending.current || !target || !request.ready || request.pluginId !== target.id) return;
+    accessPending.current = true;
+    setAccessSaving(true); setAccessSaveError('');
     try {
-      await replaceFunctionPluginAppAccess(accessPlugin.id, allowedAppIds);
-      message.success('应用授权已更新');
-      setAccessOpen(false);
+      await replaceFunctionPluginAppAccess(target.id, [...allowedAppIds]);
+      if (request.generation === accessRequest.current.generation && request.pluginId === accessRequest.current.pluginId) {
+        message.success('应用授权已更新');
+        accessRequest.current.ready = false;
+        setAccessReady(false); setAccessOpen(false);
+      }
     } catch (error) {
-      message.error(getErrorMessage(error, '更新应用授权失败'));
+      if (request.generation === accessRequest.current.generation) setAccessSaveError(getErrorMessage(error, '更新失败，已保留选择，请重试'));
     } finally {
+      accessPending.current = false;
       setAccessSaving(false);
     }
   };
 
-  const openDetail = async (plugin: FunctionPluginModule) => {
-    setActivePlugin(plugin);
-    setDetailOpen(true);
-    setSelectedFunc('');
-    setTestInput('{}');
-    setTestOutput('');
+  const closeDetail = () => {
+    if (testPending.current) return;
+    detailRequest.current = { generation: detailRequest.current.generation + 1, pluginId: null, ready: false };
+    testGeneration.current++;
+    setDetailOpen(false); setActivePlugin(null); setFunctions([]); setSelectedFunc('');
+    setTestInput('{}'); setTestOutput(''); setFunctionsError('');
+  };
 
-    // 加载函数列表
-    setLoadingFunctions(true);
+  const openDetail = async (plugin: FunctionPluginModule) => {
+    if (testPending.current) return;
+    const generation = detailRequest.current.generation + 1;
+    detailRequest.current = { generation, pluginId: plugin.id, ready: false };
+    const current = () => detailRequest.current.generation === generation && detailRequest.current.pluginId === plugin.id;
+    testGeneration.current++;
+    setActivePlugin(plugin); setDetailOpen(true); setFunctions([]); setSelectedFunc('');
+    setTestInput('{}'); setTestOutput(''); setFunctionsError(''); setLoadingFunctions(true);
     try {
       const res = await getFunctionPluginFunctions(plugin.id) as unknown as { data?: FunctionInfo[] };
-      setFunctions(res.data || []);
-    } catch {
-      message.error('加载函数列表失败');
+      if (!current()) return;
+      if (!Array.isArray(res.data)) throw new Error('函数列表读取不完整，请重新加载');
+      setFunctions(res.data);
+      detailRequest.current.ready = true;
+    } catch (error) {
+      if (current()) setFunctionsError(getErrorMessage(error, '加载函数列表失败'));
     } finally {
-      setLoadingFunctions(false);
+      if (current()) setLoadingFunctions(false);
     }
   };
 
   const handleTestFunction = async () => {
-    if (!activePlugin || !selectedFunc) {
-      message.warning('请选择要测试的函数');
-      return;
-    }
-
+    const target = activePlugin;
+    const request = { ...detailRequest.current };
+    const func = selectedFunc;
+    if (testPending.current || !target || !request.ready || request.pluginId !== target.id
+        || !functions.some(item => item.name === func)) return;
     let params: Record<string, unknown>;
     try {
-      params = JSON.parse(testInput || '{}') as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(testInput || '{}');
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error();
+      params = parsed as Record<string, unknown>;
     } catch {
-      message.error('输入参数不是合法的 JSON');
-      return;
+      message.error('输入参数必须是合法的 JSON 对象'); return;
     }
-
-    setTesting(true);
-    setTestOutput('');
+    const generation = ++testGeneration.current;
+    const current = () => generation === testGeneration.current && request.generation === detailRequest.current.generation
+      && request.pluginId === detailRequest.current.pluginId;
+    testPending.current = true;
+    setTesting(true); setTestOutput('');
     try {
-      const res = await testFunction({
-        pluginId: activePlugin.pluginId,
-        func: selectedFunc,
-        params,
-      });
+      const res = await testFunction({ pluginId: target.pluginId, func, params });
+      if (!current()) return;
       const result = (res as unknown as { data?: TestFunctionResponse }).data;
       if (!result) throw new Error('测试接口未返回结果');
       setTestOutput(JSON.stringify(result, null, 2));
-      if (result.success) {
-        message.success('函数执行成功');
-      } else {
-        message.error(`函数执行失败: ${result.message}`);
-      }
+      if (result.success) message.success('函数执行成功');
+      else message.error(`函数执行失败: ${result.message || '请检查输入后重试'}`);
     } catch (error) {
-      setTestOutput(JSON.stringify({ error: getErrorMessage(error, '测试请求失败') }, null, 2));
-      message.error('测试请求失败');
+      if (current()) {
+        setTestOutput(JSON.stringify({ error: getErrorMessage(error, '测试请求失败，已保留输入，可重试') }, null, 2));
+      }
     } finally {
-      setTesting(false);
+      testPending.current = false;
+      if (current()) setTesting(false);
     }
   };
 
   const loadExampleInput = (funcName: string) => {
-    const func = functions.find(f => f.name === funcName);
+    if (testPending.current || !detailRequest.current.ready) return;
+    const func = functions.find(item => item.name === funcName);
     if (func) {
-      setTestInput(JSON.stringify(func.exampleInput || func.inputExample, null, 2));
+      testGeneration.current++;
+      setTestOutput('');
+      setTestInput(JSON.stringify(func.exampleInput || func.inputExample || {}, null, 2));
     }
+  };
+
+  const confirmDelete = (plugin: FunctionPluginModule) => {
+    Modal.confirm({
+      title: `删除插件「${plugin.pluginName || plugin.pluginId}」？`,
+      content: '删除后不可恢复，已加载的插件会先卸载。', okText: '删除', cancelText: '取消', okType: 'danger',
+      onOk: async () => {
+        if (lifecyclePending.current.has(plugin.id)) return;
+        lifecyclePending.current.add(plugin.id);
+        try {
+          await deleteFunctionPlugin(plugin.id); message.success('插件已删除'); await loadPlugins();
+        } catch (error) {
+          message.error(getErrorMessage(error, '删除失败，请重试')); throw error;
+        } finally { lifecyclePending.current.delete(plugin.id); }
+      },
+    });
   };
 
   const parseFunctions = (functionsStr?: string): string[] => {
@@ -235,8 +298,7 @@ const FunctionPluginManagementPage = () => {
     }
   };
 
-  const allColumns: ColumnsType<FunctionPluginModule> = useMemo(
-    () => [
+  const allColumns: ColumnsType<FunctionPluginModule> = [
       { title: 'ID', dataIndex: 'id', width: 80 },
       { title: '插件ID', dataIndex: 'pluginId' },
       { title: '名称', dataIndex: 'pluginName', render: (v) => v || '-' },
@@ -282,7 +344,7 @@ const FunctionPluginManagementPage = () => {
                     { key: 'enable', label: '启用', disabled: record.status === 1, onClick: async () => { await enableFunctionPlugin(record.id); message.success('插件已启用'); await loadPlugins(); } },
                     { key: 'disable', label: '停用', disabled: record.status !== 1, onClick: async () => { await disableFunctionPlugin(record.id); message.success('插件已停用'); await loadPlugins(); } },
                     { type: 'divider' },
-                    { key: 'delete', label: '删除', danger: true, onClick: async () => { await deleteFunctionPlugin(record.id); message.success('插件已删除'); await loadPlugins(); } },
+                    { key: 'delete', label: '删除', danger: true, onClick: () => confirmDelete(record) },
                   ],
                 }}
                 trigger={['click']}
@@ -301,16 +363,12 @@ const FunctionPluginManagementPage = () => {
               <Tooltip title={record.status !== 1 ? '未启用' : ''}>
                 <Button danger size="small" disabled={record.status !== 1} onClick={async () => { await disableFunctionPlugin(record.id); message.success('插件已停用'); await loadPlugins(); }}>停用</Button>
               </Tooltip>
-              <Popconfirm title="确认删除该插件？" description="删除后不可恢复，如插件已加载会先卸载。" okText="删除" cancelText="取消" onConfirm={async () => { await deleteFunctionPlugin(record.id); message.success('插件已删除'); await loadPlugins(); }}>
-                <Button danger size="small">删除</Button>
-              </Popconfirm>
+              <Button danger size="small" onClick={() => confirmDelete(record)}>删除</Button>
             </Space>
           );
         },
       },
-    ],
-    [isMobile]
-  );
+    ];
 
   const MOBILE_VISIBLE_KEYS = ['pluginName', 'status', 'functions', 'actions'];
   const displayColumns = isMobile
@@ -354,6 +412,9 @@ const FunctionPluginManagementPage = () => {
 
   // 渲染详情/测试弹窗内容
   const renderDetailContent = () => (
+    <>
+    {functionsError && <Alert type="error" showIcon message={functionsError}
+      action={<Button onClick={() => activePlugin && void openDetail(activePlugin)}>重新加载</Button>} />}
     <Tabs
       defaultActiveKey="functions"
       items={[
@@ -362,7 +423,7 @@ const FunctionPluginManagementPage = () => {
           label: '函数列表',
           children: (
             <Spin spinning={loadingFunctions}>
-              {functions.length === 0 ? (
+              {functions.length === 0 && !loadingFunctions && !functionsError ? (
                 <Alert message="该插件暂无已注册的函数" type="info" showIcon />
               ) : (
                 <Space direction="vertical" size={12} style={{ width: '100%' }}>
@@ -424,7 +485,9 @@ const FunctionPluginManagementPage = () => {
                       key={func.name}
                       type={selectedFunc === func.name ? 'primary' : 'default'}
                       icon={<CodeOutlined />}
+                      disabled={testing || loadingFunctions || !!functionsError}
                       onClick={() => {
+                        if (testPending.current) return;
                         setSelectedFunc(func.name);
                         loadExampleInput(func.name);
                       }}
@@ -444,6 +507,7 @@ const FunctionPluginManagementPage = () => {
                       <Typography.Text strong>输入参数 (JSON):</Typography.Text>
                       <Button
                         size="small"
+                        disabled={testing || loadingFunctions || !!functionsError}
                         onClick={() => loadExampleInput(selectedFunc)}
                       >
                         加载示例
@@ -451,7 +515,8 @@ const FunctionPluginManagementPage = () => {
                     </div>
                     <Input.TextArea
                       value={testInput}
-                      onChange={(e) => setTestInput(e.target.value)}
+                      disabled={testing || loadingFunctions || !!functionsError}
+                      onChange={(e) => { setTestInput(e.target.value); setTestOutput(''); testGeneration.current++; }}
                       autoSize={{ minRows: 6, maxRows: 12 }}
                       style={{ fontFamily: 'monospace' }}
                       placeholder='{"key": "value"}'
@@ -462,6 +527,7 @@ const FunctionPluginManagementPage = () => {
                     type="primary"
                     icon={<PlayCircleOutlined />}
                     loading={testing}
+                    disabled={loadingFunctions || !!functionsError || !detailRequest.current.ready}
                     onClick={handleTestFunction}
                     block
                   >
@@ -475,9 +541,9 @@ const FunctionPluginManagementPage = () => {
                         <Button
                           size="small"
                           icon={<CopyOutlined />}
-                          onClick={() => {
-                            navigator.clipboard.writeText(testOutput);
-                            message.success('已复制到剪贴板');
+                          onClick={async () => {
+                            try { await navigator.clipboard.writeText(testOutput); message.success('已复制到剪贴板'); }
+                            catch { message.error('复制失败，请手动复制'); }
                           }}
                         >
                           复制
@@ -489,7 +555,7 @@ const FunctionPluginManagementPage = () => {
                         autoSize={{ minRows: 8, maxRows: 16 }}
                         style={{
                           fontFamily: 'monospace',
-                          backgroundColor: testOutput.includes('"success":true') ? '#f6ffed' : '#fff2f0',
+                          backgroundColor: '#f6f8fa',
                         }}
                       />
                     </div>
@@ -501,6 +567,7 @@ const FunctionPluginManagementPage = () => {
         },
       ]}
     />
+    </>
   );
 
   return (
@@ -509,6 +576,7 @@ const FunctionPluginManagementPage = () => {
         <Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={loadPlugins} />
         <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>上传插件</Button>
       </ListHeading>
+      {listError && <Alert type="error" showIcon message={listError} action={<Button onClick={() => void loadPlugins()}>重试</Button>} />}
         <Table
           locale={{ emptyText: '暂无插件，上传 JAR 文件后可在此启用。' }}
           rowKey="id"
@@ -603,10 +671,10 @@ const FunctionPluginManagementPage = () => {
       {isMobile ? (
         <M5BottomSheet
           open={detailOpen}
-          onClose={() => { setDetailOpen(false); setActivePlugin(null); setFunctions([]); }}
+          onClose={closeDetail}
           title={`函数插件详情${activePlugin ? ` - ${activePlugin.pluginId}` : ''}`}
           maxHeight="90vh"
-          footer={<Button onClick={() => { setDetailOpen(false); setActivePlugin(null); setFunctions([]); }} style={{ width: '100%', height: 44, borderRadius: 10 }}>关闭</Button>}
+          footer={<Button disabled={testing} onClick={closeDetail} style={{ width: '100%', height: 44, borderRadius: 10 }}>关闭</Button>}
         >
           {renderDetailContent()}
         </M5BottomSheet>
@@ -614,7 +682,7 @@ const FunctionPluginManagementPage = () => {
         <Modal
           title={`函数插件详情${activePlugin ? ` - ${activePlugin.pluginId}@${activePlugin.pluginVersion}` : ''}`}
           open={detailOpen}
-          onCancel={() => { setDetailOpen(false); setActivePlugin(null); setFunctions([]); }}
+          onCancel={closeDetail}
           footer={null}
           width={900}
         >
@@ -625,9 +693,14 @@ const FunctionPluginManagementPage = () => {
       <Modal
         title={accessPlugin ? `应用授权 - ${accessPlugin.pluginId}` : '应用授权'}
         open={accessOpen}
-        onCancel={() => setAccessOpen(false)}
+        onCancel={closeAccess}
         onOk={saveAppAccess}
         confirmLoading={accessSaving}
+        okButtonProps={{ disabled: !accessReady || accessLoading || !!accessError }}
+        cancelButtonProps={{ disabled: accessSaving }}
+        closable={!accessSaving}
+        maskClosable={!accessSaving}
+        keyboard={!accessSaving}
         okText="保存"
         cancelText="取消"
         width={640}
@@ -639,8 +712,13 @@ const FunctionPluginManagementPage = () => {
           description="只有勾选的应用才能通过 WebSocket 调用该插件函数；未勾选应用调用时会返回 PLUGIN_ACCESS_DENIED。"
           style={{ marginBottom: 16 }}
         />
+        {accessError && <Alert type="error" showIcon message={accessError}
+          action={<Button onClick={() => accessPlugin && void openAppAccess(accessPlugin)}>重新加载</Button>} />}
+        {accessSaveError && <Alert type="error" showIcon message={accessSaveError}
+          action={<Button disabled={accessSaving} onClick={() => void saveAppAccess()}>重试保存</Button>} />}
         <Spin spinning={accessLoading}>
           <Select
+            disabled={!accessReady || accessLoading || accessSaving || !!accessError}
             mode="multiple"
             style={{ width: '100%' }}
             placeholder="请选择允许调用该插件的应用"

@@ -7,6 +7,7 @@ export interface PublicAppUserExpireQueryResponse {
   memberExpiresAt?: string;
   remainingSeconds: number;
   memberActive: boolean;
+  permanent?: boolean;
 }
 
 export function queryAppUserExpire(appId: number, email: string, password: string, challenge: Challenge) {

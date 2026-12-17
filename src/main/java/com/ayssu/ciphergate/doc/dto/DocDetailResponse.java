@@ -8,6 +8,8 @@ import java.util.List;
 @Data
 public class DocDetailResponse {
 
+    private Integer status;
+
     private Long id;
 
     private Long categoryId;

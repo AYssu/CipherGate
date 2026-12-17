@@ -18,6 +18,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.http.ResponseEntity;
@@ -45,6 +47,19 @@ public class PublicAppUserSelfController {
     public ResponseEntity<Result<Void>> invalidRequest() {
         // Validation exceptions include rejected values: do not send them to generic error logging.
         return ResponseEntity.badRequest().body(Result.badRequest("请检查应用ID、邮箱和卡密格式"));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.ayssu.ciphergate.mapper.ApplicationMapper publicApplicationMapper;
+
+    @GetMapping("/application/{appId}")
+    public Result<java.util.Map<String,Object>> applicationIdentity(@PathVariable Long appId) {
+        if (appId == null || appId <= 0) return Result.notFound("应用不存在");
+        var app = publicApplicationMapper.selectOne(new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<com.ayssu.ciphergate.entity.Application>()
+                .select("id","app_name","icon_url","status").eq("id",appId));
+        if (app == null || !Integer.valueOf(1).equals(app.getStatus())) return Result.notFound("应用不存在或未启用");
+        var data = new java.util.LinkedHashMap<String,Object>();data.put("id",app.getId());data.put("appName",app.getAppName());data.put("iconUrl",app.getIconUrl());
+        return Result.success(data);
     }
 
     @PostMapping("/redeem-license")

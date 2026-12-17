@@ -130,7 +130,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         if (licenseKey == null) {
             throw new RuntimeException("卡密不存在");
         }
-        ensureLicensePermission(licenseKey.getAppId(), operatorId, AgentPermissionCodes.LICENSE_LIST, "无权限查看此卡密");
+        ensureLicenseRecordPermission(licenseKey, operatorId, AgentPermissionCodes.LICENSE_LIST, "无权限查看此卡密");
         
         fillRelatedInfo(licenseKey);
         return licenseKey;
@@ -241,7 +241,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         licenseKey.setCreatedAt(now);
         licenseKey.setUpdatedAt(now);
         
-        licenseKeyMapper.insert(licenseKey);
+        if (licenseKeyMapper.insert(licenseKey) != 1) throw new IllegalStateException("卡密创建失败");
         userMembershipService.consumeLicenseQuota(quotaOwnerId, 1);
         
         log.info("创建卡密成功: keyId={}, appId={}, userId={}",
@@ -291,7 +291,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         batch.setRemark(dto.getRemark());
         batch.setCreatedAt(LocalDateTime.now());
         
-        licenseBatchMapper.insert(batch);
+        if (licenseBatchMapper.insert(batch) != 1) throw new IllegalStateException("卡密批次创建失败");
         
         // 批量生成仅支持设置前缀（不支持指定整条卡密）
         final int totalLength = 16;
@@ -348,7 +348,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
             licenseKey.setCreatedAt(now);
             licenseKey.setUpdatedAt(now);
             
-            licenseKeyMapper.insert(licenseKey);
+            if (licenseKeyMapper.insert(licenseKey) != 1) throw new IllegalStateException("卡密创建失败，已回滚本次生成");
             licenseKeys.add(licenseKey);
         }
         
@@ -365,13 +365,13 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public LicenseKey updateLicenseKey(Long id, LicenseKeyDTO dto, Long userId) {
-        LicenseKey licenseKey = licenseKeyMapper.selectById(id);
+        LicenseKey licenseKey = lockLicenseKey(id);
         if (licenseKey == null) {
             throw new RuntimeException("卡密不存在");
         }
         
         // 检查权限
-        ensureLicensePermission(licenseKey.getAppId(), userId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作此卡密");
+        ensureLicenseRecordPermission(licenseKey, userId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作此卡密");
         
         boolean clearBindDeviceId = false;
         boolean clearBindIp = false;
@@ -435,9 +435,9 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         
         licenseKey.setUpdatedAt(LocalDateTime.now());
         // 先更新常规字段（含绑定字段的非空更新）
-        licenseKeyMapper.updateById(licenseKey);
+        if (licenseKeyMapper.updateById(licenseKey) != 1) throw new IllegalStateException("卡密保存失败");
         // 再处理需要显式置空的绑定字段（updateById 会忽略 null 字段）
-        if (clearBindDeviceId || clearBindIp) {
+        if (clearBindDeviceId || clearBindIp || Boolean.TRUE.equals(dto.getClearUseTimeRange())) {
             LambdaUpdateWrapper<LicenseKey> clearWrapper = new LambdaUpdateWrapper<LicenseKey>()
                     .eq(LicenseKey::getId, licenseKey.getId())
                     .set(LicenseKey::getUpdatedAt, licenseKey.getUpdatedAt());
@@ -447,7 +447,11 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
             if (clearBindIp) {
                 clearWrapper.set(LicenseKey::getBindIp, null);
             }
-            licenseKeyMapper.update(null, clearWrapper);
+            if (Boolean.TRUE.equals(dto.getClearUseTimeRange())) {
+                clearWrapper.set(LicenseKey::getUseTimeStart, null).set(LicenseKey::getUseTimeEnd, null);
+                licenseKey.setUseTimeStart(null); licenseKey.setUseTimeEnd(null);
+            }
+            if (licenseKeyMapper.update(null, clearWrapper) != 1) throw new IllegalStateException("卡密限制保存失败");
         }
         
         log.info("更新卡密成功: id={}, userId={}", id, userId);
@@ -465,7 +469,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         }
         
         // 检查权限
-        ensureLicensePermission(licenseKey.getAppId(), userId, AgentPermissionCodes.LICENSE_DELETE, "无权限操作此卡密");
+        ensureLicenseRecordPermission(licenseKey, userId, AgentPermissionCodes.LICENSE_DELETE, "无权限操作此卡密");
         
         // 软删除
         licenseKeyMapper.deleteById(id);
@@ -493,9 +497,9 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 continue;
             }
             try {
-                ensureLicensePermission(key.getAppId(), operatorId, AgentPermissionCodes.LICENSE_DELETE, "无权限操作此卡密");
+                ensureLicenseRecordPermission(key, operatorId, AgentPermissionCodes.LICENSE_DELETE, "无权限操作此卡密");
             } catch (Exception e) {
-                result.getFailures().add(new LicenseBatchOperateFailItem(id, key.getKeyCode(), e.getMessage()));
+                result.getFailures().add(new LicenseBatchOperateFailItem(id, null, e.getMessage()));
                 continue;
             }
             try {
@@ -514,17 +518,17 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateStatus(Long id, Integer status, Long userId) {
-        LicenseKey licenseKey = licenseKeyMapper.selectById(id);
+        LicenseKey licenseKey = licenseKeyMapper.selectOne(new LambdaQueryWrapper<LicenseKey>().eq(LicenseKey::getId, id).last("FOR UPDATE"));
         if (licenseKey == null) {
             throw new RuntimeException("卡密不存在");
         }
         
         // 检查权限
-        ensureLicensePermission(licenseKey.getAppId(), userId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作此卡密");
+        ensureLicenseRecordPermission(licenseKey, userId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作此卡密");
         
         licenseKey.setStatus(status);
         licenseKey.setUpdatedAt(LocalDateTime.now());
-        licenseKeyMapper.updateById(licenseKey);
+        if (licenseKeyMapper.updateById(licenseKey) != 1) throw new IllegalStateException("卡密保存失败");
         
         log.info("更新卡密状态成功: id={}, status={}, userId={}", id, status, userId);
     }
@@ -646,7 +650,8 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
             throw new RuntimeException("应用不存在");
         }
 
-        ensureLicensePermission(appId, operatorId, AgentPermissionCodes.LICENSE_CREATE, "无权限导入此应用的卡密");
+        AppAgent importingAgent = ensureLicensePermission(appId, operatorId, AgentPermissionCodes.LICENSE_CREATE, "无权限导入此应用的卡密");
+        Long quotaOwnerId = importingAgent != null ? application.getOwnerId() : operatorId;
 
         if (excelBytes == null || excelBytes.length == 0) {
             throw new RuntimeException("导入文件为空");
@@ -667,6 +672,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         }
 
         Set<String> batchKeyCodes = new LinkedHashSet<>();
+        List<LicenseKey> validRows = new ArrayList<>();
         int processedRows = 0;
         for (int i = 1; i <= lastRow; i++) {
             if (isLicenseImportRowBlank(sheet, i)) {
@@ -705,6 +711,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 LicenseKey lk = new LicenseKey();
                 lk.setAppId(appId);
                 lk.setOwnerId(operatorId);
+                if (importingAgent != null) lk.setAgentId(importingAgent.getId());
                 lk.setKeyCode(keyCode);
                 lk.setKeyType(parsed[0]);
                 if (parsed[1] != null) lk.setDurationValue(Integer.parseInt(parsed[1]));
@@ -774,11 +781,24 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 lk.setCreatedAt(now);
                 lk.setUpdatedAt(now);
 
-                licenseKeyMapper.insert(lk);
+                if (!keyCode.matches("[A-Z0-9]{6,64}")) throw new IllegalArgumentException("卡密须为6-64位字母或数字");
+                validRows.add(lk);
                 batchKeyCodes.add(keyCode);
             } catch (Exception e) {
                 failItems.add(new LicenseImportResult.FailItem(rowNum, "", "处理异常: " + e.getMessage()));
             }
+        }
+
+        reader.close();
+        if (!validRows.isEmpty()) {
+            // Check once under the membership lock, then keep inserts and consumption atomic.
+            if (!userMembershipService.checkLicenseQuota(quotaOwnerId, validRows.size())) throw new IllegalStateException("卡密额度不足，未导入任何卡密");
+            if (importingAgent != null) {
+                java.util.Map<String,Long> byType = validRows.stream().collect(java.util.stream.Collectors.groupingBy(LicenseKey::getKeyType, java.util.stream.Collectors.counting()));
+                for (var entry : new java.util.TreeMap<>(byType).entrySet()) agentAuthorizationService.consumeQuotaOrThrow(importingAgent.getId(), entry.getKey(), entry.getValue());
+            }
+            for (LicenseKey key : validRows) if (licenseKeyMapper.insert(key) != 1) throw new IllegalStateException("导入保存失败，已回滚本次导入");
+            userMembershipService.consumeLicenseQuota(quotaOwnerId, validRows.size());
         }
 
         result.setTotalRows(processedRows);
@@ -801,14 +821,14 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
             batch.setIpCheckEnabled(false);
             batch.setRemark("Excel导入");
             batch.setCreatedAt(LocalDateTime.now());
-            licenseBatchMapper.insert(batch);
+            if (licenseBatchMapper.insert(batch) != 1) throw new IllegalStateException("导入批次保存失败，已回滚本次导入");
 
             for (String kc : batchKeyCodes) {
                 LambdaUpdateWrapper<LicenseKey> uw = new LambdaUpdateWrapper<>();
                 uw.eq(LicenseKey::getKeyCode, kc)
                         .eq(LicenseKey::getAppId, appId)
                         .set(LicenseKey::getBatchId, batch.getId());
-                licenseKeyMapper.update(null, uw);
+                if (licenseKeyMapper.update(null, uw) != 1) throw new IllegalStateException("导入批次关联失败，已回滚本次导入");
             }
         }
 
@@ -902,15 +922,6 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     private List<LicenseKey> queryLicenseKeysForExport(LicenseKeyQueryDTO queryDTO, Long operatorId) {
         LambdaQueryWrapper<LicenseKey> wrapper = new LambdaQueryWrapper<>();
         applyApplicationScopeForLicenseQuery(wrapper, queryDTO, operatorId);
-        // 导出ID二次鉴权：管理员可导出任意ID；非管理员仅可导出自己拥有应用下的卡密
-        if (!securityUtils.isAdmin(operatorId)) {
-            List<Long> ownedAppIds = listOwnedApplicationIds(operatorId);
-            if (ownedAppIds.isEmpty()) {
-                wrapper.apply("1=0");
-            } else {
-                wrapper.in(LicenseKey::getAppId, ownedAppIds);
-            }
-        }
         applyRemarkAndBatchNameFilter(wrapper, queryDTO);
         applyGlobalKeywordFilter(wrapper, queryDTO);
         wrapper.in(queryDTO.getIds() != null && !queryDTO.getIds().isEmpty(), LicenseKey::getId, queryDTO.getIds());
@@ -1070,6 +1081,11 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         return base;
     }
 
+    private LicenseKey lockLicenseKey(Long id) {
+        return licenseKeyMapper.selectOne(new LambdaQueryWrapper<LicenseKey>()
+                .eq(LicenseKey::getId, id).last("FOR UPDATE"));
+    }
+
     private static LocalDateTime plusDurationOnBase(LocalDateTime base, int mult, String unit) {
         if (!StringUtils.hasText(unit)) {
             return base.plusDays(mult);
@@ -1103,6 +1119,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public LicenseBatchAddTimeResultDTO batchAddExpiryTime(LicenseBatchAddTimeDTO dto, Long operatorId) {
         LicenseBatchAddTimeResultDTO result = new LicenseBatchAddTimeResultDTO();
         result.setFailures(new ArrayList<>());
@@ -1118,18 +1135,21 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         }
         LocalDateTime now = LocalDateTime.now();
         int success = 0;
-        LinkedHashSet<Long> idSet = new LinkedHashSet<>(dto.getIds());
+        // Acquire overlapping batches in the same order so opposite selections do not deadlock.
+        List<Long> idSet = dto.getIds().stream().filter(java.util.Objects::nonNull).distinct().sorted().toList();
         for (Long id : idSet) {
             if (id == null) {
                 continue;
             }
-            LicenseKey key = licenseKeyMapper.selectById(id);
+            LicenseKey key = lockLicenseKey(id);
             if (key == null) {
                 result.getFailures().add(new LicenseBatchAddTimeFailItem(id, null, "卡密不存在"));
                 continue;
             }
-            if (!hasPermission(key.getAppId(), operatorId)) {
-                result.getFailures().add(new LicenseBatchAddTimeFailItem(id, key.getKeyCode(), "无权限操作该卡密"));
+            try {
+                ensureLicenseRecordPermission(key, operatorId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作该卡密");
+            } catch (Exception e) {
+                result.getFailures().add(new LicenseBatchAddTimeFailItem(id, null, e.getMessage()));
                 continue;
             }
             if (key.getFirstUsedAt() == null) {
@@ -1154,7 +1174,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 key.setStatus(2);
             }
             key.setUpdatedAt(now);
-            licenseKeyMapper.updateById(key);
+            if (licenseKeyMapper.updateById(key) != 1) throw new IllegalStateException("卡密加时保存失败，已回滚本次加时");
             success++;
         }
         result.setSuccessCount(success);
@@ -1164,6 +1184,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public LicenseBatchAddTimeResultDTO batchSubtractExpiryTime(LicenseBatchAddTimeDTO dto, Long operatorId) {
         LicenseBatchAddTimeResultDTO result = new LicenseBatchAddTimeResultDTO();
         result.setFailures(new ArrayList<>());
@@ -1179,18 +1200,20 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         }
         LocalDateTime now = LocalDateTime.now();
         int success = 0;
-        LinkedHashSet<Long> idSet = new LinkedHashSet<>(dto.getIds());
+        List<Long> idSet = dto.getIds().stream().filter(java.util.Objects::nonNull).distinct().sorted().toList();
         for (Long id : idSet) {
             if (id == null) {
                 continue;
             }
-            LicenseKey key = licenseKeyMapper.selectById(id);
+            LicenseKey key = lockLicenseKey(id);
             if (key == null) {
                 result.getFailures().add(new LicenseBatchAddTimeFailItem(id, null, "卡密不存在"));
                 continue;
             }
-            if (!hasPermission(key.getAppId(), operatorId)) {
-                result.getFailures().add(new LicenseBatchAddTimeFailItem(id, key.getKeyCode(), "无权限操作该卡密"));
+            try {
+                ensureLicenseRecordPermission(key, operatorId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作该卡密");
+            } catch (Exception e) {
+                result.getFailures().add(new LicenseBatchAddTimeFailItem(id, null, e.getMessage()));
                 continue;
             }
             if (key.getFirstUsedAt() == null) {
@@ -1214,7 +1237,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 key.setStatus(3);
             }
             key.setUpdatedAt(now);
-            licenseKeyMapper.updateById(key);
+            if (licenseKeyMapper.updateById(key) != 1) throw new IllegalStateException("卡密扣时保存失败，已回滚本次扣时");
             success++;
         }
         result.setSuccessCount(success);
@@ -1235,7 +1258,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
             }
             key.setStatus(dto.getStatus());
             key.setUpdatedAt(now);
-            licenseKeyMapper.updateById(key);
+            if (licenseKeyMapper.updateById(key) != 1) throw new IllegalStateException("卡密保存失败");
         });
     }
 
@@ -1266,7 +1289,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 throw new RuntimeException(unbindDevice && unbindIp ? "当前未绑定设备/IP" : (unbindDevice ? "当前未绑定设备" : "当前未绑定IP"));
             }
             key.setUpdatedAt(now);
-            licenseKeyMapper.update(null, updateWrapper);
+            if (licenseKeyMapper.update(null, updateWrapper) != 1) throw new IllegalStateException("卡密保存失败");
         });
     }
 
@@ -1276,7 +1299,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         return executeBatchUpdate(dto.getIds(), operatorId, "批量设置使用次数限制", (key, now) -> {
             key.setUseLimit(dto.getUseLimit());
             key.setUpdatedAt(now);
-            licenseKeyMapper.updateById(key);
+            if (licenseKeyMapper.updateById(key) != 1) throw new IllegalStateException("卡密保存失败");
         });
     }
 
@@ -1286,7 +1309,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         return executeBatchUpdate(dto.getIds(), operatorId, "批量设置解绑次数限制", (key, now) -> {
             key.setUnbindLimit(dto.getUnbindLimit());
             key.setUpdatedAt(now);
-            licenseKeyMapper.updateById(key);
+            if (licenseKeyMapper.updateById(key) != 1) throw new IllegalStateException("卡密保存失败");
         });
     }
 
@@ -1296,11 +1319,11 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         boolean clear = Boolean.TRUE.equals(dto.getClearTimeRange());
         return executeBatchUpdate(dto.getIds(), operatorId, "批量设置使用时间段", (key, now) -> {
             if (clear) {
-                licenseKeyMapper.update(null, new LambdaUpdateWrapper<LicenseKey>()
+                if (licenseKeyMapper.update(null, new LambdaUpdateWrapper<LicenseKey>()
                         .eq(LicenseKey::getId, key.getId())
                         .set(LicenseKey::getUseTimeStart, null)
                         .set(LicenseKey::getUseTimeEnd, null)
-                        .set(LicenseKey::getUpdatedAt, now));
+                        .set(LicenseKey::getUpdatedAt, now)) != 1) throw new IllegalStateException("卡密保存失败");
                 key.setUseTimeStart(null);
                 key.setUseTimeEnd(null);
                 key.setUpdatedAt(now);
@@ -1309,7 +1332,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
             key.setUseTimeStart(dto.getUseTimeStart());
             key.setUseTimeEnd(dto.getUseTimeEnd());
             key.setUpdatedAt(now);
-            licenseKeyMapper.updateById(key);
+            if (licenseKeyMapper.updateById(key) != 1) throw new IllegalStateException("卡密保存失败");
         });
     }
 
@@ -1321,22 +1344,22 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
             throw new RuntimeException("请至少选择一条卡密");
         }
         LicenseBatchOperateResultDTO result = new LicenseBatchOperateResultDTO();
-        LinkedHashSet<Long> idSet = new LinkedHashSet<>(ids);
+        LinkedHashSet<Long> idSet = new LinkedHashSet<>(ids.stream().filter(java.util.Objects::nonNull).sorted().toList());
         LocalDateTime now = LocalDateTime.now();
         int success = 0;
         for (Long id : idSet) {
             if (id == null) {
                 continue;
             }
-            LicenseKey key = licenseKeyMapper.selectById(id);
+            LicenseKey key = licenseKeyMapper.selectOne(new LambdaQueryWrapper<LicenseKey>().eq(LicenseKey::getId, id).last("FOR UPDATE"));
             if (key == null) {
                 result.getFailures().add(new LicenseBatchOperateFailItem(id, null, "卡密不存在"));
                 continue;
             }
             try {
-                ensureLicensePermission(key.getAppId(), operatorId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作该卡密");
+                ensureLicenseRecordPermission(key, operatorId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作该卡密");
             } catch (Exception e) {
-                result.getFailures().add(new LicenseBatchOperateFailItem(id, key.getKeyCode(), e.getMessage()));
+                result.getFailures().add(new LicenseBatchOperateFailItem(id, null, e.getMessage()));
                 continue;
             }
             try {
@@ -1358,20 +1381,20 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public LicenseKey unbindDevice(Long id, Long operatorId) {
-        LicenseKey licenseKey = licenseKeyMapper.selectById(id);
+        LicenseKey licenseKey = licenseKeyMapper.selectOne(new LambdaQueryWrapper<LicenseKey>().eq(LicenseKey::getId, id).last("FOR UPDATE"));
         if (licenseKey == null) {
             throw new RuntimeException("卡密不存在");
         }
-        ensureLicensePermission(licenseKey.getAppId(), operatorId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作此卡密");
+        ensureLicenseRecordPermission(licenseKey, operatorId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作此卡密");
         if (!StringUtils.hasText(licenseKey.getBindDeviceId())) {
             throw new RuntimeException("当前未绑定设备");
         }
         LocalDateTime now = LocalDateTime.now();
         // updateById 默认忽略 null 字段，无法清空 bind_device_id，必须用 UpdateWrapper 显式置空
-        licenseKeyMapper.update(null, new LambdaUpdateWrapper<LicenseKey>()
+        if (licenseKeyMapper.update(null, new LambdaUpdateWrapper<LicenseKey>()
                 .eq(LicenseKey::getId, licenseKey.getId())
                 .set(LicenseKey::getBindDeviceId, null)
-                .set(LicenseKey::getUpdatedAt, now));
+                .set(LicenseKey::getUpdatedAt, now)) != 1) throw new IllegalStateException("卡密解绑保存失败");
         licenseKey.setBindDeviceId(null);
         licenseKey.setUpdatedAt(now);
         log.info("卡密解绑设备: id={}, operatorId={}", id, operatorId);
@@ -1385,19 +1408,19 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public LicenseKey unbindIp(Long id, Long operatorId) {
-        LicenseKey licenseKey = licenseKeyMapper.selectById(id);
+        LicenseKey licenseKey = licenseKeyMapper.selectOne(new LambdaQueryWrapper<LicenseKey>().eq(LicenseKey::getId, id).last("FOR UPDATE"));
         if (licenseKey == null) {
             throw new RuntimeException("卡密不存在");
         }
-        ensureLicensePermission(licenseKey.getAppId(), operatorId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作此卡密");
+        ensureLicenseRecordPermission(licenseKey, operatorId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作此卡密");
         if (!StringUtils.hasText(licenseKey.getBindIp())) {
             throw new RuntimeException("当前未绑定IP");
         }
         LocalDateTime now = LocalDateTime.now();
-        licenseKeyMapper.update(null, new LambdaUpdateWrapper<LicenseKey>()
+        if (licenseKeyMapper.update(null, new LambdaUpdateWrapper<LicenseKey>()
                 .eq(LicenseKey::getId, licenseKey.getId())
                 .set(LicenseKey::getBindIp, null)
-                .set(LicenseKey::getUpdatedAt, now));
+                .set(LicenseKey::getUpdatedAt, now)) != 1) throw new IllegalStateException("卡密解绑保存失败");
         licenseKey.setBindIp(null);
         licenseKey.setUpdatedAt(now);
         log.info("卡密解绑IP: id={}, operatorId={}", id, operatorId);
@@ -1438,16 +1461,6 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         }
         // 已到期：仅在内存中标记，不写库（查询列表时无需持久化）
         licenseKey.setStatus(3);
-    }
-    
-    /**
-     * 检查用户是否有权限操作应用的卡密
-     */
-    private boolean hasPermission(Long appId, Long userId) {
-        if (securityUtils.isAdmin(userId) || agentAuthorizationService.isOwner(appId, userId)) {
-            return true;
-        }
-        return agentAuthorizationService.findEnabledAgentForUser(appId, userId) != null;
     }
     
     private List<Long> listOwnedApplicationIds(Long userId) {
@@ -1522,6 +1535,45 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                     w.apply("1=0");
                 }
             });
+        }
+    }
+
+    /** Recheck current application/action/record permissions before exposing a cached operation result. */
+    public void assertOperationReplayPermission(Long appId, List<Long> recordIds, Long actorId, boolean creation) {
+        String message = "当前无权限查看该卡密操作结果";
+        if (actorId == null || actorId <= 0 || recordIds == null) throw new RuntimeException(message);
+        if (creation) {
+            if (appId == null || applicationMapper.selectById(appId) == null) throw new RuntimeException(message);
+            ensureLicensePermission(appId, actorId, AgentPermissionCodes.LICENSE_CREATE, message);
+        } else if (recordIds.isEmpty()) {
+            throw new RuntimeException(message);
+        }
+        for (Long recordId : new LinkedHashSet<>(recordIds)) {
+            if (recordId == null || recordId <= 0) throw new RuntimeException(message);
+            LicenseKey record = licenseKeyMapper.selectById(recordId);
+            if (record == null || record.getAppId() == null || (appId != null && !appId.equals(record.getAppId()))
+                    || applicationMapper.selectById(record.getAppId()) == null) throw new RuntimeException(message);
+            ensureLicenseRecordPermission(record, actorId,
+                    creation ? AgentPermissionCodes.LICENSE_CREATE : AgentPermissionCodes.LICENSE_UPDATE, message);
+        }
+    }
+
+    /** 应用权限和记录归属同时成立，按 ID 操作与列表中的代理范围一致。 */
+    private void ensureLicenseRecordPermission(LicenseKey licenseKey, Long operatorId,
+                                               String permissionCode, String message) {
+        if (licenseKey == null || licenseKey.getAppId() == null) {
+            throw new RuntimeException(message);
+        }
+        AppAgent agent = AgentPermissionCodes.LICENSE_LIST.equals(permissionCode)
+                ? ensureLicenseListPermission(licenseKey.getAppId(), operatorId, message)
+                : ensureLicensePermission(licenseKey.getAppId(), operatorId, permissionCode, message);
+        if (agent == null
+                || agentAuthorizationService.isScopeAllInApp(agent)
+                || hasAgentPermission(agent, AgentPermissionCodes.LICENSE_VIEW_ALL)) {
+            return;
+        }
+        if (licenseKey.getAgentId() == null || !licenseKey.getAgentId().equals(agent.getId())) {
+            throw new RuntimeException(message);
         }
     }
 

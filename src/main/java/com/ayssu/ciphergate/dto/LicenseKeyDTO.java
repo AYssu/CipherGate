@@ -42,6 +42,8 @@ public class LicenseKeyDTO {
     private Integer unbindLimit;
     
     @Schema(description = "可使用时间段-开始")
+    private Boolean clearUseTimeRange;
+
     private LocalTime useTimeStart;
     
     @Schema(description = "可使用时间段-结束")

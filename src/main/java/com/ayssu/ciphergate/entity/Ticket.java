@@ -36,4 +36,10 @@ public class Ticket implements Serializable {
 
     @TableField(exist = false)
     private String assigneeName;
+    @TableField(exist = false)
+    private String userLogin;
+
+    @TableField(exist = false)
+    private String userEmail;
+
 }

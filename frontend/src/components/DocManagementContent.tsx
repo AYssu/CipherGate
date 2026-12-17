@@ -1,725 +1,280 @@
 import rehypeSanitize from 'rehype-sanitize';
-import { sessionFetch } from '../utils/csrf';
-import React, { useState, useEffect, useCallback } from 'react';
-import {
-  Card,
-  Table,
-  Button,
-  Space,
-  Modal,
-  Form,
-  Input,
-  InputNumber,
-  Switch,
-  Upload,
-  message,
-  Popconfirm,
-  Tag,
-  Row,
-  Col,
-  Grid,
-  Dropdown,
-  Empty,
-  Tooltip,
-  List,
-  Progress,
-} from 'antd';
-import {
-  PlusOutlined,
-  EditOutlined,
-  DeleteOutlined,
-  FolderOutlined,
-  EyeOutlined,
-  MoreOutlined,
-  FileTextOutlined,
-  PaperClipOutlined,
-  InboxOutlined,
-  DownloadOutlined,
-} from '@ant-design/icons';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Button, Card, Col, Dropdown, Empty, Form, Grid, Input, InputNumber, List, Modal, Progress, Row, Space, Spin, Switch, Table, Tag, Typography, Upload, message } from 'antd';
+import { DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, FileTextOutlined, FolderOutlined, InboxOutlined, MoreOutlined, PaperClipOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import MDEditor from '@uiw/react-md-editor';
 import { useNavigate } from 'react-router-dom';
-import { docApi } from '../services/docService';
+import type { DocAttachment, DocCategory, DocDetail, DocItem } from '../services/docService';
 import { chunkedUploadService } from '../services/chunkedUploadService';
-import type { DocCategory, DocItem, DocAttachment } from '../services/docService';
-import M5BottomSheet from './M5BottomSheet';
+import { getErrorMessage } from '../services/apiResponse';
+import { sessionApi } from '../utils/sessionApi';
+import { sessionFetch } from '../utils/csrf';
+import ResponsiveModal from './ResponsiveModal';
 
+const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
+type CategoryForm = Omit<DocCategory, 'status'> & { enabled: boolean };
+type ItemForm = Omit<DocItem, 'status'> & { enabled: boolean };
+const jsonBody = (value: unknown): RequestInit => ({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+const statusTag = (value: number) => <Tag color={value === 1 ? 'success' : 'default'}>{value === 1 ? '已发布' : '已停用'}</Tag>;
+const MdEditorWrapper = ({ value, onChange, height, disabled }: { value?: string; onChange?: (value: string) => void; height: number; disabled: boolean }) => <div data-color-mode="light">
+  <MDEditor value={value || ''} onChange={value => { if (!disabled) onChange?.(value || ''); }} textareaProps={{ disabled }} height={height} preview="live" previewOptions={{ rehypePlugins: [rehypeSanitize] }} />
+</div>;
 
-// MDEditor wrapper
-const MdEditorWrapper: React.FC<{
-  value?: string;
-  onChange?: (value: string) => void;
-  height?: number;
-}> = ({ value, onChange, height = 400 }) => {
-  return (
-      <div data-color-mode="light">
-        <MDEditor
-          previewOptions={{ rehypePlugins: [rehypeSanitize] }}
-            value={value || ''}
-            onChange={(val) => onChange?.(val || '')}
-            height={height}
-            preview="live"
-            data-color-mode="light"
-        />
-      </div>
-  );
-};
-
-const DocManagementContent: React.FC = () => {
-  const screens = Grid.useBreakpoint();
-  const isMobile = !screens.md;
+export default function DocManagementContent() {
+  const isMobile = !Grid.useBreakpoint().md;
   const navigate = useNavigate();
-
   const [categories, setCategories] = useState<DocCategory[]>([]);
-  const [categoriesLoading, setCategoriesLoading] = useState(false);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [categoryError, setCategoryError] = useState('');
+  const categoriesSequence = useRef(0);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
+  const selectedCategoryRef = useRef<number | null>(null);
   const [items, setItems] = useState<DocItem[]>([]);
   const [itemsLoading, setItemsLoading] = useState(false);
-
-  const [categoryModalVisible, setCategoryModalVisible] = useState(false);
+  const [itemsError, setItemsError] = useState('');
+  const itemsSequence = useRef(0);
+  const [categoryVisible, setCategoryVisible] = useState(false);
   const [editingCategory, setEditingCategory] = useState<DocCategory | null>(null);
-  const [categoryForm] = Form.useForm<DocCategory>();
-
-  const [itemModalVisible, setItemModalVisible] = useState(false);
+  const [categoryForm] = Form.useForm<CategoryForm>();
+  const [categoryDetailLoading, setCategoryDetailLoading] = useState(false);
+  const [categoryDetailError, setCategoryDetailError] = useState('');
+  const categoryDetailSequence = useRef(0);
+  const categoryTarget = useRef<number | 'new' | null>(null);
+  const [itemVisible, setItemVisible] = useState(false);
   const [editingItem, setEditingItem] = useState<DocItem | null>(null);
-  const [itemForm] = Form.useForm<DocItem>();
-
-  const [attachmentModalVisible, setAttachmentModalVisible] = useState(false);
-  const [attachmentDocId, setAttachmentDocId] = useState<number | null>(null);
+  const [itemForm] = Form.useForm<ItemForm>();
+  const [itemLoading, setItemLoading] = useState(false);
+  const [itemError, setItemError] = useState('');
+  const itemSequence = useRef(0);
+  const itemTarget = useRef<number | 'new' | null>(null);
+  const [attachmentVisible, setAttachmentVisible] = useState(false);
+  const [attachmentDoc, setAttachmentDoc] = useState<DocItem | null>(null);
   const [attachments, setAttachments] = useState<DocAttachment[]>([]);
   const [attachmentsLoading, setAttachmentsLoading] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [attachmentError, setAttachmentError] = useState('');
+  const attachmentSequence = useRef(0);
+  const attachmentTarget = useRef<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const confirmation = useRef(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
   const fetchCategories = useCallback(async () => {
-    setCategoriesLoading(true);
+    const sequence = ++categoriesSequence.current;
+    setCategories([]); setCategoriesLoading(true); setCategoryError('');
     try {
-      const result = await docApi.getCategories();
-      setCategories(result.data || []);
-    } catch (error) {
-      console.error('获取分类列表失败:', error);
-    } finally {
-      setCategoriesLoading(false);
-    }
+      const data = await sessionApi<DocCategory[]>('/api/doc/admin/categories');
+      if (sequence !== categoriesSequence.current) return;
+      if (!Array.isArray(data)) throw new Error('分类列表响应不完整');
+      setCategories(data);
+      if (selectedCategoryRef.current !== null && !data.some(item => item.id === selectedCategoryRef.current)) {
+        selectedCategoryRef.current = null; setSelectedCategoryId(null); itemsSequence.current++; setItems([]);
+      }
+    } catch (error) { if (sequence === categoriesSequence.current) setCategoryError(getErrorMessage(error, '分类加载失败')); }
+    finally { if (sequence === categoriesSequence.current) setCategoriesLoading(false); }
   }, []);
-
   const fetchItems = useCallback(async (categoryId: number) => {
-    setItemsLoading(true);
+    const sequence = ++itemsSequence.current; setItems([]); setItemsLoading(true); setItemsError('');
     try {
-      const result = await docApi.getDocsByCategory(categoryId);
-      setItems(result.data || []);
-    } catch (error) {
-      console.error('获取文档列表失败:', error);
-    } finally {
-      setItemsLoading(false);
-    }
+      const data = await sessionApi<DocItem[]>(`/api/doc/admin/items/category/${categoryId}`);
+      if (sequence !== itemsSequence.current || selectedCategoryRef.current !== categoryId) return;
+      if (!Array.isArray(data)) throw new Error('文档列表响应不完整');
+      setItems(data);
+    } catch (error) { if (sequence === itemsSequence.current && selectedCategoryRef.current === categoryId) setItemsError(getErrorMessage(error, '文档加载失败')); }
+    finally { if (sequence === itemsSequence.current) setItemsLoading(false); }
   }, []);
-
-  useEffect(() => {
-    fetchCategories();
-  }, [fetchCategories]);
-
-  useEffect(() => {
-    if (selectedCategoryId !== null) {
-      fetchItems(selectedCategoryId);
-    }
-  }, [selectedCategoryId, fetchItems]);
-
-  const handleCategorySelect = (record: DocCategory) => {
-    setSelectedCategoryId(record.id);
+  useEffect(() => { void fetchCategories(); }, [fetchCategories]);
+  useEffect(() => () => { categoriesSequence.current++; itemsSequence.current++; categoryDetailSequence.current++; itemSequence.current++; attachmentSequence.current++; }, []);
+  const selectCategory = (category: DocCategory) => {
+    if (busyRef.current) return;
+    selectedCategoryRef.current = category.id; setSelectedCategoryId(category.id); setItems([]); void fetchItems(category.id);
   };
 
-  const handleAddCategory = () => {
-    setEditingCategory(null);
-    setCategoryModalVisible(true);
-    categoryForm.resetFields();
-    categoryForm.setFieldsValue({ sortOrder: 0, status: 1 });
-  };
-
-  const handleEditCategory = (record: DocCategory) => {
-    setEditingCategory(record);
-    setCategoryModalVisible(true);
-    categoryForm.setFieldsValue(record);
-  };
-
-  const handleDeleteCategory = async (id: number) => {
+  const loadCategory = async (record: DocCategory) => {
+    const sequence = ++categoryDetailSequence.current; categoryTarget.current = record.id;
+    setEditingCategory(record); categoryForm.resetFields(); setCategoryDetailLoading(true); setCategoryDetailError('');
     try {
-      await docApi.deleteCategory(id);
-      message.success('删除成功');
-      if (selectedCategoryId === id) {
-        setSelectedCategoryId(null);
-        setItems([]);
-      }
-      fetchCategories();
-    } catch (error) {
-      console.error('删除分类失败:', error);
-    }
+      const data = await sessionApi<DocCategory>(`/api/doc/categories/${record.id}`);
+      if (sequence !== categoryDetailSequence.current || categoryTarget.current !== record.id) return;
+      if (!data || data.id !== record.id) throw new Error('分类详情响应不完整');
+      setEditingCategory(data); categoryForm.setFieldsValue({ ...data, enabled: data.status === 1 });
+    } catch (error) { if (sequence === categoryDetailSequence.current) setCategoryDetailError(getErrorMessage(error, '分类详情加载失败')); }
+    finally { if (sequence === categoryDetailSequence.current) setCategoryDetailLoading(false); }
   };
-
-  const handleCategorySubmit = async () => {
+  const openCategory = (record?: DocCategory) => {
+    if (busyRef.current) return;
+    setCategoryVisible(true); categoryForm.resetFields(); setCategoryDetailError('');
+    if (record) void loadCategory(record);
+    else { categoryDetailSequence.current++; categoryTarget.current = 'new'; setEditingCategory(null); setCategoryDetailLoading(false); categoryForm.setFieldsValue({ enabled: true, sortOrder: 0 }); }
+  };
+  const closeCategory = () => { if (!busyRef.current) { categoryDetailSequence.current++; categoryTarget.current = null; setCategoryVisible(false); categoryForm.resetFields(); } };
+  const loadItem = async (record: DocItem) => {
+    const sequence = ++itemSequence.current; itemTarget.current = record.id;
+    setEditingItem(record); itemForm.resetFields(); setItemLoading(true); setItemError('');
     try {
-      const values = await categoryForm.validateFields();
-      if (editingCategory) {
-        await docApi.updateCategory(editingCategory.id, values);
-        message.success('更新成功');
-      } else {
-        await docApi.createCategory(values);
-        message.success('创建成功');
-      }
-      setCategoryModalVisible(false);
-      fetchCategories();
-    } catch (error) {
-      console.error('提交分类失败:', error);
-    }
+      const data = await sessionApi<DocDetail>(`/api/doc/admin/items/${record.id}`);
+      if (sequence !== itemSequence.current || itemTarget.current !== record.id) return;
+      if (!data || data.id !== record.id) throw new Error('文档详情响应不完整');
+      setEditingItem({ ...record, ...data }); itemForm.setFieldsValue({ ...record, ...data, enabled: data.status === 1 });
+    } catch (error) { if (sequence === itemSequence.current) setItemError(getErrorMessage(error, '文档详情加载失败')); }
+    finally { if (sequence === itemSequence.current) setItemLoading(false); }
   };
-
-  const handleAddItem = () => {
-    if (selectedCategoryId === null) {
-      message.warning('请先选择一个分类');
-      return;
-    }
-    setEditingItem(null);
-    setItemModalVisible(true);
-    itemForm.resetFields();
-    itemForm.setFieldsValue({ categoryId: selectedCategoryId, status: 1 });
+  const openItem = (record?: DocItem) => {
+    if (busyRef.current) return;
+    if (!record && selectedCategoryRef.current === null) { message.warning('请先选择分类'); return; }
+    setItemVisible(true); itemForm.resetFields(); setItemError('');
+    if (record) void loadItem(record);
+    else { itemSequence.current++; itemTarget.current = 'new'; setEditingItem(null); setItemLoading(false); itemForm.setFieldsValue({ categoryId: selectedCategoryRef.current!, enabled: true }); }
   };
-
-  const handleEditItem = (record: DocItem) => {
-    setEditingItem(record);
-    setItemModalVisible(true);
-    itemForm.setFieldsValue(record);
-  };
-
-  const handleDeleteItem = async (id: number) => {
+  const closeItem = () => { if (!busyRef.current) { itemSequence.current++; itemTarget.current = null; setItemVisible(false); itemForm.resetFields(); } };
+  const loadAttachments = async (record: DocItem) => {
+    const sequence = ++attachmentSequence.current; attachmentTarget.current = record.id;
+    setAttachmentDoc(record); setAttachments([]); setAttachmentsLoading(true); setAttachmentError('');
     try {
-      await docApi.deleteDoc(id);
-      message.success('删除成功');
-      if (selectedCategoryId !== null) {
-        fetchItems(selectedCategoryId);
-      }
-    } catch (error) {
-      console.error('删除文档失败:', error);
-    }
+      const data = await sessionApi<DocDetail>(`/api/doc/admin/items/${record.id}`);
+      if (sequence !== attachmentSequence.current || attachmentTarget.current !== record.id) return;
+      if (!data || data.id !== record.id || !Array.isArray(data.attachments)) throw new Error('附件列表响应不完整');
+      setAttachmentDoc({ ...record, ...data }); setAttachments(data.attachments);
+    } catch (error) { if (sequence === attachmentSequence.current) setAttachmentError(getErrorMessage(error, '附件加载失败')); }
+    finally { if (sequence === attachmentSequence.current) setAttachmentsLoading(false); }
   };
-
-  const handleItemSubmit = async () => {
-    try {
-      const values = await itemForm.validateFields();
-      if (editingItem) {
-        await docApi.updateDoc(editingItem.id, values);
-        message.success('更新成功');
-      } else {
-        await docApi.createDoc({ ...values, categoryId: selectedCategoryId! });
-        message.success('创建成功');
-      }
-      setItemModalVisible(false);
-      if (selectedCategoryId !== null) {
-        fetchItems(selectedCategoryId);
-      }
-    } catch (error) {
-      console.error('提交文档失败:', error);
-    }
+  const openAttachments = (record: DocItem) => { if (!busyRef.current) { setAttachmentVisible(true); void loadAttachments(record); } };
+  const closeAttachments = () => { if (!busyRef.current) { attachmentSequence.current++; attachmentTarget.current = null; setAttachmentVisible(false); setAttachments([]); setAttachmentDoc(null); } };
+  const perform = async (operation: () => Promise<void>) => {
+    if (busyRef.current) return false;
+    busyRef.current = true; setBusy(true);
+    try { await operation(); return true; }
+    catch (error) { if (!(error && typeof error === 'object' && 'errorFields' in error)) message.error(getErrorMessage(error, '操作失败，内容已保留')); return false; }
+    finally { busyRef.current = false; setBusy(false); }
   };
-
-  const handleManageAttachments = async (docId: number) => {
-    setAttachmentDocId(docId);
-    setAttachmentModalVisible(true);
-    setAttachmentsLoading(true);
-    try {
-      const result = await docApi.getDocDetail(docId);
-      const data = result.data;
-      setAttachments(data?.attachments || []);
-    } catch (error) {
-      console.error('获取附件失败:', error);
-    } finally {
-      setAttachmentsLoading(false);
-    }
+  const saveCategory = async () => {
+    if (categoryDetailLoading || categoryDetailError || categoryTarget.current === null) return;
+    await perform(async () => {
+      const values = await categoryForm.validateFields(); const { enabled, ...fields } = values;
+      const target = categoryTarget.current;
+      if (target === 'new') await sessionApi('/api/doc/categories', { method: 'POST', ...jsonBody({ ...fields, status: enabled ? 1 : 0 }) });
+      else await sessionApi(`/api/doc/categories/${target}`, { method: 'PUT', ...jsonBody({ ...fields, status: enabled ? 1 : 0 }) });
+      message.success(target === 'new' ? '分类已创建' : '分类已保存'); categoryDetailSequence.current++; categoryTarget.current = null; setCategoryVisible(false); categoryForm.resetFields(); await fetchCategories();
+    });
   };
-
-  const handleUploadAttachment = async (file: File) => {
-    if (!attachmentDocId) return;
-    setUploading(true);
-    try {
-      const objectKey = `doc-attachments/${attachmentDocId}/${Date.now()}_${file.name}`;
-      const uploadedKey = await chunkedUploadService.uploadFile({ file, objectKey });
-      await docApi.addAttachment(attachmentDocId, file.name, uploadedKey, file.size, file.type);
-      message.success('上传成功');
-      const result = await docApi.getDocDetail(attachmentDocId);
-      const data = result.data;
-      setAttachments(data?.attachments || []);
-    } catch (error) {
-      message.error('上传失败');
-      console.error('上传附件失败:', error);
-    } finally {
-      setUploading(false);
-    }
+  const saveItem = async () => {
+    if (itemLoading || itemError || itemTarget.current === null) return;
+    await perform(async () => {
+      const values = await itemForm.validateFields(); const { enabled, ...fields } = values; const target = itemTarget.current;
+      if (target === 'new') await sessionApi('/api/doc/items', { method: 'POST', ...jsonBody({ ...fields, status: enabled ? 1 : 0 }) });
+      else await sessionApi(`/api/doc/items/${target}`, { method: 'PUT', ...jsonBody({ ...fields, status: enabled ? 1 : 0 }) });
+      message.success(target === 'new' ? '文档已创建' : '文档已保存'); itemSequence.current++; itemTarget.current = null; setItemVisible(false); itemForm.resetFields();
+      if (selectedCategoryRef.current !== null) await fetchItems(selectedCategoryRef.current);
+    });
   };
-
-  const handleDeleteAttachment = async (id: number) => {
-    try {
-      await docApi.deleteAttachment(id);
-      message.success('删除成功');
-      if (attachmentDocId) {
-        const result = await docApi.getDocDetail(attachmentDocId);
-        const data = result.data;
-        setAttachments(data?.attachments || []);
-      }
-    } catch (error) {
-      console.error('删除附件失败:', error);
-    }
+  const confirmDelete = (title: string, description: React.ReactNode, operation: () => Promise<void>) => {
+    if (busyRef.current || confirmation.current) return;
+    confirmation.current = true;
+    Modal.confirm({ title, content: description, okText: '确认删除', cancelText: '取消', okType: 'danger', maskClosable: false,
+      afterClose: () => { confirmation.current = false; }, onOk: async () => { if (!await perform(operation)) throw new Error('删除失败，请重试'); },
+    });
   };
-
-  const getStatusTag = (status: number) => {
-    return status === 1
-      ? <Tag color="success">启用</Tag>
-      : <Tag color="error">禁用</Tag>;
+  const deleteCategory = (record: DocCategory) => confirmDelete('删除文档分类', <p>确认删除分类「{record.name}」？分类下存在文档时无法删除。</p>, async () => {
+    await sessionApi(`/api/doc/categories/${record.id}`, { method: 'DELETE' }); message.success('分类已删除'); await fetchCategories();
+  });
+  const deleteItem = (record: DocItem) => confirmDelete('删除文档', <p>确认删除「{record.title}」？该文档及其附件关联将被移除。</p>, async () => {
+    await sessionApi(`/api/doc/items/${record.id}`, { method: 'DELETE' }); message.success('文档已删除'); if (selectedCategoryRef.current !== null) await fetchItems(selectedCategoryRef.current);
+  });
+  const uploadAttachment = async (file: File) => {
+    const target = attachmentDoc;
+    if (!target || attachmentTarget.current !== target.id || attachmentsLoading || attachmentError) return;
+    await perform(async () => {
+      setUploadProgress(0);
+      try {
+        const key = await chunkedUploadService.uploadFile({ file, objectKey: `doc-attachments/${target.id}/${Date.now()}_${file.name}`,
+          onProgress: (uploaded, total) => setUploadProgress(total > 0 ? Math.min(100, Math.round(uploaded / total * 100)) : 0) });
+        await sessionApi(`/api/doc/items/${target.id}/attachments`, { method: 'POST', ...jsonBody({ fileName: file.name, fileUrl: key, fileSize: file.size, fileType: file.type }) });
+        message.success('附件已上传'); if (attachmentTarget.current === target.id) await loadAttachments(target);
+      } finally { setUploadProgress(null); }
+    });
   };
-
-  const selectedCategory = categories.find(c => c.id === selectedCategoryId);
-
-  // 移动端分类操作菜单
-  const getCategoryActions = (record: DocCategory) => (
-    <Dropdown
-      menu={{
-        items: [
-          { key: 'view', label: '查看文档', icon: <EyeOutlined />, onClick: () => handleCategorySelect(record) },
-          { key: 'edit', label: '编辑', icon: <EditOutlined />, onClick: () => handleEditCategory(record) },
-          { type: 'divider' },
-          { key: 'delete', label: '删除', icon: <DeleteOutlined />, danger: true, onClick: () => handleDeleteCategory(record.id) },
-        ],
-      }}
-      trigger={['click']}
-    >
-      <Button type="text" size="small" icon={<MoreOutlined />} />
-    </Dropdown>
-  );
-
-  // 移动端文档操作菜单
-  const getItemActions = (record: DocItem) => (
-    <Dropdown
-      menu={{
-        items: [
-          { key: 'view', label: '查看', icon: <EyeOutlined />, onClick: () => navigate(`/admin/docs/view/${record.id}`) },
-          { key: 'edit', label: '编辑', icon: <EditOutlined />, onClick: () => handleEditItem(record) },
-          { key: 'attach', label: '附件', icon: <PaperClipOutlined />, onClick: () => handleManageAttachments(record.id) },
-          { type: 'divider' },
-          { key: 'delete', label: '删除', icon: <DeleteOutlined />, danger: true, onClick: () => handleDeleteItem(record.id) },
-        ],
-      }}
-      trigger={['click']}
-    >
-      <Button type="text" size="small" icon={<MoreOutlined />} />
-    </Dropdown>
-  );
-
-  const selectedCategoryName = selectedCategory?.name || '请选择分类';
-
-  return (
-    <Row gutter={isMobile ? 0 : 20} style={{ height: '100%' }}>
-      {/* 左侧分类面板 */}
-      <Col xs={24} sm={24} md={7} lg={6}>
-        <Card
-          title={
-            <Space>
-              <FolderOutlined />
-              <span>文档分类</span>
-            </Space>
-          }
-          extra={
-            <Tooltip title={isMobile ? undefined : "新增分类"}>
-              <Button type="primary" icon={<PlusOutlined />} size={isMobile ? 'small' : 'middle'} onClick={handleAddCategory}>
-                {isMobile ? '新增' : '新增分类'}
-              </Button>
-            </Tooltip>
-          }
-          styles={{ body: { padding: 0 } }}
-        >
-          {categoriesLoading ? (
-            <div style={{ padding: 24, textAlign: 'center' }}>加载中...</div>
-          ) : categories.length === 0 ? (
-            <Empty description="暂无分类" image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ padding: '40px 0' }} />
-          ) : (
-            <div style={{ maxHeight: isMobile ? 300 : 'calc(100vh - 200px)', overflowY: 'auto' }}>
-              {categories.map((cat) => (
-                <div
-                  key={cat.id}
-                  onClick={() => handleCategorySelect(cat)}
-                  style={{
-                    padding: '12px 16px',
-                    cursor: 'pointer',
-                    borderLeft: selectedCategoryId === cat.id ? '3px solid #1677ff' : '3px solid transparent',
-                    backgroundColor: selectedCategoryId === cat.id ? '#e6f4ff' : 'transparent',
-                    transition: 'all 0.2s',
-                    borderBottom: '1px solid #f0f0f0',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: selectedCategoryId === cat.id ? 600 : 400, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {cat.name}
-                      </div>
-                      {cat.description && (
-                        <div style={{ fontSize: 12, color: '#999', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {cat.description}
-                        </div>
-                      )}
-                    </div>
-                    <div style={{ marginLeft: 8, flexShrink: 0 }}>
-                      {isMobile ? (
-                        getCategoryActions(cat)
-                      ) : (
-                        <Space size={0}>
-                          <Tooltip title="编辑">
-                            <Button type="text" size="small" icon={<EditOutlined />} onClick={(e) => { e.stopPropagation(); handleEditCategory(cat); }} />
-                          </Tooltip>
-                          <Popconfirm title="确定要删除这个分类吗？" onConfirm={() => handleDeleteCategory(cat.id)} okText="确定" cancelText="取消">
-                            <Tooltip title="删除">
-                              <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={(e) => e.stopPropagation()} />
-                            </Tooltip>
-                          </Popconfirm>
-                        </Space>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
-      </Col>
-
-      {/* 右侧文档列表 */}
-      <Col xs={24} sm={24} md={17} lg={18}>
-        <Card
-          title={
-            <Space>
-              <FileTextOutlined />
-              <span>{selectedCategoryName} - 文档列表</span>
-            </Space>
-          }
-          extra={
-            selectedCategoryId !== null ? (
-              <Tooltip title={isMobile ? undefined : "新增文档"}>
-                <Button type="primary" icon={<PlusOutlined />} size={isMobile ? 'small' : 'middle'} onClick={handleAddItem}>
-                  {isMobile ? '新增' : '新增文档'}
-                </Button>
-              </Tooltip>
-            ) : null
-          }
-        >
-          {selectedCategoryId === null ? (
-            <Empty description={categories.length ? '选择分类后查看文档' : '新增分类后即可创建文档'} image={Empty.PRESENTED_IMAGE_SIMPLE} style={{ padding: '60px 0' }} />
-          ) : (
-            <Table
-              columns={[
-                {
-                  title: '标题',
-                  dataIndex: 'title',
-                  key: 'title',
-                  ellipsis: true,
-                },
-                ...(!isMobile ? [{
-                  title: '作者',
-                  dataIndex: 'authorName',
-                  key: 'authorName',
-                  width: 100,
-                  render: (text: string) => text || '-',
-                }] : []),
-                ...(!isMobile ? [{
-                  title: '浏览',
-                  dataIndex: 'viewCount',
-                  key: 'viewCount',
-                  width: 60,
-                  render: (count: number) => count || 0,
-                }] : []),
-                {
-                  title: '状态',
-                  dataIndex: 'status',
-                  key: 'status',
-                  width: 70,
-                  render: (status: number) => getStatusTag(status),
-                },
-                {
-                  title: '操作',
-                  key: 'action',
-                  width: 90,
-                  render: (_: unknown, record: DocItem) => {
-                    if (isMobile) {
-                      return getItemActions(record);
-                    }
-                    return (
-                      <Dropdown
-                        menu={{
-                          items: [
-                            { key: 'view', label: '查看', icon: <EyeOutlined />, onClick: () => navigate(`/admin/docs/view/${record.id}`) },
-                            { key: 'edit', label: '编辑', icon: <EditOutlined />, onClick: () => handleEditItem(record) },
-                            { key: 'attach', label: '附件', icon: <PaperClipOutlined />, onClick: () => handleManageAttachments(record.id) },
-                            { type: 'divider' },
-                            { key: 'delete', label: '删除', icon: <DeleteOutlined />, danger: true, onClick: () => handleDeleteItem(record.id) },
-                          ],
-                        }}
-                        trigger={['click']}
-                      >
-                        <Button type="link" size="small" icon={<MoreOutlined />}>
-                          操作
-                        </Button>
-                      </Dropdown>
-                    );
-                  },
-                },
-              ]}
-              dataSource={items}
-              loading={itemsLoading}
-              rowKey="id"
-              pagination={{
-                simple: isMobile,
-                showSizeChanger: !isMobile,
-                showQuickJumper: !isMobile,
-                showTotal: isMobile ? undefined : (total) => `共 ${total} 条记录`,
-              }}
-              size={isMobile ? 'small' : 'middle'}
-              scroll={isMobile ? { x: 300 } : undefined}
-            />
-          )}
-        </Card>
-      </Col>
-
-      {/* 分类 Modal */}
-      {isMobile ? (
-        <M5BottomSheet
-          open={categoryModalVisible}
-          onClose={() => setCategoryModalVisible(false)}
-          title={editingCategory ? '编辑分类' : '新增分类'}
-          footer={
-            <>
-              <Button onClick={() => setCategoryModalVisible(false)} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
-              <Button type="primary" onClick={handleCategorySubmit} style={{ flex: 1, height: 44, borderRadius: 10 }}>确定</Button>
-            </>
-          }
-        >
-          <Form form={categoryForm} layout="vertical">
-            <Form.Item label="分类名称" name="name" rules={[{ required: true, message: '请输入分类名称' }]}>
-              <Input placeholder="请输入分类名称" />
-            </Form.Item>
-            <Form.Item label="描述" name="description">
-              <TextArea rows={3} placeholder="请输入分类描述" />
-            </Form.Item>
-            <Row gutter={16}>
-              <Col span={12}>
-                <Form.Item label="排序" name="sortOrder">
-                  <InputNumber min={0} placeholder="排序值" style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col span={12}>
-                <Form.Item label="状态" name="status" valuePropName="value">
-                  <Switch
-                    checkedChildren="启用"
-                    unCheckedChildren="禁用"
-                    checked={categoryForm.getFieldValue('status') === 1}
-                    onChange={(checked) => categoryForm.setFieldsValue({ status: checked ? 1 : 0 })}
-                  />
-                </Form.Item>
-              </Col>
-            </Row>
-          </Form>
-        </M5BottomSheet>
-      ) : (
-        <Modal
-          title={editingCategory ? '编辑分类' : '新增分类'}
-          open={categoryModalVisible}
-          onOk={handleCategorySubmit}
-          onCancel={() => setCategoryModalVisible(false)}
-          width={500}
-        >
-          <Form form={categoryForm} layout="vertical">
-            <Form.Item label="分类名称" name="name" rules={[{ required: true, message: '请输入分类名称' }]}>
-              <Input placeholder="请输入分类名称" />
-            </Form.Item>
-            <Form.Item label="描述" name="description">
-              <TextArea rows={3} placeholder="请输入分类描述" />
-            </Form.Item>
-            <Row gutter={16}>
-              <Col span={12}>
-                <Form.Item label="排序" name="sortOrder">
-                  <InputNumber min={0} placeholder="排序值" style={{ width: '100%' }} />
-                </Form.Item>
-              </Col>
-              <Col span={12}>
-                <Form.Item label="状态" name="status" valuePropName="value">
-                  <Switch
-                    checkedChildren="启用"
-                    unCheckedChildren="禁用"
-                    checked={categoryForm.getFieldValue('status') === 1}
-                    onChange={(checked) => categoryForm.setFieldsValue({ status: checked ? 1 : 0 })}
-                  />
-                </Form.Item>
-              </Col>
-            </Row>
-          </Form>
-        </Modal>
-      )}
-
-      {/* 文档 Modal / BottomSheet */}
-      {isMobile ? (
-        <M5BottomSheet
-          open={itemModalVisible}
-          onClose={() => setItemModalVisible(false)}
-          title={editingItem ? '编辑文档' : '新增文档'}
-          maxHeight="95vh"
-          footer={
-            <>
-              <Button onClick={() => setItemModalVisible(false)} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
-              <Button type="primary" onClick={handleItemSubmit} style={{ flex: 1, height: 44, borderRadius: 10 }}>确定</Button>
-            </>
-          }
-        >
-          <Form form={itemForm} layout="vertical">
-            <Form.Item label="标题" name="title" rules={[{ required: true, message: '请输入文档标题' }]}>
-              <Input placeholder="请输入文档标题" />
-            </Form.Item>
-            <Form.Item label="内容 (Markdown)" name="content" rules={[{ required: true, message: '请输入文档内容' }]}>
-              <MdEditorWrapper height={300} />
-            </Form.Item>
-            <Form.Item label="作者名称" name="authorName">
-              <Input placeholder="请输入作者名称" />
-            </Form.Item>
-            <Form.Item label="GitHub" name="authorGithub">
-              <Input placeholder="GitHub 用户名" />
-            </Form.Item>
-            <Form.Item label="QQ" name="authorQq">
-              <Input placeholder="QQ 号码" />
-            </Form.Item>
-            <Form.Item label="Bilibili" name="authorBilibili">
-              <Input placeholder="Bilibili 用户名" />
-            </Form.Item>
-          </Form>
-        </M5BottomSheet>
-      ) : (
-        <Modal
-          title={editingItem ? '编辑文档' : '新增文档'}
-          open={itemModalVisible}
-          onOk={handleItemSubmit}
-          onCancel={() => setItemModalVisible(false)}
-          width={700}
-        >
-          <Form form={itemForm} layout="vertical">
-            <Form.Item label="标题" name="title" rules={[{ required: true, message: '请输入文档标题' }]}>
-              <Input placeholder="请输入文档标题" />
-            </Form.Item>
-            <Form.Item label="内容 (Markdown)" name="content" rules={[{ required: true, message: '请输入文档内容' }]}>
-              <MdEditorWrapper height={400} />
-            </Form.Item>
-            <Row gutter={16}>
-              <Col span={12}>
-                <Form.Item label="作者名称" name="authorName">
-                  <Input placeholder="请输入作者名称" />
-                </Form.Item>
-              </Col>
-              <Col span={12}>
-                <Form.Item label="GitHub" name="authorGithub">
-                  <Input placeholder="GitHub 用户名" />
-                </Form.Item>
-              </Col>
-            </Row>
-            <Row gutter={16}>
-              <Col span={12}>
-                <Form.Item label="QQ" name="authorQq">
-                  <Input placeholder="QQ 号码" />
-                </Form.Item>
-              </Col>
-              <Col span={12}>
-                <Form.Item label="Bilibili" name="authorBilibili">
-                  <Input placeholder="Bilibili 用户名" />
-                </Form.Item>
-              </Col>
-            </Row>
-          </Form>
-        </Modal>
-      )}
-
-      {/* 附件管理 Modal */}
-      <Modal
-        title="文档附件管理"
-        open={attachmentModalVisible}
-        onCancel={() => setAttachmentModalVisible(false)}
-        footer={null}
-        width={isMobile ? '100%' : 600}
-      >
-        <Upload.Dragger
-          multiple={false}
-          showUploadList={false}
-          disabled={uploading}
-          beforeUpload={(file) => {
-            handleUploadAttachment(file as unknown as File);
-            return false;
-          }}
-          style={{ marginBottom: 16 }}
-        >
-          <p className="ant-upload-drag-icon">
-            <InboxOutlined />
-          </p>
-          <p className="ant-upload-text">点击或拖拽文件到此区域上传</p>
-          <p className="ant-upload-hint">支持任意格式文件</p>
-        </Upload.Dragger>
-        {uploading && <Progress percent={100} status="active" style={{ marginBottom: 16 }} />}
-        <List
-          loading={attachmentsLoading}
-          dataSource={attachments}
-          locale={{ emptyText: '暂无附件' }}
-          renderItem={(item) => (
-            <List.Item
-              actions={[
-                <Tooltip title="下载" key="download">
-                  <Button
-                    type="link"
-                    size="small"
-                    icon={<DownloadOutlined />}
-                    onClick={async () => {
-                      try {
-                        const response = await sessionFetch(`/api/doc/attachments/${item.id}/file`, {
-                          credentials: 'include',
-                        });
-                        if (!response.ok) {
-                          if (response.status === 404) {
-                            const error = await response.json();
-                            message.error(error.message || '附件文件不存在');
-                          } else if (response.status === 429) {
-                            message.warning('下载过于频繁，请1分钟后再试');
-                          } else {
-                            message.error('下载失败');
-                          }
-                          return;
-                        }
-                        const blob = await response.blob();
-                        const url = window.URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = item.fileName;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        window.URL.revokeObjectURL(url);
-                      } catch {
-                        message.error('下载失败');
-                      }
-                    }}
-                  />
-                </Tooltip>,
-                <Popconfirm title="确定删除此附件？" onConfirm={() => handleDeleteAttachment(item.id)} key="delete">
-                  <Button type="link" size="small" danger icon={<DeleteOutlined />} />
-                </Popconfirm>,
-              ]}
-            >
-              <List.Item.Meta
-                avatar={<PaperClipOutlined style={{ fontSize: 20, color: '#1677ff' }} />}
-                title={item.fileName}
-                description={item.fileSize ? `${(item.fileSize / 1024).toFixed(1)} KB` : ''}
-              />
-            </List.Item>
-          )}
-        />
-      </Modal>
-    </Row>
-  );
-};
-
-export default DocManagementContent;
+  const deleteAttachment = (record: DocAttachment) => {
+    const target = attachmentDoc; if (!target || attachmentError || attachmentsLoading) return;
+    confirmDelete('删除文档附件', <div><p>文档：{target.title}</p><p>确认删除附件「{record.fileName}」？</p></div>, async () => {
+      if (attachmentTarget.current !== target.id) throw new Error('当前文档已切换，请重新选择附件');
+      await sessionApi(`/api/doc/attachments/${record.id}`, { method: 'DELETE' }); message.success('附件已删除'); await loadAttachments(target);
+    });
+  };
+  const downloadAttachment = async (attachment: DocAttachment) => {
+    await perform(async () => {
+      const response = await sessionFetch(`/api/doc/attachments/${attachment.id}/file`);
+      if (!response.ok) throw new Error(response.status === 429 ? '下载过于频繁，请稍后重试' : response.status === 404 ? '附件不存在或当前文档未发布' : '下载失败，请重试');
+      const blob = await response.blob(); const url = URL.createObjectURL(blob); const link = document.createElement('a');
+      link.href = url; link.download = attachment.fileName; document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+  };
+  const selectedCategory = categories.find(item => item.id === selectedCategoryId);
+  const itemActions = (record: DocItem) => [
+    { key: 'view', label: '查看', icon: <EyeOutlined />, onClick: () => navigate(`/admin/docs/view/${record.id}`), disabled: record.status !== 1 },
+    { key: 'edit', label: '编辑', icon: <EditOutlined />, onClick: () => openItem(record) },
+    { key: 'attachments', label: '附件', icon: <PaperClipOutlined />, onClick: () => openAttachments(record) },
+    { key: 'delete', label: '删除', icon: <DeleteOutlined />, danger: true, onClick: () => deleteItem(record) },
+  ];
+  return <Row gutter={[20, 16]}><Col xs={24} md={7} lg={6}><Card title={<Space><FolderOutlined />文档分类</Space>}
+    extra={<Button type="primary" icon={<PlusOutlined />} disabled={busy} onClick={() => openCategory()}>{isMobile ? '新增' : '新增分类'}</Button>}>
+    {categoryError && <Alert type="error" showIcon message={categoryError} action={<Button onClick={() => void fetchCategories()}>重试</Button>} />}
+    {categoriesLoading ? <Spin /> : !categoryError && <List dataSource={categories} locale={{ emptyText: <Empty description="暂无分类" /> }} renderItem={category => <List.Item>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minWidth: 0 }}>
+        <Button type={selectedCategoryId === category.id ? 'primary' : 'text'} disabled={busy} onClick={() => selectCategory(category)} style={{ minWidth: 0, flex: 1, height: 'auto', whiteSpace: 'normal', textAlign: 'left' }}>
+          <span style={{ overflowWrap: 'anywhere' }}>{category.name}</span>
+        </Button>{category.status === 0 && <Tag>已停用</Tag>}
+        <Dropdown trigger={['click']} menu={{ items: [
+          { key: 'view', label: '查看文档', onClick: () => selectCategory(category) },
+          { key: 'edit', label: '编辑分类', icon: <EditOutlined />, onClick: () => openCategory(category) },
+          { key: 'delete', label: '删除分类', icon: <DeleteOutlined />, danger: true, onClick: () => deleteCategory(category) },
+        ] }}><Button type="text" icon={<MoreOutlined />} aria-label={`${category.name} 的更多操作`} disabled={busy} /></Dropdown>
+      </div>
+    </List.Item>} />}
+  </Card></Col><Col xs={24} md={17} lg={18}><Card title={<Space><FileTextOutlined />{selectedCategory?.name || '文档列表'}</Space>}
+    extra={<Space><Button icon={<ReloadOutlined />} disabled={busy || itemsLoading} onClick={() => selectedCategoryRef.current !== null ? void fetchItems(selectedCategoryRef.current) : void fetchCategories()} aria-label="刷新文档" />
+      <Button type="primary" icon={<PlusOutlined />} disabled={busy || selectedCategoryId === null} onClick={() => openItem()}>{isMobile ? '新增' : '新增文档'}</Button></Space>}>
+    {itemsError && <Alert type="error" showIcon message={itemsError} action={<Button onClick={() => selectedCategoryId !== null && void fetchItems(selectedCategoryId)}>重试</Button>} style={{ marginBottom: 12 }} />}
+    {selectedCategoryId === null ? <Empty description="请选择分类后管理文档" /> : <Table<DocItem> rowKey="id" dataSource={items} loading={itemsLoading} size={isMobile ? 'small' : 'middle'} scroll={{ x: 350 }}
+      locale={{ emptyText: itemsError ? '文档尚未加载成功' : '暂无文档' }} columns={[
+        { title: '标题', dataIndex: 'title', key: 'title' },
+        ...(!isMobile ? [{ title: '作者', dataIndex: 'authorName', key: 'author', width: 100 }, { title: '浏览', dataIndex: 'viewCount', key: 'views', width: 70 }] : []),
+        { title: '状态', dataIndex: 'status', key: 'status', width: 95, render: statusTag },
+        { title: '操作', key: 'actions', width: 80, render: (_, record) => <Dropdown trigger={['click']} menu={{ items: itemActions(record) }}><Button type="text" icon={<MoreOutlined />} aria-label={`${record.title} 的更多操作`} disabled={busy} /></Dropdown> },
+      ]} pagination={{ showSizeChanger: true, pageSizeOptions: [10, 20, 50, 100], simple: isMobile, showTotal: count => `共 ${count} 篇` }} />}
+  </Card></Col>
+    <ResponsiveModal title={editingCategory ? `编辑分类：${editingCategory.name}` : '新增分类'} open={categoryVisible} onCancel={closeCategory} onOk={() => void saveCategory()} confirmLoading={busy}
+      okButtonProps={{ disabled: categoryDetailLoading || !!categoryDetailError }} cancelButtonProps={{ disabled: busy }} closable={!busy} maskClosable={!busy} keyboard={!busy} okText="保存分类" cancelText="取消">
+      {categoryDetailError && <Alert type="error" showIcon message={categoryDetailError} action={<Button onClick={() => editingCategory && void loadCategory(editingCategory)}>重新加载</Button>} />}
+      {categoryDetailLoading ? <Spin /> : !categoryDetailError && <Form form={categoryForm} layout="vertical" disabled={busy}>
+        <Form.Item name="name" label="分类名称" rules={[{ required: true, whitespace: true, message: '请输入分类名称' }]}><Input placeholder="请输入分类名称" /></Form.Item>
+        <Form.Item name="description" label="描述"><TextArea rows={3} placeholder="请输入分类描述" /></Form.Item>
+        <Form.Item name="sortOrder" label="排序"><InputNumber min={0} precision={0} /></Form.Item>
+        <Form.Item name="enabled" label="发布状态" valuePropName="checked"><Switch checkedChildren="启用" unCheckedChildren="停用" /></Form.Item>
+      </Form>}
+    </ResponsiveModal>
+    <ResponsiveModal title={editingItem ? `编辑文档：${editingItem.title}` : '新增文档'} open={itemVisible} onCancel={closeItem} onOk={() => void saveItem()} width={800} confirmLoading={busy}
+      okButtonProps={{ disabled: itemLoading || !!itemError }} cancelButtonProps={{ disabled: busy }} closable={!busy} maskClosable={!busy} keyboard={!busy} okText="保存文档" cancelText="取消">
+      {itemError && <Alert type="error" showIcon message={itemError} action={<Button onClick={() => editingItem && void loadItem(editingItem)}>重新加载</Button>} />}
+      {itemLoading ? <Spin /> : !itemError && <Form form={itemForm} layout="vertical" disabled={busy}>
+        <Form.Item name="categoryId" hidden><InputNumber /></Form.Item>
+        <Form.Item name="title" label="标题" rules={[{ required: true, whitespace: true, message: '请输入文档标题' }]}><Input placeholder="请输入文档标题" /></Form.Item>
+        <Form.Item name="content" label="文档内容" rules={[{ required: true, whitespace: true, message: '请输入文档内容' }]}><MdEditorWrapper height={isMobile ? 260 : 400} disabled={busy} /></Form.Item>
+        <Form.Item name="enabled" label="发布状态" valuePropName="checked"><Switch checkedChildren="已发布" unCheckedChildren="停用" /></Form.Item>
+        <Row gutter={16}>{[{ name: 'authorName', label: '作者名称' }, { name: 'authorGithub', label: 'GitHub' }, { name: 'authorQq', label: 'QQ' }, { name: 'authorBilibili', label: 'Bilibili' }].map(field => <Col xs={24} sm={12} key={field.name}><Form.Item name={field.name} label={field.label}><Input /></Form.Item></Col>)}</Row>
+      </Form>}
+    </ResponsiveModal>
+    <ResponsiveModal title="文档附件管理" open={attachmentVisible} onCancel={closeAttachments} footer={<Button disabled={busy} onClick={closeAttachments}>关闭</Button>} width={650} closable={!busy} maskClosable={!busy} keyboard={!busy}>
+      <Paragraph strong>{attachmentDoc?.title}</Paragraph>
+      {attachmentError && <Alert type="error" showIcon message={attachmentError} action={<Button disabled={busy} onClick={() => attachmentDoc && void loadAttachments(attachmentDoc)}>重试</Button>} />}
+      <Upload.Dragger showUploadList={false} disabled={busy || attachmentsLoading || !!attachmentError} beforeUpload={file => { void uploadAttachment(file); return false; }} style={{ marginTop: 12, marginBottom: 16 }}>
+        <p className="ant-upload-drag-icon"><InboxOutlined /></p><p>点击或拖拽文件上传附件</p>
+      </Upload.Dragger>
+      {uploadProgress !== null && <Progress percent={uploadProgress} status="active" />}
+      <List loading={attachmentsLoading} dataSource={attachments} locale={{ emptyText: attachmentError ? '附件尚未加载成功' : '暂无附件' }} renderItem={attachment => <List.Item actions={[
+        <Button key="download" type="text" icon={<DownloadOutlined />} disabled={busy} aria-label={`下载 ${attachment.fileName}`} onClick={() => void downloadAttachment(attachment)} />,
+        <Button key="delete" type="text" danger icon={<DeleteOutlined />} disabled={busy} aria-label={`删除 ${attachment.fileName}`} onClick={() => deleteAttachment(attachment)} />,
+      ]}><List.Item.Meta avatar={<PaperClipOutlined />} title={<Text style={{ overflowWrap: 'anywhere' }}>{attachment.fileName}</Text>} description={attachment.fileSize == null ? undefined : `${(attachment.fileSize / 1024).toFixed(1)} KB`} /></List.Item>} />
+    </ResponsiveModal>
+  </Row>;
+}

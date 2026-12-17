@@ -144,6 +144,7 @@ public class AppUserController {
     @RequirePermission("APP_USER_RESET_PWD")
     @ActivityLog(actionType = "UPDATE", actionTarget = "APP_USER", description = "重置终端用户密码")
     @Operation(summary = "重置用户密码")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<Void> resetPassword(
             @PathVariable Long id,
             @Valid @RequestBody ResetAppUserPasswordDTO request) {
@@ -243,6 +244,7 @@ public class AppUserController {
     @RequirePermission("APP_USER_UPDATE")
     @ActivityLog(actionType = "UPDATE", actionTarget = "APP_USER", description = "延长终端用户会员")
     @Operation(summary = "延长会员（按天累加到到期时间）")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<AppUser> extendMember(
             @PathVariable Long id,
             @Valid @RequestBody ExtendMemberDaysDTO body) {
@@ -260,6 +262,7 @@ public class AppUserController {
     @RequirePermission("APP_USER_UPDATE")
     @ActivityLog(actionType = "UPDATE", actionTarget = "APP_USER", description = "按单位延长终端用户会员")
     @Operation(summary = "按单位延长会员（分钟/小时/天/周/月/年/永久）")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<AppUser> extendMemberDuration(
             @PathVariable Long id,
             @Valid @RequestBody ExtendMemberDurationDTO body) {
@@ -299,6 +302,7 @@ public class AppUserController {
     @RequirePermission("APP_USER_UPDATE")
     @ActivityLog(actionType = "UPDATE", actionTarget = "APP_USER", description = "终端用户批量延长会员")
     @Operation(summary = "批量延长会员（按天累加到到期时间）")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<AppUserBatchExtendMemberResultDTO> batchExtendMember(
             @Valid @RequestBody AppUserBatchExtendMemberDTO body) {
         try {
@@ -315,6 +319,7 @@ public class AppUserController {
     @RequirePermission("APP_USER_UPDATE")
     @ActivityLog(actionType = "UPDATE", actionTarget = "APP_USER", description = "终端用户批量按单位延长会员")
     @Operation(summary = "批量按单位延长会员（分钟/小时/天/周/月/年/永久）")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<AppUserBatchExtendMemberResultDTO> batchExtendMemberDuration(
             @Valid @RequestBody AppUserBatchExtendMemberDurationDTO body) {
         try {
@@ -331,6 +336,7 @@ public class AppUserController {
     @RequirePermission("APP_USER_UPDATE")
     @ActivityLog(actionType = "UPDATE", actionTarget = "APP_USER", description = "终端用户批量按单位扣时")
     @Operation(summary = "批量按单位扣时（分钟/小时/天/周/月/年；不支持永久）")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<AppUserBatchExtendMemberResultDTO> batchSubtractMemberDuration(
             @Valid @RequestBody AppUserBatchExtendMemberDurationDTO body) {
         try {
@@ -392,6 +398,7 @@ public class AppUserController {
     @RequirePermission("APP_USER_UPDATE")
     @ActivityLog(actionType = "UPDATE", actionTarget = "APP_USER", description = "按应用未到期会员批量加时")
     @Operation(summary = "按应用筛选未到期会员并批量加时")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<AppUserBatchExtendMemberResultDTO> extendNotExpiredInApp(@Valid @RequestBody AppUserAppNotExpiredDurationDTO body) {
         try {
             User currentUser = getCurrentUser();
@@ -407,6 +414,7 @@ public class AppUserController {
     @RequirePermission("APP_USER_UPDATE")
     @ActivityLog(actionType = "UPDATE", actionTarget = "APP_USER", description = "按应用未到期会员批量扣时")
     @Operation(summary = "按应用筛选未到期会员并批量扣时")
+    @com.ayssu.ciphergate.annotation.IdempotentOperation
     public Result<AppUserBatchExtendMemberResultDTO> subtractNotExpiredInApp(@Valid @RequestBody AppUserAppNotExpiredDurationDTO body) {
         try {
             User currentUser = getCurrentUser();

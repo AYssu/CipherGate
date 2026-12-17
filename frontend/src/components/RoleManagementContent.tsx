@@ -1,6 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Card,
+  Alert,
+  Spin,
   Typography,
   Space,
   Button,
@@ -51,6 +53,15 @@ const RoleManagementContent: React.FC = () => {
   const [roleMenuIds, setRoleMenuIds] = useState<number[]>([]);
   const [rolePermissionIds, setRolePermissionIds] = useState<number[]>([]);
   const [form] = Form.useForm<Omit<Role, 'id'>>();
+  const [assignmentLoading, setAssignmentLoading] = useState(false);
+  const [assignmentError, setAssignmentError] = useState(false);
+  const [assignmentReady, setAssignmentReady] = useState(false);
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const assignment = useRef<{ generation: number; roleId: number | null; kind: 'menu' | 'api' | null; ready: boolean; saving: boolean }>({
+    generation: 0, roleId: null, kind: null, ready: false, saving: false,
+  });
+  const assignmentDisabled = !assignmentReady || assignmentLoading || assignmentSaving;
+
 
   // 获取角色列表
   const fetchRoles = async () => {
@@ -67,47 +78,45 @@ const RoleManagementContent: React.FC = () => {
 
   useEffect(() => {
     fetchRoles();
-    fetchAllMenus();
-    fetchAllPermissions();
+    return () => {
+      assignment.current = { generation: assignment.current.generation + 1, roleId: null, kind: null, ready: false, saving: false };
+    };
   }, []);
 
-  // 获取所有菜单
-  const fetchAllMenus = async () => {
+  // Reload both prerequisites together; failed or stale reads must never enable saving.
+  const loadAssignment = async (role: Role, kind: 'menu' | 'api') => {
+    if (assignment.current.saving) return;
+    const generation = assignment.current.generation + 1;
+    assignment.current = { generation, roleId: role.id, kind, ready: false, saving: false };
+    setCurrentRole(role);
+    setRoleMenuIds([]);
+    setRolePermissionIds([]);
+    setAssignmentReady(false);
+    setAssignmentError(false);
+    setAssignmentLoading(true);
+    setMenuModalVisible(kind === 'menu');
+    setPermissionModalVisible(kind === 'api');
+    const isCurrent = () => assignment.current.generation === generation;
     try {
-      const result = await MenuService.getAllMenus();
-      setAllMenus(result.data || []);
-    } catch (error) {
-      console.error('获取菜单列表失败:', error);
-    }
-  };
-
-  // 获取所有权限
-  const fetchAllPermissions = async () => {
-    try {
-      const result = await permissionApi.getPermissions();
-      setAllPermissions(result.data || []);
-    } catch (error) {
-      console.error('获取权限列表失败:', error);
-    }
-  };
-
-  // 获取角色的菜单权限
-  const fetchRoleMenus = async (roleId: number) => {
-    try {
-      const result = await roleApi.getRoleMenus(roleId);
-      setRoleMenuIds(result.data || []);
-    } catch (error) {
-      console.error('获取角色菜单权限失败:', error);
-    }
-  };
-
-  // 获取角色的API权限
-  const fetchRolePermissions = async (roleId: number) => {
-    try {
-      const result = await roleApi.getRolePermissions(roleId);
-      setRolePermissionIds(result.data || []);
-    } catch (error) {
-      console.error('获取角色API权限失败:', error);
+      if (kind === 'menu') {
+        const [catalog, selected] = await Promise.all([MenuService.getAllMenus(), roleApi.getRoleMenus(role.id)]);
+        if (!Array.isArray(catalog.data) || !Array.isArray(selected.data)) throw new Error('Invalid menu assignment response');
+        if (!isCurrent()) return;
+        setAllMenus(catalog.data);
+        setRoleMenuIds(selected.data);
+      } else {
+        const [catalog, selected] = await Promise.all([permissionApi.getPermissions(), roleApi.getRolePermissions(role.id)]);
+        if (!Array.isArray(catalog.data) || !Array.isArray(selected.data)) throw new Error('Invalid permission assignment response');
+        if (!isCurrent()) return;
+        setAllPermissions(catalog.data);
+        setRolePermissionIds(selected.data);
+      }
+      assignment.current.ready = true;
+      setAssignmentReady(true);
+    } catch {
+      if (isCurrent()) setAssignmentError(true);
+    } finally {
+      if (isCurrent()) setAssignmentLoading(false);
     }
   };
 
@@ -160,7 +169,7 @@ const RoleManagementContent: React.FC = () => {
               }}
               trigger={['click']}
             >
-              <Button type="text" size="small" icon={<MoreOutlined />} />
+              <Button type="text" size="small" aria-label={`${record.roleName} 的更多操作`} icon={<MoreOutlined />} />
             </Dropdown>
           );
         }
@@ -267,17 +276,8 @@ const RoleManagementContent: React.FC = () => {
     setModalVisible(true);
   };
 
-  const handleManageMenus = async (role: Role) => {
-    setCurrentRole(role);
-    await fetchRoleMenus(role.id);
-    setMenuModalVisible(true);
-  };
-
-  const handleManagePermissions = async (role: Role) => {
-    setCurrentRole(role);
-    await fetchRolePermissions(role.id);
-    setPermissionModalVisible(true);
-  };
+  const handleManageMenus = (role: Role) => loadAssignment(role, 'menu');
+  const handleManagePermissions = (role: Role) => loadAssignment(role, 'api');
 
   // 将菜单树转换为Tree组件需要的格式
   const convertMenusToTreeData = (menus: Menu[]): TreeDataNode[] => {
@@ -290,48 +290,54 @@ const RoleManagementContent: React.FC = () => {
     }));
   };
 
-  // 保存角色菜单权限
-  const handleSaveMenuPermissions = async () => {
-    if (!currentRole) return;
-
-    try {
-      await roleApi.assignMenusToRole(currentRole.id, roleMenuIds);
-      message.success('菜单权限保存成功');
-      setMenuModalVisible(false);
-      setCurrentRole(null);
-      setRoleMenuIds([]);
-    } catch (error) {
-      console.error('保存菜单权限失败:', error);
-    }
-  };
-
-  // 保存角色API权限
-  const handleSaveApiPermissions = async () => {
-    if (!currentRole) return;
-
-    try {
-      await roleApi.assignPermissionsToRole(currentRole.id, rolePermissionIds);
-      message.success('API权限保存成功');
-      setPermissionModalVisible(false);
-      setCurrentRole(null);
-      setRolePermissionIds([]);
-      fetchRoles(); // 刷新角色列表以更新权限显示
-    } catch (error) {
-      console.error('保存API权限失败:', error);
-    }
-  };
-
-  const handleMenuModalCancel = () => {
+  const closeAssignment = () => {
+    if (assignment.current.saving) return;
+    assignment.current = { generation: assignment.current.generation + 1, roleId: null, kind: null, ready: false, saving: false };
     setMenuModalVisible(false);
-    setCurrentRole(null);
-    setRoleMenuIds([]);
-  };
-
-  const handlePermissionModalCancel = () => {
     setPermissionModalVisible(false);
     setCurrentRole(null);
+    setRoleMenuIds([]);
     setRolePermissionIds([]);
+    setAssignmentReady(false);
+    setAssignmentLoading(false);
+    setAssignmentError(false);
+    setAssignmentSaving(false);
   };
+
+  const saveAssignment = async (kind: 'menu' | 'api') => {
+    const active = assignment.current;
+    if (!currentRole || active.roleId !== currentRole.id || active.kind !== kind || !active.ready || active.saving) return;
+    // Ref lock closes the interval before React applies the disabled button state.
+    active.saving = true;
+    setAssignmentSaving(true);
+    try {
+      if (kind === 'menu') await roleApi.assignMenusToRole(currentRole.id, roleMenuIds);
+      else await roleApi.assignPermissionsToRole(currentRole.id, rolePermissionIds);
+      if (assignment.current !== active) return;
+      message.success(kind === 'menu' ? '菜单权限保存成功' : 'API权限保存成功');
+      active.saving = false;
+      closeAssignment();
+      if (kind === 'api') fetchRoles();
+    } catch {
+      if (assignment.current === active) message.error('保存失败，已保留当前选择，请重试');
+    } finally {
+      if (assignment.current === active) {
+        active.saving = false;
+        setAssignmentSaving(false);
+      }
+    }
+  };
+  const handleSaveMenuPermissions = () => saveAssignment('menu');
+  const handleSaveApiPermissions = () => saveAssignment('api');
+  const handleMenuModalCancel = closeAssignment;
+  const handlePermissionModalCancel = closeAssignment;
+  const assignmentStatus = assignmentLoading ? (
+    <div role="status" style={{ padding: 24, textAlign: 'center' }}><Spin /> 正在加载权限…</div>
+  ) : assignmentError ? (
+    <Alert type="error" showIcon message="权限加载失败，当前不可修改" action={
+      <Button onClick={() => currentRole && assignment.current.kind && loadAssignment(currentRole, assignment.current.kind)}>重新加载</Button>
+    } />
+  ) : null;
 
   return (
     <div style={{ padding: 0 }}>
@@ -454,10 +460,12 @@ const RoleManagementContent: React.FC = () => {
           onClose={handleMenuModalCancel}
           title={`管理角色菜单权限 - ${currentRole?.roleName}`}
           footer={<>
-            <Button onClick={handleMenuModalCancel} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
-            <Button type="primary" onClick={handleSaveMenuPermissions} style={{ flex: 1, height: 44, borderRadius: 10 }}>保存</Button>
+            <Button disabled={assignmentSaving} onClick={handleMenuModalCancel} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
+            <Button type="primary" disabled={assignmentDisabled} loading={assignmentSaving} onClick={handleSaveMenuPermissions} style={{ flex: 1, height: 44, borderRadius: 10 }}>保存</Button>
           </>}
         >
+          {assignmentStatus}
+          {assignmentReady && <fieldset disabled={assignmentSaving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <div style={{ marginBottom: 16 }}>
             <Text type="secondary">
               请选择该角色可以访问的菜单项，已选择 {roleMenuIds.length} 个菜单
@@ -465,6 +473,7 @@ const RoleManagementContent: React.FC = () => {
           </div>
           <Tree
             checkable
+            disabled={assignmentDisabled}
             checkedKeys={roleMenuIds}
             onCheck={(checkedKeys) => {
               setRoleMenuIds(checkedKeys as number[]);
@@ -472,17 +481,25 @@ const RoleManagementContent: React.FC = () => {
             treeData={convertMenusToTreeData(allMenus)}
             defaultExpandAll
           />
+          </fieldset>}
         </M5BottomSheet>
       ) : (
         <Modal
           title={`管理角色菜单权限 - ${currentRole?.roleName}`}
           open={menuModalVisible}
           onOk={handleSaveMenuPermissions}
+          confirmLoading={assignmentSaving}
+          okButtonProps={{ disabled: assignmentDisabled }}
+          cancelButtonProps={{ disabled: assignmentSaving }}
+          closable={!assignmentSaving}
+          maskClosable={!assignmentSaving}
           onCancel={handleMenuModalCancel}
           width={600}
           okText="保存"
           cancelText="取消"
         >
+          {assignmentStatus}
+          {assignmentReady && <fieldset disabled={assignmentSaving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <div style={{ marginBottom: 16 }}>
             <Text type="secondary">
               请选择该角色可以访问的菜单项，已选择 {roleMenuIds.length} 个菜单
@@ -490,6 +507,7 @@ const RoleManagementContent: React.FC = () => {
           </div>
           <Tree
             checkable
+            disabled={assignmentDisabled}
             checkedKeys={roleMenuIds}
             onCheck={(checkedKeys) => {
               setRoleMenuIds(checkedKeys as number[]);
@@ -498,6 +516,7 @@ const RoleManagementContent: React.FC = () => {
             height={400}
             defaultExpandAll
           />
+          </fieldset>}
         </Modal>
       )}
 
@@ -508,10 +527,12 @@ const RoleManagementContent: React.FC = () => {
           onClose={handlePermissionModalCancel}
           title={`管理角色API权限 - ${currentRole?.roleName}`}
           footer={<>
-            <Button onClick={handlePermissionModalCancel} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
-            <Button type="primary" onClick={handleSaveApiPermissions} style={{ flex: 1, height: 44, borderRadius: 10 }}>保存</Button>
+            <Button disabled={assignmentSaving} onClick={handlePermissionModalCancel} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
+            <Button type="primary" disabled={assignmentDisabled} loading={assignmentSaving} onClick={handleSaveApiPermissions} style={{ flex: 1, height: 44, borderRadius: 10 }}>保存</Button>
           </>}
         >
+          {assignmentStatus}
+          {assignmentReady && <fieldset disabled={assignmentSaving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <div style={{ marginBottom: 16 }}>
             <Text type="secondary">
               请选择该角色可以使用的API权限，已选择 {rolePermissionIds.length} 个权限
@@ -519,8 +540,8 @@ const RoleManagementContent: React.FC = () => {
           </div>
           <div style={{ marginBottom: 16 }}>
             <Space wrap>
-              <Button size="small" onClick={() => setRolePermissionIds(allPermissions.map(p => p.id))}>全选</Button>
-              <Button size="small" onClick={() => setRolePermissionIds([])}>清空</Button>
+              <Button size="small" disabled={assignmentDisabled} onClick={() => setRolePermissionIds(allPermissions.map(p => p.id))}>全选</Button>
+              <Button size="small" disabled={assignmentDisabled} onClick={() => setRolePermissionIds([])}>清空</Button>
             </Space>
           </div>
           <div className="hide-scrollbar" style={{ maxHeight: 400, overflowY: 'auto', paddingRight: 8 }}>
@@ -539,6 +560,7 @@ const RoleManagementContent: React.FC = () => {
                     <Text type="secondary" style={{ fontSize: '11px' }}>({permissions.length} 个权限)</Text>
                     <div style={{ marginLeft: 'auto' }}>
                       <Checkbox
+                        disabled={assignmentDisabled}
                         indeterminate={permissions.some(p => rolePermissionIds.includes(p.id)) && !permissions.every(p => rolePermissionIds.includes(p.id))}
                         checked={permissions.every(p => rolePermissionIds.includes(p.id))}
                         onChange={(e) => {
@@ -553,6 +575,7 @@ const RoleManagementContent: React.FC = () => {
                     {permissions.map(permission => (
                       <div key={permission.id} style={{ marginBottom: 8 }}>
                         <Checkbox
+                          disabled={assignmentDisabled}
                           checked={rolePermissionIds.includes(permission.id)}
                           onChange={(e) => {
                             if (e.target.checked) setRolePermissionIds([...rolePermissionIds, permission.id]);
@@ -575,17 +598,25 @@ const RoleManagementContent: React.FC = () => {
               ));
             })()}
           </div>
+          </fieldset>}
         </M5BottomSheet>
       ) : (
         <Modal
           title={`管理角色API权限 - ${currentRole?.roleName}`}
           open={permissionModalVisible}
           onOk={handleSaveApiPermissions}
+          confirmLoading={assignmentSaving}
+          okButtonProps={{ disabled: assignmentDisabled }}
+          cancelButtonProps={{ disabled: assignmentSaving }}
+          closable={!assignmentSaving}
+          maskClosable={!assignmentSaving}
           onCancel={handlePermissionModalCancel}
           width={800}
           okText="保存"
           cancelText="取消"
         >
+          {assignmentStatus}
+          {assignmentReady && <fieldset disabled={assignmentSaving} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <div style={{ marginBottom: 16 }}>
             <Text type="secondary">
               请选择该角色可以使用的API权限，已选择 {rolePermissionIds.length} 个权限
@@ -593,8 +624,8 @@ const RoleManagementContent: React.FC = () => {
           </div>
           <div style={{ marginBottom: 16 }}>
             <Space wrap>
-              <Button size="small" onClick={() => setRolePermissionIds(allPermissions.map(p => p.id))}>全选</Button>
-              <Button size="small" onClick={() => setRolePermissionIds([])}>清空</Button>
+              <Button size="small" disabled={assignmentDisabled} onClick={() => setRolePermissionIds(allPermissions.map(p => p.id))}>全选</Button>
+              <Button size="small" disabled={assignmentDisabled} onClick={() => setRolePermissionIds([])}>清空</Button>
             </Space>
           </div>
           <div className="hide-scrollbar" style={{ maxHeight: 400, overflowY: 'auto', paddingRight: 8 }}>
@@ -613,6 +644,7 @@ const RoleManagementContent: React.FC = () => {
                     <Text type="secondary" style={{ fontSize: '11px' }}>({permissions.length} 个权限)</Text>
                     <div style={{ marginLeft: 'auto' }}>
                       <Checkbox
+                        disabled={assignmentDisabled}
                         indeterminate={permissions.some(p => rolePermissionIds.includes(p.id)) && !permissions.every(p => rolePermissionIds.includes(p.id))}
                         checked={permissions.every(p => rolePermissionIds.includes(p.id))}
                         onChange={(e) => {
@@ -627,6 +659,7 @@ const RoleManagementContent: React.FC = () => {
                     {permissions.map(permission => (
                       <div key={permission.id} style={{ marginBottom: 8 }}>
                         <Checkbox
+                          disabled={assignmentDisabled}
                           checked={rolePermissionIds.includes(permission.id)}
                           onChange={(e) => {
                             if (e.target.checked) setRolePermissionIds([...rolePermissionIds, permission.id]);
@@ -649,6 +682,7 @@ const RoleManagementContent: React.FC = () => {
               ));
             })()}
           </div>
+          </fieldset>}
         </Modal>
       )}
     </div>

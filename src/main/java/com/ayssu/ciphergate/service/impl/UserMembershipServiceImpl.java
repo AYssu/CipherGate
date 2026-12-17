@@ -31,6 +31,9 @@ import java.util.UUID;
 public class UserMembershipServiceImpl extends ServiceImpl<UserMembershipMapper, UserMembership> implements UserMembershipService {
 
     @Autowired
+    private com.ayssu.ciphergate.service.FinancialOperationService financialOperations;
+
+    @Autowired
     private UserMembershipMapper userMembershipMapper;
 
     @Autowired
@@ -155,7 +158,7 @@ public class UserMembershipServiceImpl extends ServiceImpl<UserMembershipMapper,
         membership.setLevelId(toLevelId);
         if (toLevel.getDurationDays() != null && toLevel.getDurationDays() > 0) {
             membership.setMemberExpiresAt(LocalDateTime.now().plusDays(toLevel.getDurationDays()));
-        } else if (toLevel.getDurationDays() == 0 && toLevel.getLevel() == 5) {
+        } else if (Integer.valueOf(0).equals(toLevel.getDurationDays()) && Integer.valueOf(5).equals(toLevel.getLevel())) {
             membership.setMemberExpiresAt(null);
         }
         if (!updateById(membership)) throw new IllegalStateException("会员信息保存失败");
@@ -174,6 +177,45 @@ public class UserMembershipServiceImpl extends ServiceImpl<UserMembershipMapper,
         changeLogMapper.insert(changeLog);
 
         log.info("用户[{}]等级变更：{} -> {}", userId, fromLevelId, toLevelId);
+    }
+
+    @Override
+    @Transactional
+    public void purchaseLevel(Long userId, Long levelId, Long operatorId, String remark) {
+        UserMembership member = getByUserIdForUpdate(userId);
+        MembershipLevel next = membershipLevelMapper.selectById(levelId);
+        if (next == null || !Integer.valueOf(1).equals(next.getStatus())) throw new IllegalArgumentException("会员等级不可购买");
+        MembershipLevel current = membershipLevelMapper.selectById(member.getLevelId());
+        LocalDateTime now = LocalDateTime.now();
+        boolean permanent = member.getMemberExpiresAt() == null && current != null && current.getLevel() != null && current.getLevel() > 1 && Integer.valueOf(0).equals(current.getDurationDays())
+                || member.getMemberExpiresAt() != null && member.getMemberExpiresAt().getYear() >= 2099;
+        boolean active = permanent || member.getMemberExpiresAt() != null && member.getMemberExpiresAt().isAfter(now);
+        if (active && current != null && next.getLevel() < current.getLevel()) throw new IllegalArgumentException("当前会员尚未到期，暂不能购买较低等级");
+        if (permanent && current != null && java.util.Objects.equals(current.getId(), next.getId())) throw new IllegalArgumentException("当前会员长期有效，无需重复购买");
+        if (permanent && next.getDurationDays() != null && next.getDurationDays() > 0) throw new IllegalArgumentException("当前已是永久会员，无需购买限时会员");
+        if (next.getDurationDays() == null || next.getDurationDays() < 0)
+            throw new IllegalArgumentException("会员有效期配置无效");
+        LocalDateTime previous = member.getMemberExpiresAt();
+        upgradeLevel(userId, levelId, operatorId, remark);
+        if (next.getDurationDays() == 0) {
+            if (!lambdaUpdate().eq(UserMembership::getId, member.getId()).set(UserMembership::getMemberExpiresAt, null).update())
+                throw new IllegalStateException("会员到期时间保存失败");
+        } else {
+            LocalDateTime base = previous != null && previous.isAfter(now) ? previous : now;
+            LocalDateTime expires = base.plusDays(next.getDurationDays());
+            if (!lambdaUpdate().eq(UserMembership::getId, member.getId()).set(UserMembership::getMemberExpiresAt, expires).update())
+                throw new IllegalStateException("续费时间保存失败");
+        }
+    }
+
+    @Override
+    @Transactional
+    public void grantBalance(Long userId, Long amount, Long operatorId, String description, String requestKey) {
+        if (requestKey == null) { grantBalance(userId, amount, operatorId, description); return; }
+        financialOperations.execute(operatorId, "ADMIN_BALANCE", requestKey, userId + ":" + amount + ":" + description, () -> {
+            grantBalance(userId, amount, operatorId, description);
+            return "ok";
+        });
     }
 
     @Override

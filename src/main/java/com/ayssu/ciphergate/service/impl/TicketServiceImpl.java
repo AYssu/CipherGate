@@ -20,6 +20,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -34,6 +36,9 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
 
     @Autowired
     private TicketMapper ticketMapper;
+
+    @Autowired
+    private com.ayssu.ciphergate.mapper.UserMapper userMapper;
 
     @Autowired
     private TicketMessageMapper ticketMessageMapper;
@@ -56,6 +61,9 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
     @Override
     @Transactional
     public Ticket createTicket(Long userId, String title, String category, Integer priority, String content) {
+        if (title == null || title.isBlank() || title.length() > 200) throw new IllegalArgumentException("请填写有效的工单标题");
+        if (content == null || content.isBlank() || content.length() > 10000) throw new IllegalArgumentException("请填写有效的工单内容（最多10000字）");
+        if (priority == null || priority < 1 || priority > 3) throw new IllegalArgumentException("工单优先级无效");
         Ticket ticket = new Ticket();
         ticket.setTicketNo(generateTicketNo());
         ticket.setUserId(userId);
@@ -63,7 +71,7 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
         ticket.setCategory(category);
         ticket.setPriority(priority);
         ticket.setStatus(0);
-        save(ticket);
+        if (!save(ticket)) throw new IllegalStateException("工单保存失败");
 
         TicketMessage message = new TicketMessage();
         message.setTicketId(ticket.getId());
@@ -71,11 +79,11 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
         message.setSenderType("USER");
         message.setContent(content);
         message.setIsRead(false);
-        ticketMessageMapper.insert(message);
+        if (ticketMessageMapper.insert(message) != 1) throw new IllegalStateException("工单内容保存失败");
 
         ticket.setLastReplyUserId(userId);
         ticket.setLastReplyAt(LocalDateTime.now());
-        updateById(ticket);
+        if (!updateById(ticket)) throw new IllegalStateException("工单状态保存失败");
 
         // 通知管理员
         notifyAdminsNewTicket(ticket, title, content, priority);
@@ -153,15 +161,18 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
     }
 
     @Override
-    public Page<Ticket> getUserTickets(Long userId, int page, int size) {
-        return lambdaQuery()
-                .eq(Ticket::getUserId, userId)
-                .orderByDesc(Ticket::getCreatedAt)
-                .page(new Page<>(page, size));
+    public Page<Ticket> getUserTickets(Long userId, int page, int size) { return getUserTickets(userId,page,size,null); }
+
+    @Override
+    public Page<Ticket> getUserTickets(Long userId, int page, int size, Integer status) {
+        if (status != null) requireStatus(status);
+        return lambdaQuery().eq(Ticket::getUserId,userId).eq(status != null, Ticket::getStatus,status)
+                .orderByDesc(Ticket::getCreatedAt).page(com.ayssu.ciphergate.util.IdPageQuery.page(page,size));
     }
 
     @Override
     public Page<Ticket> getAllTickets(int page, int size, Integer status, Integer priority) {
+        if (status != null) requireStatus(status);
         var query = lambdaQuery();
         if (status != null) {
             query.eq(Ticket::getStatus, status);
@@ -169,12 +180,16 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
         if (priority != null) {
             query.eq(Ticket::getPriority, priority);
         }
-        return query.orderByDesc(Ticket::getCreatedAt).page(new Page<>(page, size));
+        Page<Ticket> result = query.orderByDesc(Ticket::getCreatedAt).page(com.ayssu.ciphergate.util.IdPageQuery.page(page,size));
+        fillUserIdentity(result.getRecords());
+        return result;
     }
 
     @Override
     public Ticket getTicketByNo(String ticketNo) {
-        return lambdaQuery().eq(Ticket::getTicketNo, ticketNo).one();
+        Ticket ticket = lambdaQuery().eq(Ticket::getTicketNo, ticketNo).one();
+        if (ticket != null) fillUserIdentity(java.util.List.of(ticket));
+        return ticket;
     }
 
     @Override
@@ -188,6 +203,12 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
     @Override
     @Transactional
     public TicketMessage sendMessage(Long ticketId, Long senderId, String senderType, String content, String imageUrls) {
+        Ticket ticket = lockedTicket(ticketId);
+        if (ticket.getStatus() == null || ticket.getStatus() >= 3) throw new IllegalStateException("工单已结束，不能继续回复");
+        if (!"USER".equals(senderType) && !"ADMIN".equals(senderType)) throw new IllegalArgumentException("回复身份无效");
+        if ("USER".equals(senderType) && !java.util.Objects.equals(ticket.getUserId(),senderId)) throw new IllegalArgumentException("无权回复此工单");
+        if ((content == null || content.isBlank()) && (imageUrls == null || imageUrls.isBlank())) throw new IllegalArgumentException("回复内容不能为空");
+        if (content != null && content.length() > 10000) throw new IllegalArgumentException("回复内容最多10000字");
         TicketMessage message = new TicketMessage();
         message.setTicketId(ticketId);
         message.setSenderId(senderId);
@@ -195,9 +216,8 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
         message.setContent(content);
         message.setImageUrls(imageUrls);
         message.setIsRead(false);
-        ticketMessageMapper.insert(message);
+        if (ticketMessageMapper.insert(message) != 1) throw new IllegalStateException("回复保存失败");
 
-        Ticket ticket = getById(ticketId);
         if (ticket != null) {
             ticket.setLastReplyUserId(senderId);
             ticket.setLastReplyAt(LocalDateTime.now());
@@ -207,7 +227,7 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
             if ("USER".equals(senderType) && ticket.getStatus() == 1) {
                 ticket.setStatus(2);
             }
-            updateById(ticket);
+            if (!updateById(ticket)) throw new IllegalStateException("工单状态保存失败");
         }
 
         return message;
@@ -216,17 +236,27 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
     @Override
     @Transactional
     public void closeTicket(Long ticketId, Long userId) {
-        Ticket ticket = getById(ticketId);
+        Ticket ticket = lockedTicket(ticketId);
         if (ticket == null) {
             throw new RuntimeException("工单不存在");
         }
+        if (!java.util.Objects.equals(ticket.getUserId(),userId)) throw new IllegalArgumentException("无权关闭此工单");
         ticket.setStatus(4);
-        updateById(ticket);
+        if (!updateById(ticket)) throw new IllegalStateException("工单关闭失败");
     }
 
     @Override
     @Transactional
     public void urgeTicket(Long ticketId, Long userId) {
+        Ticket ticket = lockedTicket(ticketId);
+        if (!java.util.Objects.equals(ticket.getUserId(),userId)) throw new IllegalArgumentException("无权催办此工单");
+        if (ticket.getStatus() == null || ticket.getStatus() >= 3) throw new IllegalStateException("工单已结束，无需催办");
+        // The ticket row lock serializes this durable check, including the commit -> Redis callback gap.
+        if (ticketUrgeMapper.selectCount(new QueryWrapper<TicketUrge>()
+                .eq("ticket_id", ticketId).eq("user_id", userId)
+                .ge("created_at", LocalDateTime.now().minusHours(1))) > 0) {
+            throw new RuntimeException("催办过于频繁，请1小时后再试");
+        }
         String redisKey = "ticket:urge:" + ticketId + ":" + userId;
         Boolean exists = stringRedisTemplate.hasKey(redisKey);
         if (Boolean.TRUE.equals(exists)) {
@@ -236,9 +266,18 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
         TicketUrge urge = new TicketUrge();
         urge.setTicketId(ticketId);
         urge.setUserId(userId);
-        ticketUrgeMapper.insert(urge);
+        urge.setCreatedAt(LocalDateTime.now());
+        if (ticketUrgeMapper.insert(urge) != 1) throw new IllegalStateException("工单催办保存失败");
 
-        stringRedisTemplate.opsForValue().set(redisKey, "1", 1, TimeUnit.HOURS);
+        Runnable cacheCommittedUrge = () -> {
+            try { stringRedisTemplate.opsForValue().set(redisKey, "1", 1, TimeUnit.HOURS); }
+            catch (RuntimeException failure) { log.warn("工单催办已保存，缓存更新失败: ticketId={}", ticketId, failure); }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { cacheCommittedUrge.run(); }
+            });
+        } else cacheCommittedUrge.run();
 
         log.info("工单催办: ticketId={}, userId={}", ticketId, userId);
     }
@@ -246,37 +285,49 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
     @Override
     @Transactional
     public void assignTicket(Long ticketId, Long adminId) {
-        Ticket ticket = getById(ticketId);
+        Ticket ticket = lockedTicket(ticketId);
         if (ticket == null) {
             throw new RuntimeException("工单不存在");
         }
+        if (ticket.getStatus() == null || ticket.getStatus() >= 3) throw new IllegalStateException("工单已结束，不能分配");
+        if (adminId == null || !userService.hasRole(adminId,"ADMIN") && !userService.hasRole(adminId,"SUPER_ADMIN")) throw new IllegalArgumentException("请选择有效的管理员");
         ticket.setAssignedTo(adminId);
         ticket.setStatus(1);
-        updateById(ticket);
+        if (!updateById(ticket)) throw new IllegalStateException("工单状态保存失败");
     }
 
     @Override
     @Transactional
     public void updateStatus(Long ticketId, Integer status) {
-        Ticket ticket = getById(ticketId);
+        requireStatus(status);
+        Ticket ticket = lockedTicket(ticketId);
         if (ticket == null) {
             throw new RuntimeException("工单不存在");
         }
         ticket.setStatus(status);
-        updateById(ticket);
+        if (!updateById(ticket)) throw new IllegalStateException("工单状态保存失败");
     }
 
     @Override
     @Transactional
     public void updateStatusWithNotify(Long ticketId, Integer status, boolean sendEmail, String remark) {
-        Ticket ticket = getById(ticketId);
+        requireStatus(status);
+        if (remark != null && remark.length() > 10000) throw new IllegalArgumentException("处理备注最多10000字");
+        Ticket ticket = lockedTicket(ticketId);
         if (ticket == null) {
             throw new RuntimeException("工单不存在");
         }
 
-        Integer oldStatus = ticket.getStatus();
         ticket.setStatus(status);
-        updateById(ticket);
+        if (!updateById(ticket)) throw new IllegalStateException("工单状态保存失败");
+        if (remark != null && !remark.isBlank()) {
+            var note = new TicketMessage(); note.setTicketId(ticketId); note.setSenderType("ADMIN");
+            var actor = com.ayssu.ciphergate.util.AuthUtils.getCurrentUser();
+            note.setSenderId(actor != null ? actor.getId() : ticket.getAssignedTo());
+            if (note.getSenderId() == null) throw new IllegalArgumentException("处理人身份无效");
+            note.setContent("处理备注：" + remark); note.setIsRead(false);
+            if (ticketMessageMapper.insert(note) != 1) throw new IllegalStateException("工单备注保存失败");
+        }
 
         // 状态变更为已解决(3)或已关闭(4)时通知用户
         if (status != null && (status == 3 || status == 4) && ticket.getUserId() != null) {
@@ -339,6 +390,26 @@ public class TicketServiceImpl extends ServiceImpl<TicketMapper, Ticket> impleme
         } catch (Exception e) {
             log.error("发送工单状态通知失败: ticketNo={}, error={}", ticket.getTicketNo(), e.getMessage());
         }
+    }
+
+    private void fillUserIdentity(List<Ticket> tickets) {
+        var ids = tickets.stream().map(Ticket::getUserId).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        if (ids.isEmpty()) return;
+        var users = userMapper.selectList(new QueryWrapper<User>().select("id","login","name","email").in("id",ids))
+                .stream().collect(java.util.stream.Collectors.toMap(User::getId, user -> user));
+        for (Ticket ticket : tickets) {
+            User user = users.get(ticket.getUserId());
+            if (user != null) { ticket.setUserName(user.getName()); ticket.setUserLogin(user.getLogin()); ticket.setUserEmail(user.getEmail()); }
+        }
+    }
+
+    private Ticket lockedTicket(Long id) {
+        Ticket ticket = ticketMapper.selectOne(new QueryWrapper<Ticket>().eq("id",id).last("FOR UPDATE"));
+        if (ticket == null) throw new IllegalArgumentException("工单不存在");
+        return ticket;
+    }
+    private static void requireStatus(Integer status) {
+        if (status == null || status < 0 || status > 4) throw new IllegalArgumentException("工单状态无效");
     }
 
     private String generateTicketNo() {

@@ -15,6 +15,7 @@ import com.ayssu.ciphergate.mapper.UserMapper;
 import com.ayssu.ciphergate.service.AppAgentService;
 import com.ayssu.ciphergate.util.SecurityUtils;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -71,7 +72,7 @@ public class AppAgentServiceImpl implements AppAgentService {
         row.setCreatedAt(LocalDateTime.now());
         row.setUpdatedAt(LocalDateTime.now());
         row.setDeleted(0);
-        appAgentMapper.insert(row);
+        if (appAgentMapper.insert(row) != 1) throw new IllegalStateException("代理创建失败");
         if (dto.getPermissions() != null) {
             updatePermissions(appId, row.getId(), dto.getPermissions(), operatorId);
         }
@@ -85,7 +86,7 @@ public class AppAgentServiceImpl implements AppAgentService {
     @Transactional(rollbackFor = Exception.class)
     public AppAgentDTO update(Long appId, Long agentId, AppAgentDTO dto, Long operatorId) {
         checkAppPermission(appId, operatorId);
-        AppAgent row = requireAgent(appId, agentId);
+        AppAgent row = requireAgentForUpdate(appId, agentId);
         if (StringUtils.hasText(dto.getAgentCode())) {
             row.setAgentCode(dto.getAgentCode().trim());
         }
@@ -102,7 +103,13 @@ public class AppAgentServiceImpl implements AppAgentService {
             row.setRemark(dto.getRemark());
         }
         row.setUpdatedAt(LocalDateTime.now());
-        appAgentMapper.updateById(row);
+        if (appAgentMapper.updateById(row) != 1) throw new IllegalStateException("代理更新失败");
+        if (dto.getPermissions() != null) {
+            updatePermissions(appId, agentId, dto.getPermissions(), operatorId);
+        }
+        if (dto.getQuotas() != null) {
+            updateQuotas(appId, agentId, dto.getQuotas(), operatorId);
+        }
         return toDto(appAgentMapper.selectById(agentId), true);
     }
 
@@ -123,7 +130,7 @@ public class AppAgentServiceImpl implements AppAgentService {
             row.setAgentId(agentId);
             row.setPermissionCode(p.trim().toUpperCase());
             row.setCreatedAt(LocalDateTime.now());
-            appAgentPermissionMapper.insert(row);
+            if (appAgentPermissionMapper.insert(row) != 1) throw new IllegalStateException("代理权限保存失败");
         }
     }
 
@@ -131,24 +138,73 @@ public class AppAgentServiceImpl implements AppAgentService {
     @Transactional(rollbackFor = Exception.class)
     public void updateQuotas(Long appId, Long agentId, Map<String, Long> quotas, Long operatorId) {
         checkAppPermission(appId, operatorId);
-        requireAgent(appId, agentId);
-        appAgentQuotaMapper.delete(new LambdaQueryWrapper<AppAgentQuota>().eq(AppAgentQuota::getAgentId, agentId));
-        if (quotas == null) {
-            return;
-        }
-        for (Map.Entry<String, Long> e : quotas.entrySet()) {
-            if (!StringUtils.hasText(e.getKey())) {
-                continue;
+        Map<String, Long> requested = normalizeQuotas(quotas);
+        requireAgentForUpdate(appId, agentId);
+        List<AppAgentQuota> rows = appAgentQuotaMapper.selectList(new LambdaQueryWrapper<AppAgentQuota>()
+                .eq(AppAgentQuota::getAgentId, agentId)
+                .orderByAsc(AppAgentQuota::getId)
+                .last("FOR UPDATE"));
+        Map<String, AppAgentQuota> existing = new LinkedHashMap<>();
+        for (AppAgentQuota row : rows) {
+            String keyType = row.getKeyType().trim().toUpperCase(Locale.ROOT);
+            long used = row.getQuotaUsed() == null ? 0L : row.getQuotaUsed();
+            if (used < 0) {
+                throw new IllegalStateException("代理已用额度异常: " + keyType);
             }
-            AppAgentQuota q = new AppAgentQuota();
-            q.setAgentId(agentId);
-            q.setKeyType(e.getKey().trim().toUpperCase());
-            q.setQuotaTotal(Math.max(0L, e.getValue() == null ? 0L : e.getValue()));
-            q.setQuotaUsed(0L);
-            q.setCreatedAt(LocalDateTime.now());
-            q.setUpdatedAt(LocalDateTime.now());
-            appAgentQuotaMapper.insert(q);
+            if (requested.containsKey(keyType) && requested.get(keyType) < used) {
+                throw new IllegalArgumentException("额度总量不能小于已用额度: " + keyType + "（已用 " + used + "）");
+            }
+            existing.put(keyType, row);
         }
+        LocalDateTime now = LocalDateTime.now();
+        for (Map.Entry<String, AppAgentQuota> entry : existing.entrySet()) {
+            AppAgentQuota row = entry.getValue();
+            // 移除类型只关闭剩余额度，保留消费记录；重新添加时不能重新获得已消耗的额度。
+            long used = row.getQuotaUsed() == null ? 0L : row.getQuotaUsed();
+            long total = requested.getOrDefault(entry.getKey(), used);
+            int affected = appAgentQuotaMapper.update(null, new LambdaUpdateWrapper<AppAgentQuota>()
+                    .eq(AppAgentQuota::getId, row.getId())
+                    .eq(AppAgentQuota::getAgentId, agentId)
+                    .set(AppAgentQuota::getQuotaTotal, total)
+                    .set(AppAgentQuota::getUpdatedAt, now));
+            if (affected != 1) {
+                throw new IllegalStateException("代理额度更新失败，请刷新后重试");
+            }
+        }
+        for (Map.Entry<String, Long> entry : requested.entrySet()) {
+            if (existing.containsKey(entry.getKey())) continue;
+            AppAgentQuota row = new AppAgentQuota();
+            row.setAgentId(agentId);
+            row.setKeyType(entry.getKey());
+            row.setQuotaTotal(entry.getValue());
+            row.setQuotaUsed(0L);
+            row.setCreatedAt(now);
+            row.setUpdatedAt(now);
+            if (appAgentQuotaMapper.insert(row) != 1) throw new IllegalStateException("代理额度保存失败");
+        }
+    }
+
+    private Map<String, Long> normalizeQuotas(Map<String, Long> quotas) {
+        if (quotas == null) {
+            throw new IllegalArgumentException("请提供代理额度配置");
+        }
+        Map<String, Long> normalized = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : quotas.entrySet()) {
+            if (!(entry.getKey() instanceof String rawType) || !StringUtils.hasText(rawType)) {
+                throw new IllegalArgumentException("卡密类型不能为空");
+            }
+            String keyType = rawType.trim().toUpperCase(Locale.ROOT);
+            if (!keyType.matches("[A-Z][A-Z0-9_]{0,19}")) {
+                throw new IllegalArgumentException("卡密类型格式不正确: " + keyType);
+            }
+            if (!(entry.getValue() instanceof Long total) || total < 0) {
+                throw new IllegalArgumentException("代理额度必须为非负整数: " + keyType);
+            }
+            if (normalized.putIfAbsent(keyType, total) != null) {
+                throw new IllegalArgumentException("卡密类型重复: " + keyType);
+            }
+        }
+        return normalized;
     }
 
     @Override
@@ -175,6 +231,18 @@ public class AppAgentServiceImpl implements AppAgentService {
     private AppAgent requireAgent(Long appId, Long agentId) {
         AppAgent row = appAgentMapper.selectById(agentId);
         if (row == null || !appId.equals(row.getAppId()) || (row.getDeleted() != null && row.getDeleted() == 1)) {
+            throw new RuntimeException("代理不存在");
+        }
+        return row;
+    }
+
+    private AppAgent requireAgentForUpdate(Long appId, Long agentId) {
+        AppAgent row = appAgentMapper.selectOne(new LambdaQueryWrapper<AppAgent>()
+                .eq(AppAgent::getId, agentId)
+                .eq(AppAgent::getAppId, appId)
+                .eq(AppAgent::getDeleted, 0)
+                .last("FOR UPDATE"));
+        if (row == null) {
             throw new RuntimeException("代理不存在");
         }
         return row;

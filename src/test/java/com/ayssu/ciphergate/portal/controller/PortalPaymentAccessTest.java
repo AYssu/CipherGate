@@ -6,6 +6,12 @@ import com.ayssu.ciphergate.mapper.ApplicationMapper;
 import com.ayssu.ciphergate.portal.mapper.ApplicationEpayConfigMapper;
 import com.ayssu.ciphergate.portal.mapper.PortalPaymentOrderMapper;
 import com.ayssu.ciphergate.util.SecurityUtils;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.conditions.Wrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +35,10 @@ class PortalPaymentAccessTest {
     @BeforeEach void setup() {
         var app = new Application(); app.setId(10L); app.setOwnerId(7L);
         when(applications.selectById(10L)).thenReturn(app);
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), "portal-payment-access"), Application.class);
+        when(applications.selectOne(any(Wrapper.class))).thenReturn(app);
+        when(applications.update(isNull(), any(Wrapper.class))).thenReturn(1);
+        when(configurations.insert(any(com.ayssu.ciphergate.portal.entity.ApplicationEpayConfig.class))).thenReturn(1);
         login(7L);
     }
 
@@ -69,7 +79,11 @@ class PortalPaymentAccessTest {
     @Test void superAdministratorCanDisablePaymentsAndQueryBoundedOrderPages() {
         when(security.isSuperAdmin(7L)).thenReturn(true);
         epay.togglePayment(10L, Map.of("enabled", false));
-        verify(applications).updateById(any(Application.class));
+        var capture = ArgumentCaptor.forClass(Wrapper.class);
+        verify(applications).update(isNull(), capture.capture());
+        var update = (LambdaUpdateWrapper<?>) capture.getValue();
+        assertTrue(update.getSqlSet().startsWith("portal_payment_enabled="));
+        assertTrue(update.getParamNameValuePairs().containsValue(false));
         admin.getAllOrders(1, 20);
         verify(orders).selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
     }

@@ -96,6 +96,60 @@ public class PortalPaymentService {
         return order;
     }
 
+    /** Resume the original reservation and price snapshot; never create another order or reserve stock again. */
+    @Transactional
+    public String resumePayment(Long appUserId, Long appId, String orderNo) {
+        if (appUserId == null || appId == null || orderNo == null || orderNo.isBlank()) {
+            throw new IllegalArgumentException("订单不存在或无权访问");
+        }
+        PortalPaymentOrder snapshot = orderMapper.selectOne(new LambdaQueryWrapper<PortalPaymentOrder>()
+            .eq(PortalPaymentOrder::getOrderNo, orderNo)
+            .eq(PortalPaymentOrder::getAppUserId, appUserId)
+            .eq(PortalPaymentOrder::getAppId, appId));
+        if (snapshot == null) throw new IllegalArgumentException("订单不存在或无权访问");
+        // Keep the same plan -> order lock order used by callback and reservation reconciliation.
+        PortalPricingPlan plan = snapshot.getPlanId() == null ? null : planMapper.selectForUpdate(snapshot.getPlanId());
+        if (Boolean.TRUE.equals(snapshot.getStockReserved()) && plan == null) throw new IllegalStateException("库存方案缺失，需人工核对");
+        PortalPaymentOrder order = orderMapper.selectForUpdate(snapshot.getId());
+        if (order == null || !Objects.equals(order.getAppUserId(), appUserId)
+                || !Objects.equals(order.getAppId(), appId) || !Objects.equals(order.getOrderNo(), orderNo)) {
+            throw new IllegalArgumentException("订单不存在或无权访问");
+        }
+        if (!Integer.valueOf(0).equals(order.getStatus())) throw new IllegalArgumentException("订单状态已变化，请刷新订单记录");
+        if (plan != null && plan.getStockRemaining() != null && !Boolean.TRUE.equals(order.getStockReserved())) {
+            throw new IllegalArgumentException("订单库存预留已失效，请刷新状态后重新选择方案");
+        }
+        if (order.getCreatedAt() == null || !order.getCreatedAt().isAfter(LocalDateTime.now().minusMinutes(30))) {
+            throw new IllegalArgumentException("订单已超过付款时限，请刷新状态后重新选择方案");
+        }
+        Application app = applicationMapper.selectById(appId);
+        if (app == null || !Boolean.TRUE.equals(app.getPortalPaymentEnabled())) throw new IllegalArgumentException("该应用未开启支付功能");
+        ApplicationEpayConfig config = epayConfigMapper.selectOne(new LambdaQueryWrapper<ApplicationEpayConfig>()
+            .eq(ApplicationEpayConfig::getAppId, appId).eq(ApplicationEpayConfig::getEnabled, true));
+        if (config == null || !Objects.equals(config.getAppId(),appId) || config.getEpayPid() == null || config.getEpayPid().isBlank()
+                || config.getEpayKey() == null || config.getEpayKey().isBlank() || config.getEpayUrl() == null || config.getEpayUrl().isBlank())
+            throw new IllegalArgumentException("该应用未完整配置支付网关");
+        if (order.getAmountFen() == null || order.getAmountFen() <= 0) throw new IllegalArgumentException("订单金额无效，请联系管理员");
+        if (order.getPayUrl() != null && !order.getPayUrl().isBlank()) return requirePaymentUrl(order.getPayUrl());
+        // Gateway creation is idempotent by out_trade_no. A previous uncertain create is retried with the same snapshot.
+        String payUrl = requirePaymentUrl(buildPayUrl(config, order));
+        if (orderMapper.update(null, new LambdaUpdateWrapper<PortalPaymentOrder>()
+                .eq(PortalPaymentOrder::getId, order.getId()).eq(PortalPaymentOrder::getStatus, 0)
+                .set(PortalPaymentOrder::getPayUrl, payUrl)) != 1) throw new IllegalStateException("付款地址保存失败，请查询订单状态后重试");
+        return payUrl;
+    }
+
+    private static String requirePaymentUrl(String value) {
+        try {
+            java.net.URI uri = java.net.URI.create(value);
+            if (!("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    || uri.getHost() == null || uri.getUserInfo() != null) throw new IllegalArgumentException();
+            return uri.toString();
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException("支付地址无效，请联系管理员");
+        }
+    }
+
     public List<PortalPaymentOrder> getOrders(Long appUserId, int page, int size) {
         if (page < 1 || size < 1 || size > 100) {
             throw new IllegalArgumentException("页码必须大于0，每页数量须为1～100");
@@ -305,8 +359,10 @@ public class PortalPaymentService {
         String money = BigDecimal.valueOf(order.getAmountFen(), 2).toPlainString();
 
         // 回调和跳转地址从系统配置获取
-        String notifyUrl = systemConfigService.getConfigValue("payment.portal.notify.url", "");
-        String returnUrl = systemConfigService.getConfigValue("payment.portal.return.url", "");
+        String notifyUrl = config.getNotifyUrl() == null || config.getNotifyUrl().isBlank()
+            ? systemConfigService.getConfigValue("payment.portal.notify.url", "") : config.getNotifyUrl();
+        String returnUrl = config.getReturnUrl() == null || config.getReturnUrl().isBlank()
+            ? systemConfigService.getConfigValue("payment.portal.return.url", "") : config.getReturnUrl();
 
         TreeMap<String, String> params = new TreeMap<>();
         params.put("pid", config.getEpayPid());
@@ -322,7 +378,6 @@ public class PortalPaymentService {
     }
 
     private String generateOrderNo() {
-        return "P" + LocalDateTime.now().format(ORDER_NO_FMT)
-            + String.format("%04d", new Random().nextInt(10000));
+        return "P" + java.util.UUID.randomUUID().toString().replace("-", "");
     }
 }

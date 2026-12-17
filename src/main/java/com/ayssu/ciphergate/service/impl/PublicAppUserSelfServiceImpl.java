@@ -41,6 +41,7 @@ public class PublicAppUserSelfServiceImpl implements PublicAppUserSelfService {
         resp.setMemberExpiresAt(exp);
         resp.setRemainingSeconds(remain);
         resp.setMemberActive(exp != null && exp.isAfter(LocalDateTime.now()));
+        resp.setPermanent(com.ayssu.ciphergate.util.PermanentMembershipPolicy.isPermanent(exp));
         return resp;
     }
 

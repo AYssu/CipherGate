@@ -177,6 +177,29 @@ class DeveloperEmailBindingHttpIntegrationTest {
         verify(mail, never()).sendPlainText(anyString(), anyString(), anyString());
     }
 
+    @Test void quotaProductHttpRejectsFractionalOrOverflowIntegersWithoutCreatingAnything() throws Exception {
+        jdbc.update("UPDATE users SET email_bound_at=NOW() WHERE id=?", adminId);
+        Browser admin = login(adminLogin);
+        String code = "HTTP_EXACT_" + adminId;
+        Map<String,Object> product = new HashMap<>(Map.of("productCode",code,"productName","HTTP integer test",
+                "productType","USER_REGISTER_QUOTA","price",29L,"quotaValue",100L,"status",1));
+        try {
+            for (String field : List.of("price","quotaValue")) {
+                Object previous = product.get(field);
+                for (Object invalid : List.of(0L, -1L, Long.MAX_VALUE, new java.math.BigDecimal("0.29"), new java.math.BigDecimal("1.29"), new java.math.BigInteger("9223372036854775808"))) {
+                    product.put(field,invalid);
+                    var rejected = admin.post("/api/quota-products",product,true);
+                    assertEquals(400,rejected.statusCode(),rejected.body());
+                    assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM quota_product WHERE product_code=?",Integer.class,code));
+                }
+                product.put(field,previous);
+            }
+            assertSuccess(admin.post("/api/quota-products",product,true));
+            assertEquals(29,jdbc.queryForObject("SELECT price FROM quota_product WHERE product_code=?",Long.class,code));
+            assertEquals(100,jdbc.queryForObject("SELECT quota_value FROM quota_product WHERE product_code=?",Long.class,code));
+        } finally { jdbc.update("DELETE FROM quota_product WHERE product_code=?",code); }
+    }
+
     private Map<String, Object> setup() {
         return Map.of("smtpHost", "smtp.example.test", "smtpPort", 465, "smtpUsername", "mailer@example.test",
                 "smtpPassword", "test-only-smtp-secret", "fromEmail", "mailer@example.test");

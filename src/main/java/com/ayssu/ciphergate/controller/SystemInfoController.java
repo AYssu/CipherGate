@@ -33,6 +33,9 @@ public class SystemInfoController {
     private final UserService userService;
     private final SecurityUtils securityUtils;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<org.springframework.boot.info.BuildProperties> buildProperties;
+
     private User getCurrentUser() {
         User user = AuthUtils.getCurrentUser();
         if (user != null) return user;
@@ -71,7 +74,8 @@ public class SystemInfoController {
             // 应用信息
             Map<String, Object> appInfo = new HashMap<>();
             appInfo.put("name", "CipherGate");
-            appInfo.put("version", "1.0.0");
+            var build = buildProperties == null ? null : buildProperties.getIfAvailable();
+            appInfo.put("version", build == null ? "未知" : build.getVersion());
             appInfo.put("startTime", runtimeBean.getStartTime());
             appInfo.put("uptime", runtimeBean.getUptime());
             systemInfo.put("application", appInfo);
@@ -133,9 +137,6 @@ public class SystemInfoController {
             
             // 系统负载（简化版本，实际可能需要更复杂的计算）
             double systemLoad = osBean.getSystemLoadAverage();
-            if (systemLoad < 0) {
-                systemLoad = 0.12; // 默认值，当系统不支持负载平均值时
-            }
             
             // 内存使用率
             long maxMemory = memoryBean.getHeapMemoryUsage().getMax();
@@ -145,7 +146,7 @@ public class SystemInfoController {
             // 运行时间
             long uptime = runtimeBean.getUptime();
             
-            status.put("systemLoad", Math.round(systemLoad * 100));
+            status.put("systemLoad", systemLoad < 0 ? null : Math.round(systemLoad / Math.max(1,osBean.getAvailableProcessors()) * 100));
             status.put("memoryUsage", Math.round(memoryUsage));
             status.put("uptime", uptime);
             status.put("status", "正常运行");

@@ -1,5 +1,5 @@
 import { ListHeading } from '../../components/ManagementList';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -12,10 +12,10 @@ import {
   Tag,
   Typography,
   Upload,
-  Popconfirm,
   Dropdown,
   message,
   Grid,
+  Spin,
 } from 'antd';
 import { ReloadOutlined, UploadOutlined, MoreOutlined } from '@ant-design/icons';
 import M5BottomSheet from '../../components/M5BottomSheet';
@@ -69,75 +69,143 @@ const PluginManagementPage = () => {
   const [pluginSchema, setPluginSchema] = useState<string>('');
   const [pluginDefaults, setPluginDefaults] = useState<string>('');
   const [configJson, setConfigJson] = useState<string>('{}');
+  const [configLoading, setConfigLoading] = useState(false);
+  const [configError, setConfigError] = useState('');
+  const [configSaveError, setConfigSaveError] = useState('');
+  const [configReady, setConfigReady] = useState(false);
+  const [listError, setListError] = useState('');
+  const configRequest = useRef({ generation: 0, pluginId: null as number | null, ready: false });
+  const configPending = useRef(false);
+  const listGeneration = useRef(0);
+  const lifecyclePending = useRef(new Set<number>());
+
 
   const loadPlugins = async () => {
+    const generation = ++listGeneration.current;
     setLoading(true);
+    setListError('');
     try {
       const res = await listPlugins() as unknown as { data?: PluginModule[] };
-      setPlugins(res.data || []);
+      if (generation === listGeneration.current) setPlugins(res.data || []);
+    } catch (error) {
+      if (generation === listGeneration.current) setListError(getErrorMessage(error, '插件列表加载失败'));
     } finally {
-      setLoading(false);
+      if (generation === listGeneration.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadPlugins();
+    const lists = listGeneration, configs = configRequest;
+    void loadPlugins();
+    return () => { lists.current++; configs.current.generation++; };
   }, []);
 
+  const closeConfig = () => {
+    if (configPending.current) return;
+    configRequest.current = { generation: configRequest.current.generation + 1, pluginId: null, ready: false };
+    setConfigOpen(false);
+    setActivePlugin(null);
+    setConfigReady(false);
+    setConfigJson('{}');
+    setConfigError('');
+    setConfigSaveError('');
+  };
+
   const openConfig = async (plugin: PluginModule) => {
+    if (configPending.current) return;
+    const generation = configRequest.current.generation + 1;
+    configRequest.current = { generation, pluginId: plugin.id, ready: false };
+    const current = () => configRequest.current.generation === generation && configRequest.current.pluginId === plugin.id;
     setActivePlugin(plugin);
     setConfigOpen(true);
+    setConfigLoading(true);
+    setConfigReady(false);
+    setConfigError('');
+    setConfigSaveError('');
+    setConfigJson('{}');
+    setPluginSchema('');
+    setPluginDefaults('');
     try {
       const [schemaRaw, cfgRaw] = await Promise.all([
-        getPluginConfigSchema(plugin.id),
-        getPluginConfig(plugin.id),
+        getPluginConfigSchema(plugin.id), getPluginConfig(plugin.id),
       ]);
-      const schemaRes = schemaRaw as unknown as { data?: PluginConfigEnvelope };
-      const cfgRes = cfgRaw as unknown as { data?: PluginConfigState };
-      const schemaPayload = schemaRes.data || {};
-      const cfgPayload = cfgRes.data || {};
+      if (!current()) return;
+      const schemaPayload = (schemaRaw as unknown as { data?: PluginConfigEnvelope }).data;
+      const cfgPayload = (cfgRaw as unknown as { data?: PluginConfigState }).data;
+      if (!schemaPayload || !cfgPayload) throw new Error('配置读取结果不完整，请重新加载');
+      const raw = cfgPayload.configValues || schemaPayload.configDefaults || '{}';
+      const parsed: unknown = JSON.parse(raw);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('插件配置必须是 JSON 对象');
       setPluginSchema(schemaPayload.configSchema || '');
       setPluginDefaults(schemaPayload.configDefaults || '');
-      if (cfgPayload.configValues) {
-        setConfigJson(JSON.stringify(JSON.parse(cfgPayload.configValues), null, 2));
-      } else if (schemaPayload.configDefaults) {
-        setConfigJson(schemaPayload.configDefaults);
-      } else {
-        setConfigJson('{}');
-      }
+      setConfigJson(JSON.stringify(parsed, null, 2));
+      configRequest.current.ready = true;
+      setConfigReady(true);
     } catch (error) {
-      message.error(getErrorMessage(error, '加载插件配置失败'));
-      setConfigOpen(false);
+      if (current()) setConfigError(getErrorMessage(error, '加载插件配置失败'));
+    } finally {
+      if (current()) setConfigLoading(false);
     }
   };
 
   const savePluginConfig = async () => {
-    if (!activePlugin) {
-      message.warning('未选择插件');
-      return;
-    }
+    const target = activePlugin;
+    const request = { ...configRequest.current };
+    if (configPending.current || !target || !request.ready || request.pluginId !== target.id) return;
     let obj: Record<string, unknown>;
     try {
       const parsed: unknown = JSON.parse(configJson || '{}');
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        throw new Error('配置根节点必须是 JSON 对象');
-      }
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error();
       obj = parsed as Record<string, unknown>;
     } catch {
-      message.error('配置不是合法JSON对象');
+      message.error('配置不是合法 JSON 对象');
       return;
     }
+    configPending.current = true;
     setConfigSaving(true);
+    setConfigSaveError('');
     try {
-      await updatePluginConfig(activePlugin.id, obj);
-      message.success('已保存插件配置');
+      await updatePluginConfig(target.id, obj);
+      if (request.generation === configRequest.current.generation && target.id === configRequest.current.pluginId) {
+        message.success('已保存插件配置');
+      }
+    } catch (error) {
+      if (request.generation === configRequest.current.generation) setConfigSaveError(getErrorMessage(error, '保存失败，已保留输入，请重试'));
     } finally {
+      configPending.current = false;
       setConfigSaving(false);
     }
   };
 
-  const allColumns: ColumnsType<PluginModule> = useMemo(
-    () => [
+  const confirmDelete = (plugin: PluginModule) => {
+    Modal.confirm({
+      title: `删除插件「${plugin.pluginName || plugin.pluginId}」？`,
+      content: '删除后不可恢复，已加载的插件会先卸载。',
+      okText: '删除', cancelText: '取消', okType: 'danger',
+      onOk: async () => {
+        if (lifecyclePending.current.has(plugin.id)) return;
+        lifecyclePending.current.add(plugin.id);
+        try {
+          await deletePlugin(plugin.id);
+          message.success('插件已删除');
+          await loadPlugins();
+        } catch (error) {
+          message.error(getErrorMessage(error, '删除失败，请重试'));
+          throw error;
+        } finally { lifecyclePending.current.delete(plugin.id); }
+      },
+    });
+  };
+
+  const configFeedback = <>
+    {configLoading && <Spin tip="正在读取插件配置"><div style={{ minHeight: 48 }} /></Spin>}
+    {configError && <Alert type="error" showIcon message={configError}
+      action={<Button onClick={() => activePlugin && void openConfig(activePlugin)}>重新加载</Button>} />}
+    {configSaveError && <Alert type="error" showIcon message={configSaveError}
+      action={<Button disabled={configSaving} onClick={() => void savePluginConfig()}>重试保存</Button>} />}
+  </>;
+
+  const allColumns: ColumnsType<PluginModule> = [
       { title: 'ID', dataIndex: 'id', width: 80 },
       { title: '插件ID', dataIndex: 'pluginId' },
       { title: '名称', dataIndex: 'pluginName', render: (v) => v || '-' },
@@ -174,7 +242,7 @@ const PluginManagementPage = () => {
                     { key: 'enable', label: '启用', disabled: record.status === 1, onClick: async () => { await enablePlugin(record.id); message.success('插件已启用'); await loadPlugins(); } },
                     { key: 'disable', label: '停用', disabled: record.status !== 1, onClick: async () => { await disablePlugin(record.id); message.success('插件已停用'); await loadPlugins(); } },
                     { type: 'divider' },
-                    { key: 'delete', label: '删除', danger: true, onClick: async () => { await deletePlugin(record.id); message.success('插件已删除'); await loadPlugins(); } },
+                    { key: 'delete', label: '删除', danger: true, onClick: () => confirmDelete(record) },
                   ],
                 }}
                 trigger={['click']}
@@ -188,16 +256,12 @@ const PluginManagementPage = () => {
               <Button size="small" onClick={() => openConfig(record)}>配置</Button>
               <Button type="primary" size="small" disabled={record.status === 1} onClick={async () => { await enablePlugin(record.id); message.success('插件已启用'); await loadPlugins(); }}>启用</Button>
               <Button danger size="small" disabled={record.status !== 1} onClick={async () => { await disablePlugin(record.id); message.success('插件已停用'); await loadPlugins(); }}>停用</Button>
-              <Popconfirm title="确认删除该插件？" description="删除后不可恢复，如插件已加载会先卸载。" okText="删除" cancelText="取消" onConfirm={async () => { await deletePlugin(record.id); message.success('插件已删除'); await loadPlugins(); }}>
-                <Button danger size="small">删除</Button>
-              </Popconfirm>
+              <Button danger size="small" onClick={() => confirmDelete(record)}>删除</Button>
             </Space>
           );
         },
       },
-    ],
-    [isMobile]
-  );
+    ];
 
   const MOBILE_VISIBLE_KEYS = ['pluginName', 'status', 'actions'];
   const displayColumns = isMobile
@@ -245,6 +309,7 @@ const PluginManagementPage = () => {
         <Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={loadPlugins} />
         <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>上传插件</Button>
       </ListHeading>
+      {listError && <Alert type="error" showIcon message={listError} action={<Button onClick={() => void loadPlugins()}>重试</Button>} />}
         <Table
           locale={{ emptyText: '暂无插件，上传 JAR 文件后可在此启用。' }}
           rowKey="id"
@@ -341,15 +406,16 @@ const PluginManagementPage = () => {
       {isMobile ? (
         <M5BottomSheet
           open={configOpen}
-          onClose={() => { setConfigOpen(false); setActivePlugin(null); }}
+          onClose={closeConfig}
           title={`插件配置${activePlugin ? ` - ${activePlugin.pluginId}@${activePlugin.pluginVersion}` : ''}`}
           maxHeight="90vh"
           footer={<>
-            <Button onClick={() => { setConfigOpen(false); setActivePlugin(null); }} style={{ flex: 1, height: 44, borderRadius: 10 }}>关闭</Button>
-            <Button type="primary" loading={configSaving} onClick={savePluginConfig} style={{ flex: 1, height: 44, borderRadius: 10 }}>保存配置</Button>
+            <Button disabled={configSaving} onClick={closeConfig} style={{ flex: 1, height: 44, borderRadius: 10 }}>关闭</Button>
+            <Button type="primary" loading={configSaving} disabled={!configReady || configLoading || !!configError} onClick={savePluginConfig} style={{ flex: 1, height: 44, borderRadius: 10 }}>保存配置</Button>
           </>}
         >
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            {configFeedback}
             <Alert type="info" showIcon message="说明" description="这里展示插件的配置Schema/默认值，并保存插件配置值(JSON)。" />
             <Card size="small" title="插件配置 Schema (只读)">
               <Input.TextArea value={pluginSchema} readOnly autoSize={{ minRows: 6, maxRows: 12 }} style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }} />
@@ -358,7 +424,7 @@ const PluginManagementPage = () => {
               <Input.TextArea value={pluginDefaults} readOnly autoSize={{ minRows: 4, maxRows: 8 }} style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }} />
             </Card>
             <Card size="small" title="插件 configValues (可编辑JSON)">
-              <Input.TextArea value={configJson} onChange={(e) => setConfigJson(e.target.value)} autoSize={{ minRows: 8, maxRows: 16 }} style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }} placeholder='例如：{"aesKey":"cg_demo_key_1234"}' />
+              <Input.TextArea disabled={!configReady || configLoading || configSaving} value={configJson} onChange={(e) => setConfigJson(e.target.value)} autoSize={{ minRows: 8, maxRows: 16 }} style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }} placeholder='例如：{"aesKey":"cg_demo_key_1234"}' />
             </Card>
           </Space>
         </M5BottomSheet>
@@ -366,14 +432,15 @@ const PluginManagementPage = () => {
         <Modal
           title={`插件配置${activePlugin ? ` - ${activePlugin.pluginId}@${activePlugin.pluginVersion}` : ''}`}
           open={configOpen}
-          onCancel={() => { setConfigOpen(false); setActivePlugin(null); }}
+          onCancel={closeConfig}
           footer={null}
           width={900}
         >
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            {configFeedback}
             <Alert type="info" showIcon message="说明" description="这里展示插件的配置Schema/默认值，并保存插件配置值(JSON)。" />
             <Card size="small" title="保存插件配置">
-              <Button type="primary" loading={configSaving} onClick={savePluginConfig}>保存配置</Button>
+              <Button type="primary" loading={configSaving} disabled={!configReady || configLoading || !!configError} onClick={savePluginConfig}>保存配置</Button>
             </Card>
             <Card size="small" title="插件配置 Schema (只读)">
               <Input.TextArea value={pluginSchema} readOnly autoSize={{ minRows: 10, maxRows: 18 }} style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }} />
@@ -382,7 +449,7 @@ const PluginManagementPage = () => {
               <Input.TextArea value={pluginDefaults} readOnly autoSize={{ minRows: 6, maxRows: 12 }} style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }} />
             </Card>
             <Card size="small" title="插件 configValues (可编辑JSON)">
-              <Input.TextArea value={configJson} onChange={(e) => setConfigJson(e.target.value)} autoSize={{ minRows: 12, maxRows: 22 }} style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }} placeholder='例如：{"aesKey":"cg_demo_key_1234"}' />
+              <Input.TextArea disabled={!configReady || configLoading || configSaving} value={configJson} onChange={(e) => setConfigJson(e.target.value)} autoSize={{ minRows: 12, maxRows: 22 }} style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }} placeholder='例如：{"aesKey":"cg_demo_key_1234"}' />
             </Card>
           </Space>
         </Modal>

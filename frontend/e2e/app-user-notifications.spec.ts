@@ -112,7 +112,7 @@ test('password reset and setting or clearing membership expiry carry the selecte
   await expect(notification(page)).not.toBeChecked();
   await notification(page).check();
   await page.getByRole('button', { name: '清空会员', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /^(?:确\s*定|OK)$/ }).click();
+  await page.getByRole('dialog', { name: '清空会员', exact: true }).getByRole('button', { name: /^(?:确\s*定|OK)$/ }).click();
   await expect.poll(() => writes.length).toBe(3);
   expect(writes[2]).toEqual({ path: '/app-users/1/member-expires', body: { memberExpiresAt: null, notifyEmail: true } });
   await expect(notification(page)).toBeHidden();

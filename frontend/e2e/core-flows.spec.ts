@@ -23,7 +23,7 @@ for (const valid of [true, false]) test(`portal login ${valid ? 'persists sessio
     if (path === '/portal/auth/captcha') { captchas++; await route.fulfill({ json: envelope({ captchaId: 'captcha-1', image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6V8AAAAASUVORK5CYII=' }) }); return true; }
     if (path === '/portal/auth/login') {
       payload = route.request().postDataJSON();
-      await route.fulfill(valid ? { json: envelope({ token: 'mock-session', apps: [{ appId: 1 }] }) } : { status: 401, json: { success: false, message: '登录失败' } }); return true;
+      await route.fulfill(valid ? { json: envelope({ token: 'mock-session', needSelectApp: false, apps: [{ appId: 1, appName: '测试应用' }] }) } : { status: 401, json: { success: false, message: '登录失败' } }); return true;
     }
     return false;
   });
@@ -140,7 +140,7 @@ test('application registration validates fields and links to the shared login fl
   await page.getByRole('button', { name: '发送验证码', exact: true }).click();
   await expect(page.getByText('请先填写账号与有效邮箱', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: '已有账号？登录', exact: true }).click();
-  await expect(page).toHaveURL(/\/portal\/login$/);
+  await expect(page).toHaveURL(/\/portal\/login\?appId=1$/);
   await expect(page.getByRole('heading', { name: '应用用户登录', exact: true })).toBeVisible();
   await expect(page.getByPlaceholder('验证码', { exact: true })).toBeVisible();
   expect(errors).toEqual([]);

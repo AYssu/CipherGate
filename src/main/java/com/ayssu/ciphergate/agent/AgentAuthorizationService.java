@@ -137,6 +137,9 @@ public class AgentAuthorizationService {
         if (amount < 1) {
             return;
         }
+        AppAgent lockedAgent = appAgentMapper.selectOne(new LambdaQueryWrapper<AppAgent>()
+                .eq(AppAgent::getId, agentId).last("FOR UPDATE"));
+        if (lockedAgent == null || !Boolean.TRUE.equals(lockedAgent.getEnabled())) throw new IllegalArgumentException("代理不存在或已停用");
         String kt = keyType.trim().toUpperCase();
         // 原子扣减：quota_used + amount <= quota_total
         LambdaUpdateWrapper<AppAgentQuota> up = new LambdaUpdateWrapper<>();

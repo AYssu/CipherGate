@@ -1,3 +1,4 @@
+import PublicApplicationContext from '../components/PublicApplicationContext';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Alert, Button, Form, Input, message } from 'antd';
@@ -51,8 +52,9 @@ export default function AppUserRegisterPage() {
 
   return (
     <PublicServiceLayout title="创建应用账户" description="完成邮箱验证，创建您在当前应用中的账号。">
+      <PublicApplicationContext appId={appId} />
       {!appId && <Alert type="warning" showIcon message="注册链接无效" description="请联系商家获取新的注册链接。" />}
-      {registered ? <div className="public-service-success" role="status"><span className="public-service-success__icon"><CheckCircleOutlined /></span><h2 className="public-service-section">注册成功</h2><p className="public-service-note">您可以使用刚才的邮箱和密码登录，也可以返回应用继续使用。</p><Link to="/portal/login"><Button type="primary" block>前往登录</Button></Link></div> : (
+      {registered ? <div className="public-service-success" role="status"><span className="public-service-success__icon"><CheckCircleOutlined /></span><h2 className="public-service-section">注册成功</h2><p className="public-service-note">您可以使用刚才的邮箱和密码登录，也可以返回应用继续使用。</p><Link to={appId ? `/portal/login?appId=${appId}` : '/portal/login'}><Button type="primary" block>前往登录</Button></Link></div> : (
         <Form name="app-register" form={form} layout="vertical" requiredMark={false} onFinish={register} disabled={!appId || submitting}>
           <Form.Item name="username" label="账号" extra="2～50 位，可使用字母、数字、下划线或短横线" rules={[{ required: true, message: '请输入账号' }, { min: 2, max: 50, message: '请输入 2～50 个字符' }, { pattern: /^[a-zA-Z0-9_-]+$/, message: '可使用字母、数字、下划线和中划线' }]}>
             <Input prefix={<UserOutlined />} placeholder="请输入账号" autoComplete="username" maxLength={50} />
@@ -78,7 +80,7 @@ export default function AppUserRegisterPage() {
           <Button type="primary" htmlType="submit" loading={submitting} disabled={!appId} block>创建账户</Button>
         </Form>
       )}
-      <div className="public-service-actions public-service-actions--center"><Link to="/portal/login">已有账号？登录</Link></div>
+      <div className="public-service-actions public-service-actions--center"><Link to={appId ? `/portal/login?appId=${appId}` : '/portal/login'}>已有账号？登录</Link></div>
     </PublicServiceLayout>
   );
 }
