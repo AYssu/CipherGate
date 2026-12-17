@@ -27,6 +27,13 @@ class DashboardAccessIdentityMysqlTest {
         String url = System.getenv("CIPHERGATE_MIGRATION_JDBC_URL");
         if (!url.matches("jdbc:mysql://[^/]+/ciphergate_migration_test(?:\\?.*)?")) throw new IllegalArgumentException("Isolated database required");
         var ds = new DriverManagerDataSource(url, System.getenv().getOrDefault("CIPHERGATE_MIGRATION_JDBC_USER", "root"), System.getenv().getOrDefault("CIPHERGATE_MIGRATION_JDBC_PASSWORD", ""));
+        var jdbc = new JdbcTemplate(ds);
+        // Migration failure tests deliberately leave invalid history; each fixture owns a clean test database.
+        try (var connection = ds.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("SET FOREIGN_KEY_CHECKS=0");
+            for (String table : jdbc.queryForList("SHOW TABLES", String.class)) statement.execute("DROP TABLE `" + table.replace("`", "``") + "`");
+            statement.execute("SET FOREIGN_KEY_CHECKS=1");
+        }
         Flyway.configure().dataSource(ds).locations("classpath:db/migration").load().migrate();
         var config = new MybatisConfiguration(); config.setMapUnderscoreToCamelCase(true);
         config.setEnvironment(new Environment("dashboard-identity", new SpringManagedTransactionFactory(), ds));
@@ -34,7 +41,6 @@ class DashboardAccessIdentityMysqlTest {
             new XMLMapperBuilder(stream, config, "mapper/AccessEventMapper.xml", config.getSqlFragments()).parse();
         }
         var mapper = new SqlSessionTemplate(new MybatisSqlSessionFactoryBuilder().build(config)).getMapper(AccessEventMapper.class);
-        var jdbc = new JdbcTemplate(ds);
         new TransactionTemplate(new DataSourceTransactionManager(ds)).execute(status -> {
             status.setRollbackOnly();
             jdbc.update("INSERT INTO users(id,github_id,login) VALUES (880001,'identity-test','identity-test')");
