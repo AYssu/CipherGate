@@ -12,6 +12,8 @@ IP 数据库升级需验证文件格式与字段布局。标准 XDB v2 使用 `c
 
 项目构建继续使用 Node.js 22.22.0、Node 22 类型与 TypeScript 5.9。CI Action 自身的 Node 运行时与项目编译使用的 Node 是不同层次，不能据此单独升级项目的类型包。
 
+前端 Vite 8 最低使用 8.3.7，文档 Vite 6 最低使用 6.4.6，以包含开发服务器安全修复。锁文件更新后分别扫描前端和文档依赖；不要为消除告警降级 VitePress 或使用 `npm audit fix --force`。
+
 构建工具的大版本更新需同时确认 TypeScript、ESLint、规则插件与框架类型声明的兼容范围。先修复新增规则暴露的问题，不通过关闭检查、扩大 lint 基线、`--force` 或 `--legacy-peer-deps` 绕过兼容要求。
 
 ## 验收与回退
