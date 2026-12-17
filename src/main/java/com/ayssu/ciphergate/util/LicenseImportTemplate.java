@@ -33,16 +33,14 @@ public final class LicenseImportTemplate {
 
     public static byte[] generate() {
         try (var book = new XSSFWorkbook(); var out = new ByteArrayOutputStream()) {
-            var heading = style(book, IndexedColors.DARK_BLUE, true, IndexedColors.WHITE);
-            var required = style(book, IndexedColors.LIGHT_CORNFLOWER_BLUE, true, IndexedColors.DARK_BLUE);
+            var heading = style(book, IndexedColors.GREY_25_PERCENT, true, IndexedColors.BLACK);
             var body = style(book, IndexedColors.WHITE, false, IndexedColors.BLACK);
-            var alternate = style(book, IndexedColors.LIGHT_CORNFLOWER_BLUE, false, IndexedColors.BLACK);
-            var automatic = style(book, IndexedColors.GREY_25_PERCENT, false, IndexedColors.GREY_80_PERCENT);
+            var automatic = style(book, IndexedColors.WHITE, false, IndexedColors.GREY_50_PERCENT);
             body.setDataFormat(book.createDataFormat().getFormat("@"));
-            alternate.setDataFormat(book.createDataFormat().getFormat("@"));
+            automatic.setDataFormat(book.createDataFormat().getFormat("@"));
 
             Sheet data = book.createSheet("导入数据");
-            header(data, HEADERS, heading, required);
+            header(data, HEADERS, heading);
             for (int col = 0; col < HEADERS.length; col++) {
                 data.setColumnWidth(col, WIDTHS[col] * 256);
                 data.setDefaultColumnStyle(col, isAutomatic(col) ? automatic : body);
@@ -52,7 +50,7 @@ public final class LicenseImportTemplate {
                 var line = data.createRow(row);
                 line.setHeightInPoints(28);
                 for (int col = 0; col < HEADERS.length; col++) {
-                    line.createCell(col).setCellStyle(isAutomatic(col) ? automatic : row % 2 == 0 ? alternate : body);
+                    line.createCell(col).setCellStyle(isAutomatic(col) ? automatic : body);
                 }
             }
             data.createFreezePane(1, 1);
@@ -68,7 +66,7 @@ public final class LicenseImportTemplate {
             data.addValidationData(validation);
 
             Sheet examples = book.createSheet("填写示例");
-            header(examples, HEADERS, heading, required);
+            header(examples, HEADERS, heading);
             List<List<String>> rows = List.of(
                     List.of("会员卡-中文#2027", "使用页面选择", "月卡", "未使用（自动）", "", "", "0", "3", "", "自动记录"),
                     List.of("0000123456789012", "使用页面选择", "3天卡", "未使用（自动）", "", "", "5", "0", "", "自动记录"),
@@ -81,7 +79,7 @@ public final class LicenseImportTemplate {
                 for (int col = 0; col < HEADERS.length; col++) {
                     var cell = line.createCell(col);
                     cell.setCellValue(rows.get(row).get(col));
-                    cell.setCellStyle(isAutomatic(col) ? automatic : row % 2 == 0 ? body : alternate);
+                    cell.setCellStyle(isAutomatic(col) ? automatic : body);
                 }
             }
             for (int col = 0; col < HEADERS.length; col++) examples.setColumnWidth(col, WIDTHS[col] * 256);
@@ -89,15 +87,15 @@ public final class LicenseImportTemplate {
             examples.setZoom(85);
 
             Sheet guide = book.createSheet("填写说明");
-            header(guide, new String[]{"字段", "是否填写", "填写规则", "填写参考"}, heading, heading);
+            header(guide, new String[]{"字段", "是否填写", "填写规则", "填写参考"}, heading);
             String[][] notes = {
                     {"开始填写", "操作顺序", "先在页面选择应用；参照“填写示例”，只在第一个工作表“导入数据”填写真实数据。", "示例和说明不会导入"},
-                    {"表格颜色", "填写提示", "浅蓝色表头为必填；灰色列由系统处理，无需填写。保留列的顺序和第一个工作表。", "卡密、类型为必填"},
+                    {"必填与自动列", "填写提示", "表头标注“必填”的卡密、类型必须填写；标注“自动”的列无需填写。保留列的顺序和第一个工作表。", "卡密、类型为必填"},
                     {"状态参考", "系统状态", "未使用：尚未激活；使用中：已激活；已到期：有效期结束；已禁用：已被停用。", "导入统一为未使用"}
             };
             int rowIndex = 1;
-            for (String[] row : notes) writeGuideRow(guide, rowIndex++, row, body, alternate);
-            for (String[] row : GUIDE) writeGuideRow(guide, rowIndex++, row, body, alternate);
+            for (String[] row : notes) writeGuideRow(guide, rowIndex++, row, body);
+            for (String[] row : GUIDE) writeGuideRow(guide, rowIndex++, row, body);
             int[] widths = {24, 18, 80, 34};
             for (int col = 0; col < widths.length; col++) guide.setColumnWidth(col, widths[col] * 256);
             guide.createFreezePane(0, 1);
@@ -127,23 +125,23 @@ public final class LicenseImportTemplate {
         return style;
     }
 
-    private static void header(Sheet sheet, String[] labels, CellStyle heading, CellStyle required) {
+    private static void header(Sheet sheet, String[] labels, CellStyle heading) {
         var row = sheet.createRow(0);
         row.setHeightInPoints(34);
         for (int col = 0; col < labels.length; col++) {
             var cell = row.createCell(col);
             cell.setCellValue(labels[col]);
-            cell.setCellStyle(labels.length == HEADERS.length && (col == 0 || col == 2) ? required : heading);
+            cell.setCellStyle(heading);
         }
     }
 
-    private static void writeGuideRow(Sheet sheet, int index, String[] values, CellStyle body, CellStyle alternate) {
+    private static void writeGuideRow(Sheet sheet, int index, String[] values, CellStyle body) {
         var row = sheet.createRow(index);
         row.setHeightInPoints(62);
         for (int col = 0; col < values.length; col++) {
             var cell = row.createCell(col);
             cell.setCellValue(values[col]);
-            cell.setCellStyle(index % 2 == 0 ? alternate : body);
+            cell.setCellStyle(body);
         }
     }
 
