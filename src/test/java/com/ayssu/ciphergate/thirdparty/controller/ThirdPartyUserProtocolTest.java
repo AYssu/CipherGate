@@ -175,6 +175,37 @@ class ThirdPartyUserProtocolTest {
                 Map.of("data", cipher, "encryptionConfig", Map.of("aesKey", KEY))));
     }
 
+    @Test void customCardDelimitersRemainOneValueThroughEncryptedJsonInputAndOutput() throws Exception {
+        String code = "中文会员&A=B#1";
+        String input = new AES(KEY.getBytes(StandardCharsets.UTF_8)).encryptHex(json.writeValueAsString(Map.of("cardCode", code, "deviceId", "dev-1")));
+        assertEquals(code, aes.decryptToMap(Map.of("data", input, "encryptionConfig", Map.of("aesKey", KEY))).get("cardCode"));
+        var result = new CardLoginResponse(); result.setCardCode(code); result.setAvailable(123L); result.setOnline(false);
+        var plain = encryptedCardResponse(result);
+        assertEquals(code, plain.get("cardCode"));
+        assertEquals(123L, ((Number) plain.get("available")).longValue());
+        assertEquals(false, plain.get("online"));
+        assertFalse(plain.containsKey("A")); assertFalse(plain.containsKey(AesDefaultCryptoPlugin.PLAINTEXT_FORMAT_KEY));
+    }
+
+    @Test void ordinaryCardResponsesStillUseTheOriginalCanonicalEncoding() throws Exception {
+        for (String code : List.of("ABC123", "VIP-123#9", "中文会员#9")) {
+            var result = new CardLoginResponse(); result.setCardCode(code); result.setAvailable(123L);
+            var plain = encryptedCardResponse(result);
+            assertEquals(code, plain.get("cardCode"));
+            assertEquals("123", plain.get("available")); // Legacy canonical responses retain string values.
+        }
+    }
+
+    private Map<String, Object> encryptedCardResponse(CardLoginResponse result) throws Exception {
+        var request = new MockHttpServletRequest("POST", "/api/v1/card/login");
+        request.setAttribute(ThirdPartyHeaders.ATTR_ENCRYPTION_PLUGIN_ID, "aes-default");
+        request.setAttribute(ThirdPartyHeaders.ATTR_ENCRYPTION_CONFIG, Map.of("aesKey", KEY));
+        var method = new MethodParameter(ThirdPartyCardController.class.getMethod("login", CardLoginRequest.class, HttpServletRequest.class), -1);
+        var output = (Result<ThirdPartyEncryptedData>) advice.beforeBodyWrite(Result.success(result), method, MediaType.APPLICATION_JSON,
+                StringHttpMessageConverter.class, new ServletServerHttpRequest(request), new ServletServerHttpResponse(new MockHttpServletResponse()));
+        return aes.decryptToMap(Map.of("data", output.getData().getData(), "encryptionConfig", Map.of("aesKey", KEY)));
+    }
+
     private MockHttpServletRequest signedRequest(Map<String, Object> plain) throws Exception {
         String cipher = new AES(KEY.getBytes(StandardCharsets.UTF_8)).encryptHex(json.writeValueAsString(plain));
         byte[] body = json.writeValueAsBytes(Map.of("data", cipher));
