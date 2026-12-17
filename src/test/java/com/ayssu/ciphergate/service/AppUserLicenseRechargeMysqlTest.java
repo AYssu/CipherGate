@@ -73,6 +73,37 @@ class AppUserLicenseRechargeMysqlTest {
     LocalDateTime expiry() { return jdbc.queryForObject("SELECT member_expires_at FROM app_user WHERE id=?",LocalDateTime.class,userId); }
     int ledgerCount() { return jdbc.queryForObject("SELECT COUNT(*) FROM app_user_license_recharge WHERE app_id=?",Integer.class,appId); }
 
+    @Test void legacyShortImportedKeyCanStillBeQueriedAndRedeemed() {
+        jdbc.update("UPDATE license_key SET key_code='VIP' WHERE id=?", cardId);
+        var query = new com.ayssu.ciphergate.dto.PublicLicenseQueryRequest(); query.setAppId(appId); query.setKeyCode("vip");
+        var publicService = new com.ayssu.ciphergate.service.impl.PublicLicenseSelfServiceImpl(sessions.getMapper(LicenseKeyMapper.class), sessions.getMapper(ApplicationMapper.class));
+        assertEquals(1, publicService.queryRemaining(query).getStatus());
+        var request = request(cardId); request.setKeyCode("vip"); service.redeem(request, null);
+        assertEquals(before.plusDays(7), expiry()); assertEquals(1, ledgerCount());
+    }
+
+    @Test void chineseAndPunctuationStayBoundValuesInLookupAndRedemption() {
+        String code = "=中文会员/O'REILLY#A&B<>%_\"!";
+        jdbc.update("UPDATE license_key SET key_code=? WHERE id=?", code, cardId);
+        int beforeCount = jdbc.queryForObject("SELECT COUNT(*) FROM license_key", Integer.class);
+        var mapper = sessions.getMapper(LicenseKeyMapper.class);
+        assertEquals(1, mapper.countByKeyCodeGlobal(code));
+        assertEquals(0, mapper.countByKeyCodeGlobal("不存在'卡密#123"));
+        var publicService = new com.ayssu.ciphergate.service.impl.PublicLicenseSelfServiceImpl(mapper, sessions.getMapper(ApplicationMapper.class));
+        var query = new com.ayssu.ciphergate.dto.PublicLicenseQueryRequest();
+        query.setAppId(appId); query.setKeyCode(code);
+        assertEquals(1, publicService.queryRemaining(query).getStatus());
+        var bad = request(cardId); bad.setKeyCode("不存在'卡密#123");
+        assertThrows(IllegalArgumentException.class, () -> service.redeem(bad, null));
+        assertEquals(before, expiry());
+        var request = request(cardId); request.setKeyCode(code);
+        service.redeem(request, null);
+        assertEquals(before.plusDays(7), expiry());
+        assertEquals(1, ledgerCount());
+        assertEquals(beforeCount, jdbc.queryForObject("SELECT COUNT(*) FROM license_key", Integer.class));
+        assertEquals(code, jdbc.queryForObject("SELECT key_code FROM license_key WHERE id=?", String.class, cardId));
+    }
+
     @Test void successPersistsReceiptAndCannotBeRedeemedAgainEvenAfterStatusReset() {
         service.redeem(request(cardId),"192.0.2.1");assertEquals(before.plusDays(7),expiry()); assertEquals(1,ledgerCount());
         jdbc.update("UPDATE license_key SET status=1,first_used_at=NULL,use_count=0,bind_user_id=NULL,expires_at=NULL WHERE id=?",cardId);

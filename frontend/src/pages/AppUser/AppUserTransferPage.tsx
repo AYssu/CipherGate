@@ -199,7 +199,7 @@ export default function AppUserTransferPage() {
     '--transfer-selected-bg': token.colorPrimaryBg, '--transfer-selected-border': token.colorPrimaryBorder } as CSSProperties}>
     <ListHeading title="用户迁移">
       {sourceId && <Button icon={<ReloadOutlined />} disabled={busy} loading={listLoading}
-        aria-label="刷新用户列表" onClick={() => void loadUsers()}>刷新</Button>}
+        aria-label="刷新用户列表" onClick={() => void loadUsers()} type="text" title="刷新用户列表" />}
     </ListHeading>
     <div className="transfer-page-content">
       {appError && <Alert type="error" showIcon message="应用列表加载失败" action={<Button size="small" onClick={() => void loadApps()}>重试</Button>} />}

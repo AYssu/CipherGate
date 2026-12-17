@@ -1,5 +1,6 @@
 package com.ayssu.ciphergate.service.impl;
 
+import com.ayssu.ciphergate.util.LicenseKeyCodePolicy;
 import com.ayssu.ciphergate.dto.PublicLicenseQueryRequest;
 import com.ayssu.ciphergate.dto.PublicLicenseQueryResponse;
 import com.ayssu.ciphergate.dto.PublicLicenseUnbindRequest;
@@ -109,7 +110,7 @@ public class PublicLicenseSelfServiceImpl implements PublicLicenseSelfService {
         if (appId == null || appId <= 0) {
             throw new IllegalArgumentException("应用ID无效");
         }
-        String keyCode = keyCodeRaw == null ? "" : keyCodeRaw.trim().toUpperCase();
+        String keyCode = LicenseKeyCodePolicy.forLookup(keyCodeRaw);
         if (!StringUtils.hasText(keyCode)) {
             throw new IllegalArgumentException("卡密不能为空");
         }
@@ -131,14 +132,7 @@ public class PublicLicenseSelfServiceImpl implements PublicLicenseSelfService {
     }
 
     private static String maskKeyCode(String keyCode) {
-        if (!StringUtils.hasText(keyCode)) {
-            return "";
-        }
-        String k = keyCode.trim();
-        if (k.length() <= 8) {
-            return k.substring(0, Math.min(2, k.length())) + "****";
-        }
-        return k.substring(0, 4) + "****" + k.substring(k.length() - 4);
+        return LicenseKeyCodePolicy.mask(keyCode == null ? null : keyCode.trim());
     }
 
     private static void ensureUnbindQuota(LicenseKey key) {

@@ -978,6 +978,27 @@ div[data-color-mode="light"] .w-md-editor-preview {
 }
 
 /* M5 风格底部弹出面板 */
+@media (max-width: 767px) {
+  /* 手机端纵向排列日期与时间，保留确认按钮的可见空间。 */
+  .ant-picker-dropdown .ant-picker-panel-container {
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .ant-picker-dropdown .ant-picker-datetime-panel {
+    flex-direction: column;
+  }
+  .ant-picker-dropdown .ant-picker-datetime-panel > .ant-picker-time-panel {
+    width: 100%;
+    border-inline-start: 0;
+    border-top: 1px solid #f0f0f0;
+  }
+  .ant-picker-dropdown .ant-picker-datetime-panel .ant-picker-time-panel .ant-picker-content {
+    height: min(160px, 24dvh);
+  }
+}
+
 .m5-bottom-sheet-overlay {
   position: fixed;
   inset: 0;
@@ -999,7 +1020,7 @@ div[data-color-mode="light"] .w-md-editor-preview {
   flex-direction: column;
   animation: m5-slide-up 0.3s cubic-bezier(0.32, 0.72, 0, 1);
   overflow: hidden;
-  touch-action: none;
+  touch-action: pan-y pinch-zoom;
 }
 
 .m5-sheet-closing {

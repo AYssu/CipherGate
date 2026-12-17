@@ -1,5 +1,6 @@
 package com.ayssu.ciphergate.thirdparty.service;
 
+import com.ayssu.ciphergate.util.LicenseKeyCodePolicy;
 import com.ayssu.ciphergate.entity.Application;
 import com.ayssu.ciphergate.entity.LicenseKey;
 import com.ayssu.ciphergate.mapper.ApplicationMapper;
@@ -76,7 +77,7 @@ public class ThirdPartyCardService {
             throw new RuntimeException("cardCode + deviceId 必填");
         }
 
-        String cardCode = req.getCardCode().trim().toUpperCase();
+        String cardCode = LicenseKeyCodePolicy.forLookup(req.getCardCode());
         LicenseKey key = licenseKeyMapper.selectOne(new LambdaQueryWrapper<LicenseKey>()
                 .eq(LicenseKey::getAppId, appId)
                 .eq(LicenseKey::getKeyCode, cardCode)
@@ -242,7 +243,7 @@ public class ThirdPartyCardService {
         if (!StringUtils.hasText(req.getCardCode()) || !StringUtils.hasText(req.getDeviceId())) {
             throw new RuntimeException("cardCode 与 deviceId 必填");
         }
-        String cardCode = req.getCardCode().trim().toUpperCase();
+        String cardCode = LicenseKeyCodePolicy.forLookup(req.getCardCode());
         String newDeviceId = req.getDeviceId().trim();
         LicenseKey key = licenseKeyMapper.selectOne(new LambdaQueryWrapper<LicenseKey>()
                 .eq(LicenseKey::getAppId, appId)

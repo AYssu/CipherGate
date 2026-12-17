@@ -33,7 +33,7 @@ async function openAction(page: Page, action: string, app = '应用甲') {
   await page.getByRole('menuitem', { name: new RegExp(action) }).click();
 }
 async function closeEditor(page: Page, mobile: boolean) {
-  await page.getByRole('button', { name: mobile ? /^(?:关\s*闭|取\s*消)$/ : 'Close', exact: true }).last().click();
+  await page.getByRole('button', { name: mobile ? /^(?:关\s*闭|取\s*消)$/ : '关闭弹窗', exact: true }).last().click();
 }
 const confirm = (page: Page) => page.getByRole('button', { name: /^(?:确\s*定|保\s*存|保存配置)$/, exact: true }).last();
 async function doubleClick(button: ReturnType<Page['getByRole']>) {

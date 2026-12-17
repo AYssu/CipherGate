@@ -106,6 +106,26 @@ class ThirdPartyCardServiceLoginTest {
     }
 
     @Test
+    void chineseAndKeyboardSymbolsReachPaidLoginWithoutBeingRewritten() {
+        preparePaidCard();
+        String code = "=中文卡密/O'REILLY#[]<>!";
+        LicenseKey key = cards.selectOne(new LambdaQueryWrapper<LicenseKey>());
+        key.setKeyCode(code); request.setCardCode(code);
+        when(heartbeat.storeToken(anyLong(), anyLong(), anyString(), anyString(), any(), anyInt())).thenReturn("test-only-token");
+        var response = service.login(1L, request, "192.0.2.1");
+        assertEquals(code, response.getCardCode());
+        verify(heartbeat).storeToken(eq(1L), eq(11L), eq(code), anyString(), any(), anyInt());
+    }
+
+    @Test void existingShortImportedKeysRemainUsable() {
+        preparePaidCard();
+        cards.selectOne(new LambdaQueryWrapper<LicenseKey>()).setKeyCode("VIP");
+        request.setCardCode("vip");
+        when(heartbeat.storeToken(anyLong(), anyLong(), anyString(), anyString(), any(), anyInt())).thenReturn("test-only-token");
+        assertEquals("VIP", service.login(1L, request, "192.0.2.1").getCardCode());
+    }
+
+    @Test
     void failedPaidTokenIssuanceDoesNotCreateSuccessfulLoginEvent() {
         preparePaidCard();
         when(heartbeat.storeToken(anyLong(), anyLong(), anyString(), anyString(), any(), anyInt()))

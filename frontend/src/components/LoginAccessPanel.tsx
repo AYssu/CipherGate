@@ -10,6 +10,14 @@ function shortIdentity(value: string): string {
   return value.length > 24 ? `${value.slice(0, 18)}…${value.slice(-6)}` : value;
 }
 
+function LoginIdentity({ record }: { record: DashboardAccessRecord }) {
+  if (record.identityType === 'USER') return <div className="access-login-identity">
+    <Text strong>{record.username || '账号信息已不可用'}</Text>
+    <Text type="secondary">{record.email || (record.userId ? `用户 ID：${record.userId}` : '历史记录未关联账号')}</Text>
+  </div>;
+  return <Text>{record.identityType === 'CARD' ? `卡密 ${record.identityId?.replace(/^card_/, '#') || '（历史记录）'}` : '免费访客'}</Text>;
+}
+
 const columns: ColumnsType<DashboardAccessRecord> = [
   {
     title: '应用', dataIndex: 'appName', width: 160,
@@ -25,10 +33,8 @@ const columns: ColumnsType<DashboardAccessRecord> = [
       </Tag>,
   },
   {
-    title: '统计身份', dataIndex: 'identityId', width: 265,
-    render: (id: string | undefined) => id
-      ? <Tooltip title={id}><Text copyable={{ text: id }}>{shortIdentity(id)}</Text></Tooltip>
-      : <Text type="secondary">历史记录未标识</Text>,
+    title: '登录账号', key: 'account', width: 265,
+    render: (_, record) => <LoginIdentity record={record} />,
   },
   {
     title: '设备摘要', dataIndex: 'deviceHash', width: 155,
@@ -91,8 +97,8 @@ export default function LoginAccessPanel({ isMobile }: { isMobile: boolean }) {
 
   return <Card
     title={<Space><LoginOutlined /><span>登录与访客统计</span><Tooltip trigger={['hover', 'focus', 'click']} title="访客和设备按应用去重。近期活跃不代表实时在线，设备数也不等于人数。"><Button aria-label="查看访问统计说明" size="small" type="text" icon={<InfoCircleOutlined />} /></Tooltip></Space>}
-    extra={<Button size="small" icon={<ReloadOutlined />} loading={loading}
-      onClick={() => setRefreshKey(value => value + 1)}>刷新</Button>}
+    extra={<Button type="text" aria-label="刷新登录记录" title="刷新登录记录" icon={<ReloadOutlined />} loading={loading}
+      onClick={() => setRefreshKey(value => value + 1)} />}
     style={{ marginBottom: isMobile ? 12 : 24 }}
   >
     {failed && <Alert type="error" showIcon message="访问统计加载失败，请稍后刷新；以下已加载的数据可能不是最新。" style={{ marginBottom: 12 }} />}
@@ -115,11 +121,13 @@ export default function LoginAccessPanel({ isMobile }: { isMobile: boolean }) {
     {isMobile ? <List dataSource={records} loading={loading} locale={{ emptyText: '近 7 天暂无成功登录记录' }}
       pagination={total > size && { current: page, pageSize: size, total, simple: true, onChange: setPage }}
       renderItem={record => <List.Item style={{ overflowWrap: 'anywhere' }}>
-        <div>
-          <strong>{record.appName || `应用 #${record.appId}`}</strong> · {record.identityType === 'USER' ? '用户账号' : record.identityType === 'CARD' ? '卡密' : '免费访客'}
+        <div className="access-mobile-record">
+          <div className="access-mobile-heading"><strong>{record.appName || `应用 #${record.appId}`}</strong>
+            <Tag>{record.identityType === 'USER' ? '用户账号' : record.identityType === 'CARD' ? '卡密' : '免费访客'}</Tag></div>
+          <LoginIdentity record={record} />
           <div>{record.clientIp || '—'} · {record.createdAt.replace('T', ' ')}</div>
           <details className="access-details"><summary>身份与设备</summary>
-            <div>统计身份：{record.identityId ? <Text copyable>{record.identityId}</Text> : '未记录'}</div>
+            <div>记录标识：{record.identityId ? <Tooltip title={record.identityId}><Text copyable={{ text: record.identityId }}>{shortIdentity(record.identityId)}</Text></Tooltip> : '未记录'}</div>
             <div>设备摘要：{record.deviceHash || '未记录'}</div>
           </details>
         </div>

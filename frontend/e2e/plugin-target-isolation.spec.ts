@@ -45,7 +45,7 @@ async function openAction(page: Page, mobile: boolean, label: string, name = '�
 }
 
 async function closeEditor(page: Page, mobile: boolean) {
-  await page.getByRole('button', { name: mobile ? /^关\s*闭$/ : 'Close', exact: true }).last().click();
+  await page.getByRole('button', { name: mobile ? /^关\s*闭$/ : '关闭弹窗', exact: true }).last().click();
 }
 
 test('plugin config failed read blocks writes; retry and duplicate save retain the correct input', async ({ page, isMobile }) => {

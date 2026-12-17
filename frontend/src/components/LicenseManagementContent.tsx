@@ -2,8 +2,9 @@ import { isAxiosError } from 'axios';
 import { getErrorMessage } from '../services/apiResponse';
 import React, { useState, useEffect, useRef } from 'react';
 import M5BottomSheet from './M5BottomSheet';
+import LicenseImportPanel from './LicenseImportPanel';
+import { licenseKeyLength, clipLicenseKey, validateLicenseKey } from '../utils/licenseKeyCode';
 import {
-  Card,
   Typography,
   Space,
   Button,
@@ -30,7 +31,6 @@ import {
   Checkbox,
   Pagination,
   Grid,
-  Upload,
 } from 'antd';
 import {
   PlusOutlined,
@@ -42,10 +42,8 @@ import {
   CheckCircleOutlined,
   ExportOutlined,
   ImportOutlined,
-  DownloadOutlined,
   KeyOutlined,
   DisconnectOutlined,
-  UploadOutlined,
 } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import {
@@ -140,11 +138,11 @@ const BatchGenerateForm: React.FC<{
         <Form.Item
           label="卡密前缀"
           name="keyPrefix"
-          tooltip="可选。仅作为前缀拼接到自动生成的随机后缀前。只能包含字母/数字，且长度必须小于16位。"
-          rules={[{ pattern: /^[A-Za-z0-9]*$/, message: '前缀只能包含字母和数字' }, { max: 15, message: '前缀最长15位（总长度固定16位）' }]}
-          getValueFromEvent={(e) => (e?.target?.value ?? '').toUpperCase()}
+          extra="支持中文、字母、数字和常用符号，最多 15 个字符；生成后总长度为 16 个字符。"
+          rules={[{ validator: (_, value: string | undefined) => validateLicenseKey(value, 1, 15) }]}
+          getValueFromEvent={(e) => (e?.target?.value ?? '').replace(/[a-z]/g, (letter: string) => letter.toUpperCase())}
         >
-          <Input placeholder="例如：VIP（可留空）" maxLength={15} />
+          <Input placeholder="例如：VIP（可留空）" showCount count={{ max: 15, strategy: licenseKeyLength, exceedFormatter: clipLicenseKey }} />
         </Form.Item>
       </Col>
       <Col span={12}>
@@ -254,20 +252,27 @@ const CreateEditForm: React.FC<{
       <Form.Item
         label="自定义卡密"
         name="keyCode"
-        tooltip="留空自动生成16位；输入1-5位作为前缀自动补全；输入6-64位作为完整卡密"
-        rules={[
-          { pattern: /^[A-Z0-9]*$/, message: '只能包含大写字母和数字' },
-          { max: 64, message: '长度不能超过64位' },
-        ]}
+        extra="支持中文、字母、数字和常用符号，不支持空格或换行；英文字母自动转大写。"
+        rules={[{ validator: (_, value: string | undefined) => validateLicenseKey(value, 1, 64) }]}
       >
         <Input
-          placeholder="留空自动生成，或输入前缀/完整卡密（仅支持大写字母和数字）"
-          maxLength={64}
-          style={{ textTransform: 'uppercase' }}
-          onChange={(e) => form.setFieldValue('keyCode', e.target.value.toUpperCase())}
+          placeholder="留空自动生成，或输入前缀 / 完整卡密"
+          showCount
+          count={{ max: 64, strategy: licenseKeyLength, exceedFormatter: clipLicenseKey }}
+          onChange={(e) => form.setFieldValue('keyCode', e.target.value.replace(/[a-z]/g, letter => letter.toUpperCase()))}
         />
       </Form.Item>
     )}
+    {!editingLicense && <Form.Item noStyle shouldUpdate={(prev, cur) => prev.keyCode !== cur.keyCode}>
+      {({ getFieldValue }) => {
+        const length = licenseKeyLength(String(getFieldValue('keyCode') || ''));
+        return <p aria-live="polite" style={{ marginTop: -12, color: 'var(--text-secondary, #64748b)', fontSize: 13 }}>
+          {length === 0 ? '留空将自动生成 16 位卡密。' : length < 6
+            ? `当前输入作为前缀，生成后为 16 位卡密。`
+            : `将使用你输入的完整卡密（${length} 位）。`}
+        </p>;
+      }}
+    </Form.Item>}
 
     <Form.Item noStyle shouldUpdate={(prev, cur) => prev.keyType !== cur.keyType}>
       {({ getFieldValue }) => {
@@ -330,12 +335,12 @@ const CreateEditForm: React.FC<{
 
     <Row gutter={16}>
       <Col span={12}>
-        <Form.Item label="可使用时间段-开始" name="useTimeStart">
+        <Form.Item label="使用时段开始" name="useTimeStart">
           <TimePicker format="HH:mm:ss" style={{ width: '100%' }} />
         </Form.Item>
       </Col>
       <Col span={12}>
-        <Form.Item label="可使用时间段-结束" name="useTimeEnd">
+        <Form.Item label="使用时段结束" name="useTimeEnd">
           <TimePicker format="HH:mm:ss" style={{ width: '100%' }} />
         </Form.Item>
       </Col>
@@ -391,6 +396,8 @@ const LicenseManagementContent: React.FC = () => {
   const [batchUseTimeVisible, setBatchUseTimeVisible] = useState(false);
   const [importVisible, setImportVisible] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importAppId, setImportAppId] = useState<number>();
+  const [templateDownloading, setTemplateDownloading] = useState(false);
   const [importResult, setImportResult] = useState<LicenseImportResult | null>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [showAllColumns, setShowAllColumns] = useState(false);
@@ -1209,6 +1216,8 @@ const LicenseManagementContent: React.FC = () => {
 
   // 下载导入模板
   const handleDownloadTemplate = async () => {
+    if (templateDownloading) return;
+    setTemplateDownloading(true);
     try {
       const res = await downloadImportTemplate();
       const blob = new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -1221,21 +1230,33 @@ const LicenseManagementContent: React.FC = () => {
       message.success('模板下载成功');
     } catch {
       message.error('模板下载失败');
+    } finally {
+      setTemplateDownloading(false);
     }
   };
 
   // 导入卡密
   const handleImport = (file: File) => guardedMutation(async () => {
-    if (!filters.appId) {
-      message.warning('请先选择一个应用');
+    if (!importAppId) {
+      message.warning('请先选择导入应用');
+      return false;
+    }
+    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+      message.warning('请选择 .xlsx 格式的文件');
+      return false;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      message.warning('导入文件不能超过 10 MB');
       return false;
     }
     setImporting(true);
     setImportResult(null);
     try {
-      const res = await importLicenses(file, filters.appId);
+      const res = await importLicenses(file, importAppId);
       setImportResult(res.data);
-      if (res.data.failCount === 0) {
+      if (res.data.totalRows === 0) {
+        message.warning('文件中没有可导入的数据，请填写“导入数据”页');
+      } else if (res.data.failCount === 0) {
         message.success(`导入成功: ${res.data.successCount} 条`);
       } else {
         message.warning(`导入完成: 成功 ${res.data.successCount} 条，失败 ${res.data.failCount} 条`);
@@ -1779,7 +1800,7 @@ const LicenseManagementContent: React.FC = () => {
       <ListHeading title="卡密管理" total={pagination.total}>
         <Dropdown trigger={['click']} menu={{ items: [
           { key: 'refresh', label: '刷新', icon: <ReloadOutlined />, onClick: () => fetchLicenses(pagination.current, pagination.pageSize, filters) },
-          { key: 'import', label: '导入卡密', icon: <ImportOutlined />, onClick: () => { setImportVisible(true); setImportResult(null); } },
+          { key: 'import', label: '导入卡密', icon: <ImportOutlined />, onClick: () => { setImportAppId(filters.appId); setImportVisible(true); setImportResult(null); } },
           { key: 'export', label: '导出卡密', icon: <ExportOutlined />, onClick: handleExport },
         ] }}><Button type="text" aria-label="更多操作" icon={<MoreOutlined />} disabled={mutationPending}>{!isMobile && '更多'}</Button></Dropdown>
         <Dropdown trigger={['click']} menu={{ items: [
@@ -2377,108 +2398,17 @@ const LicenseManagementContent: React.FC = () => {
 
       {/* 导入卡密弹窗 */}
       {isMobile ? (
-        <M5BottomSheet
-          open={importVisible}
-          onClose={() => { if (mutationLock.current) return; (() => { setImportVisible(false); setImportResult(null); })(); }}
-          title="导入卡密"
-          closeText="关闭"
-          maxHeight="90vh"
-        >
-          <div style={{ marginBottom: 16 }}>
-            <Space direction="vertical" style={{ width: '100%' }}>
-              <Text type="secondary">
-                导入将使用当前筛选的应用（{filters.appId ? applications.find(a => a.id === filters.appId)?.appName || 'ID: ' + filters.appId : '请先选择应用'}）。
-                请先下载模板，填写后上传 .xlsx 文件。
-              </Text>
-              <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate} disabled={mutationPending}>下载导入模板</Button>
-            </Space>
-          </div>
-          <Upload.Dragger
-            accept=".xlsx"
-            showUploadList={false}
-            beforeUpload={(file) => { handleImport(file); return false; }}
-            disabled={importing}
-          >
-            <p className="ant-upload-drag-icon"><UploadOutlined /></p>
-            <p className="ant-upload-text">点击或拖拽 .xlsx 文件到此处导入</p>
-            <p className="ant-upload-hint">卡密码必须在当前应用下唯一，重复的行将跳过</p>
-          </Upload.Dragger>
-          {importResult && (
-            <div style={{ marginTop: 16 }}>
-              <Card size="small" title="导入结果">
-                <Space direction="vertical" style={{ width: '100%' }}>
-                  <Row gutter={16}>
-                    <Col span={8}><Text>总行数：</Text><Text strong>{importResult.totalRows}</Text></Col>
-                    <Col span={8}><Text>成功：</Text><Text strong type="success">{importResult.successCount}</Text></Col>
-                    <Col span={8}><Text>失败：</Text><Text strong type={importResult.failCount > 0 ? 'danger' : undefined}>{importResult.failCount}</Text></Col>
-                  </Row>
-                  {importResult.failItems.length > 0 && (
-                    <div style={{ maxHeight: 200, overflow: 'auto' }}>
-                      <Table size="small" dataSource={importResult.failItems} rowKey="rowNumber" pagination={false}
-                        columns={[
-                          { title: '行号', dataIndex: 'rowNumber', width: 60 },
-                          { title: '卡密', dataIndex: 'keyCode', width: 180 },
-                          { title: '失败原因', dataIndex: 'reason' },
-                        ]}
-                      />
-                    </div>
-                  )}
-                </Space>
-              </Card>
-            </div>
-          )}
+        <M5BottomSheet open={importVisible} title="导入卡密" closeText="关闭" maxHeight="90vh"
+          onClose={() => { if (!mutationLock.current) { setImportVisible(false); setImportResult(null); } }}>
+          <LicenseImportPanel applications={applications} appId={importAppId} onAppChange={id => { setImportAppId(id); setImportResult(null); }}
+            pending={mutationPending || importing} downloading={templateDownloading} onDownload={handleDownloadTemplate} onImport={handleImport} result={importResult} />
         </M5BottomSheet>
       ) : (
-        <Modal
-          title="导入卡密"
-          open={importVisible}
-          onCancel={() => { if (mutationLock.current) return; (() => { setImportVisible(false); setImportResult(null); })(); }}
-          footer={null}
-          width={600} keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
-        >
-          <div style={{ marginBottom: 16 }}>
-            <Space direction="vertical" style={{ width: '100%' }}>
-              <Text type="secondary">
-                导入将使用当前筛选的应用（{filters.appId ? applications.find(a => a.id === filters.appId)?.appName || 'ID: ' + filters.appId : '请先选择应用'}）。
-                请先下载模板，填写后上传 .xlsx 文件。
-              </Text>
-              <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate} disabled={mutationPending}>下载导入模板</Button>
-            </Space>
-          </div>
-          <Upload.Dragger
-            accept=".xlsx"
-            showUploadList={false}
-            beforeUpload={(file) => { handleImport(file); return false; }}
-            disabled={importing}
-          >
-            <p className="ant-upload-drag-icon"><UploadOutlined /></p>
-            <p className="ant-upload-text">点击或拖拽 .xlsx 文件到此处导入</p>
-            <p className="ant-upload-hint">卡密码必须在当前应用下唯一，重复的行将跳过</p>
-          </Upload.Dragger>
-          {importResult && (
-            <div style={{ marginTop: 16 }}>
-              <Card size="small" title="导入结果">
-                <Space direction="vertical" style={{ width: '100%' }}>
-                  <Row gutter={16}>
-                    <Col span={8}><Text>总行数：</Text><Text strong>{importResult.totalRows}</Text></Col>
-                    <Col span={8}><Text>成功：</Text><Text strong type="success">{importResult.successCount}</Text></Col>
-                    <Col span={8}><Text>失败：</Text><Text strong type={importResult.failCount > 0 ? 'danger' : undefined}>{importResult.failCount}</Text></Col>
-                  </Row>
-                  {importResult.failItems.length > 0 && (
-                    <div style={{ maxHeight: 200, overflow: 'auto' }}>
-                      <Table size="small" dataSource={importResult.failItems} rowKey="rowNumber" pagination={false}
-                        columns={[
-                          { title: '行号', dataIndex: 'rowNumber', width: 60 },
-                          { title: '卡密', dataIndex: 'keyCode', width: 180 },
-                          { title: '失败原因', dataIndex: 'reason' },
-                        ]}
-                      />
-                    </div>
-                  )}
-                </Space>
-              </Card>
-            </div>
-          )}
+        <Modal title="导入卡密" open={importVisible} footer={null} width={680}
+          onCancel={() => { if (!mutationLock.current) { setImportVisible(false); setImportResult(null); } }}
+          keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending}>
+          <LicenseImportPanel applications={applications} appId={importAppId} onAppChange={id => { setImportAppId(id); setImportResult(null); }}
+            pending={mutationPending || importing} downloading={templateDownloading} onDownload={handleDownloadTemplate} onImport={handleImport} result={importResult} />
         </Modal>
       )}
     </section>

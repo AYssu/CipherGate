@@ -55,6 +55,7 @@ test('trend fits its container after sidebar and viewport changes', async ({ pag
   }
   await checkFit();
   if (!isMobile) {
+    expect(await page.locator('.workspace-nav').evaluate(node => getComputedStyle(node, '::-webkit-scrollbar').width)).toBe('5px');
     await page.getByRole('button', { name: '收起导航' }).click();
     await expect(page.locator('.workspace-nav')).toHaveCSS('width', '80px');
     await page.getByRole('button', { name: '展开导航' }).click();
@@ -63,4 +64,24 @@ test('trend fits its container after sidebar and viewport changes', async ({ pag
   }
   await page.setViewportSize({ width: 320, height: 740 });
   await checkFit();
+});
+
+test('login records identify the account and email on desktop and mobile without exposing card secrets', async ({ page }, info) => {
+  await page.route('**/api/dashboard/access/recent?**', route => route.fulfill({ json: { success: true, code: 200, data: rows([
+    { id: 1, appId: 40, appName: 'FastScan V3', identityType: 'USER', identityId: 'user_1497', userId: 1497,
+      username: '张三的账号', email: 'customer@example.test', deviceHash: '9662a0a43ea3abcdef', clientIp: '192.0.2.10', createdAt: '2026-12-17T14:29:40' },
+    { id: 2, appId: 40, appName: 'FastScan V3', identityType: 'USER', identityId: 'user_1250', userId: 1250,
+      username: null, email: null, clientIp: '192.0.2.11', createdAt: '2026-12-17T14:29:30' },
+  ]) } }));
+  await page.goto('/dashboard');
+  await expect(page.getByText('张三的账号', { exact: true })).toBeVisible();
+  await expect(page.getByText('customer@example.test', { exact: true })).toBeVisible();
+  await expect(page.getByText('账号信息已不可用', { exact: true })).toBeVisible();
+  await expect(page.getByText('用户 ID：1250', { exact: true })).toBeVisible();
+  const refresh = page.getByRole('button', { name: '刷新登录记录', exact: true });
+  await expect(refresh).toHaveClass(/ant-btn-text/);
+  await expect(refresh).toHaveText('');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByText('近 7 天成功登录记录', { exact: true }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('login-record-accounts.png') });
 });

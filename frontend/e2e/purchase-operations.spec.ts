@@ -48,6 +48,59 @@ async function mockShop(page: Page, handle?: (route: Route, path: string) => Pro
 const productCard = (page: Page) => page.getByRole('button', { name: /^用户扩容包/ });
 const buy = (page: Page) => page.getByRole('button', { name: /确认购买/ });
 const row = (page: Page, orderNo: string) => page.getByRole('row').filter({ has: page.getByText(orderNo, { exact: true }) });
+
+const shopLevels = [2, 3, 4].map((value, index) => ({ id: value, level: value, levelName: ['白银会员', '金牌会员', '钻石会员'][index],
+  status: 1, durationDays: 30, appQuota: value * 10, licenseQuota: value === 4 ? -1 : 2000, userRegisterQuota: value * 1000,
+  trafficQuota: value * 1024 ** 3, price: value * 10, description: '', sortOrder: value }));
+async function memberShop(page: Page, expires: string | null, lifetime = false) {
+  return mockShop(page, async (route, path) => {
+    let data: unknown;
+    if (path === '/user/membership/info') data = { ...membership, levelId: 3, memberExpiresAt: expires };
+    else if (path === '/membership/levels/public') data = shopLevels.map(item => lifetime ? { ...item, durationDays: 0 } : item);
+    else if (path === '/quota-products/public') data = shopLevels.map(item => ({ ...product, id: item.id + 20, productType: 'MEMBERSHIP',
+      quotaValue: item.id, productName: item.levelName, description: '', price: item.level * 1000 }));
+    else return false;
+    await route.fulfill({ json: envelope(data) }); return true;
+  });
+}
+test('membership cards explain real entitlements and prevent an active member from choosing a lower tier', async ({ page }, info) => {
+  const calls = await memberShop(page, '2035-01-01T00:00:00');
+  await page.goto('/user/balance?type=MEMBERSHIP');
+  const lower = page.getByRole('button', { name: /^白银会员/ });
+  const current = page.getByRole('button', { name: /^金牌会员/ });
+  const higher = page.getByRole('button', { name: /^钻石会员/ });
+  await expect(lower).toBeDisabled();
+  await expect(lower).toContainText('已享有更高等级');
+  await expect(current).toBeEnabled();
+  await expect(current).toContainText('2,000 张');
+  await expect(current).toContainText('3,000 位');
+  await expect(current).toContainText('3 GB');
+  await expect(current).toContainText('续费当前会员');
+  await higher.click();
+  const summary = page.locator('.membership-benefits-summary');
+  await expect(summary).toContainText('应用额度');
+  await expect(summary).toContainText('40 个');
+  await expect(summary).toContainText('卡密额度');
+  await expect(summary).toContainText('不限');
+  await expect(summary).toContainText('4,000 位');
+  await expect(summary).toContainText('4 GB');
+  await expect(page.getByRole('button', { name: '确认购买 · ¥40.00', exact: true })).toBeEnabled();
+  expect(calls.filter(call => call.path === '/payment/create')).toHaveLength(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath('membership-entitlements.png'), fullPage: true });
+});
+test('expired membership may choose a new tier but lifetime membership cannot be purchased again', async ({ page }) => {
+  await memberShop(page, '2020-01-01T00:00:00');
+  await page.goto('/user/balance?type=MEMBERSHIP');
+  await expect(page.getByRole('button', { name: /^白银会员/ })).toBeEnabled();
+  await page.unrouteAll({ behavior: 'wait' });
+  await memberShop(page, null, true);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /^金牌会员/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^金牌会员/ })).toContainText('当前会员长期有效');
+  await expect(page.getByRole('button', { name: /^白银会员/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /^钻石会员/ })).toBeEnabled();
+});
 async function adminAction(page: Page, mobile: boolean, orderNo: string, label: string) {
   if (mobile) {
     await page.getByRole('button', { name: `订单 ${orderNo} 的更多操作`, exact: true }).click();

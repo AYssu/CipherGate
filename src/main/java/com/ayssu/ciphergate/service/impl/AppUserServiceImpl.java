@@ -597,10 +597,10 @@ public class AppUserServiceImpl implements AppUserService {
         Page<AppUserBinding> result = IdPageQuery.select(appUserBindingMapper, page, wrapper,
                 AppUserBinding::getId, AppUserBinding::getCreatedAt);
         
-        // 填充用户名和卡密码信息
+        // 填充用户名和卡密信息
         result.getRecords().forEach(binding -> {
             binding.setUsername(appUser.getUsername());
-            // 这里可以根据需要填充更多关联信息，比如卡密码等
+            // 这里可以根据需要填充更多关联信息，比如卡密等
         });
         
         return result;

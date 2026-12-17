@@ -100,7 +100,7 @@ export default function UserOrderPage() {
   return <div className="workspace-collection"><Card>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
       <Title level={1} className="collection-title">我的订单</Title>
-      <Button icon={<ReloadOutlined />} size={isMobile ? 'small' : 'middle'} onClick={refresh} loading={loading} disabled={busyOrder !== null || checking}>刷新</Button>
+      <Button icon={<ReloadOutlined />} size={isMobile ? 'small' : 'middle'} onClick={refresh} loading={loading} disabled={busyOrder !== null || checking} type="text" aria-label="刷新" title="刷新" />
     </div>
     <Space style={{ marginBottom: 16 }}><Text>每页显示</Text><Select aria-label="每页订单数" value={size}
       options={[10, 20, 50, 100].map(value => ({ value, label: `${value} 条` }))}

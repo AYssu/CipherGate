@@ -152,7 +152,7 @@ export default function UserTicketPage() {
   ];
   return <div className="workspace-collection"><Card>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-      <Title level={1} className="collection-title">我的工单</Title><Space><Button icon={<ReloadOutlined />} loading={loading} onClick={refresh}>刷新</Button>
+      <Title level={1} className="collection-title">我的工单</Title><Space><Button icon={<ReloadOutlined />} loading={loading} onClick={refresh} type="text" aria-label="刷新" title="刷新" />
         <Button type="primary" icon={<PlusOutlined />} disabled={busy} onClick={() => { setCreateError(''); setCreateVisible(true); }}>创建工单</Button></Space>
     </div>
     {listError && <Alert type="error" showIcon message="工单加载失败" description={`${listError}。已显示的数据可能不是最新的。`} action={<Button onClick={refresh}>重新加载</Button>} style={{ marginBottom: 12 }} />}

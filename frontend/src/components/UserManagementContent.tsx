@@ -327,14 +327,10 @@ const UserManagementContent: React.FC = () => {
               用户管理
             </Text>
           </div>
-          <Button
-            icon={<ReloadOutlined />}
+          <Button icon={<ReloadOutlined />}
             onClick={fetchUsers}
             loading={loading}
-            size={isMobile ? 'small' : 'middle'}
-          >
-            {!isMobile && '刷新'}
-          </Button>
+            size={isMobile ? 'small' : 'middle'} type="text" aria-label="刷新" title="刷新" />
         </div>
 
         {/* 搜索框 */}

@@ -471,7 +471,7 @@ const ThirdPartyCredentialManagementContent: React.FC = () => {
   return (
     <section className="list-workspace">
       <ListHeading title="三方凭证" total={loadError ? undefined : pagination.total}>
-        <Button aria-label="刷新" title="刷新" icon={<ReloadOutlined />} disabled={loading} onClick={() => fetchData()} />
+        <Button aria-label="刷新" title="刷新" icon={<ReloadOutlined />} disabled={loading} onClick={() => fetchData()} type="text" />
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新增凭证</Button>
       </ListHeading>
       <ListSearch placeholder="搜索凭证名称" value={nameInput} onChange={setNameInput} onSearch={applyNameSearch}

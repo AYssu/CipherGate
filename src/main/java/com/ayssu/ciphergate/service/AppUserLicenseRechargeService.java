@@ -1,5 +1,6 @@
 package com.ayssu.ciphergate.service;
 
+import com.ayssu.ciphergate.util.LicenseKeyCodePolicy;
 import com.ayssu.ciphergate.dto.AppUserLicenseRechargeRequest;
 import com.ayssu.ciphergate.dto.AppUserLicenseRechargeResponse;
 import com.ayssu.ciphergate.entity.*;
@@ -30,7 +31,7 @@ public class AppUserLicenseRechargeService {
     public AppUserLicenseRechargeResponse redeem(AppUserLicenseRechargeRequest request, String ip) {
         if (request == null || request.getAppId() == null || request.getAppId() <= 0
                 || !StringUtils.hasText(request.getEmail()) || !StringUtils.hasText(request.getKeyCode())
-                || request.getEmail().length() > 100 || request.getKeyCode().length() > 100) {
+                || request.getEmail().length() > 100 || request.getKeyCode().length() > 128) {
             throw new IllegalArgumentException("请填写有效的应用、邮箱和卡密");
         }
         Application app = applicationMapper.selectById(request.getAppId());
@@ -38,7 +39,7 @@ public class AppUserLicenseRechargeService {
                 || (app.getStatus() != null && app.getStatus() != 1)) {
             throw new IllegalArgumentException("应用不存在或已停用");
         }
-        String code = request.getKeyCode().trim().toUpperCase(Locale.ROOT);
+        String code = LicenseKeyCodePolicy.forLookup(request.getKeyCode());
         // Card login takes the same row lock: activation and redemption cannot both win.
         LicenseKey key = licenseKeyMapper.selectOne(new LambdaQueryWrapper<LicenseKey>()
                 .eq(LicenseKey::getAppId, app.getId()).eq(LicenseKey::getKeyCode, code)
@@ -77,8 +78,7 @@ public class AppUserLicenseRechargeService {
         if ("CUSTOM".equals(unit)) throw new IllegalArgumentException("自定义时长卡必须设置时长单位");
         LocalDateTime after = com.ayssu.ciphergate.util.PermanentMembershipPolicy.cap(addDuration(base, amount, unit));
         if (after.getYear() > 9999) throw new IllegalArgumentException("充值后会员到期时间超出范围");
-        String masked = code.length() <= 8 ? code.substring(0, Math.min(2, code.length())) + "****"
-                : code.substring(0, 4) + "****" + code.substring(code.length() - 4);
+        String masked = LicenseKeyCodePolicy.mask(code);
         AppUserLicenseRecharge row = new AppUserLicenseRecharge();
         row.setLicenseKeyId(key.getId()); row.setAppId(app.getId()); row.setAppUserId(user.getId());
         row.setKeyCodeMasked(masked); row.setDurationValue(amount); row.setDurationUnit(unit);

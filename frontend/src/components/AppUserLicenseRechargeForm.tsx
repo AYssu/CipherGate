@@ -1,3 +1,4 @@
+import { validateLicenseKey, licenseKeyLength, clipLicenseKey } from '../utils/licenseKeyCode';
 import { getErrorMessage } from '../services/apiResponse';
 import { useState } from 'react';
 import { Alert, Button, Form, Input, Modal, Typography } from 'antd';
@@ -49,8 +50,8 @@ export default function AppUserLicenseRechargeForm({ appId, onSuccess }: Props) 
         ]}>
           <Input type="email" autoComplete="email" placeholder="请输入本应用的注册邮箱" disabled={!appId || submitting} />
         </Form.Item>
-        <Form.Item name="keyCode" label="充值卡密" rules={[{ required: true, whitespace: true, message: '请输入卡密' }, { max: 100, message: '卡密过长' }]}>
-          <Input.Password autoComplete="off" placeholder="请输入充值卡密" disabled={!appId || submitting} />
+        <Form.Item name="keyCode" label="充值卡密" rules={[{ required: true, whitespace: true, message: '请输入卡密' }, { validator: (_, value: string | undefined) => validateLicenseKey(value, 1) }]}>
+          <Input.Password count={{ max: 64, strategy: licenseKeyLength, exceedFormatter: clipLicenseKey }} autoComplete="off" placeholder="请输入充值卡密" disabled={!appId || submitting} />
         </Form.Item>
         <Button type="primary" htmlType="submit" block icon={<CreditCardOutlined />} loading={submitting} disabled={!appId || pending !== null}>
           兑换充值

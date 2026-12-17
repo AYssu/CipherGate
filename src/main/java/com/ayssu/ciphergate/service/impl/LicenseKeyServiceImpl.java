@@ -31,6 +31,7 @@ import com.ayssu.ciphergate.service.GeoIpService;
 import com.ayssu.ciphergate.service.LicenseKeyService;
 import com.ayssu.ciphergate.service.UserMembershipService;
 import com.ayssu.ciphergate.util.SecurityUtils;
+import com.ayssu.ciphergate.util.LicenseKeyCodePolicy;
 import cn.hutool.poi.excel.ExcelUtil;
 import cn.hutool.poi.excel.ExcelWriter;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -163,21 +164,13 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         LicenseKey licenseKey = new LicenseKey();
         BeanUtils.copyProperties(dto, licenseKey);
         
-        // 生成或验证卡密码
+        // 生成或验证卡密
         String keyCode;
         if (StringUtils.hasText(dto.getKeyCode())) {
-            String input = dto.getKeyCode().trim().toUpperCase();
+            String input = LicenseKeyCodePolicy.normalize(dto.getKeyCode());
             
-            // 验证格式（只允许字母和数字）
-            if (!input.matches("^[A-Z0-9]+$")) {
-                throw new RuntimeException("卡密格式不正确，只能包含字母和数字");
-            }
-            
-            if (input.length() >= 6) {
-                // 长度>=6，直接使用
-                if (input.length() > 64) {
-                    throw new RuntimeException("卡密长度不能超过64位");
-                }
+            LicenseKeyCodePolicy.require(input, 1, LicenseKeyCodePolicy.MAX_LENGTH);
+            if (LicenseKeyCodePolicy.length(input) >= 6) {
                 keyCode = input;
                 
                 // 检查在当前应用下是否重复
@@ -187,7 +180,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
             } else {
                 // 长度<6，作为前缀，后面自动生成
                 String prefix = input;
-                int remainingLength = 16 - prefix.length(); // 总长度16位
+                int remainingLength = 16 - LicenseKeyCodePolicy.length(prefix); // 总长度16位
                 
                 // 生成唯一卡密（带前缀）
                 do {
@@ -297,13 +290,8 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         final int totalLength = 16;
         String prefix = null;
         if (StringUtils.hasText(dto.getKeyPrefix())) {
-            prefix = dto.getKeyPrefix().trim().toUpperCase();
-            if (!prefix.matches("^[A-Z0-9]+$")) {
-                throw new RuntimeException("卡密前缀格式不正确，只能包含字母和数字");
-            }
-            if (prefix.length() >= totalLength) {
-                throw new RuntimeException("卡密前缀长度必须小于" + totalLength + "位");
-            }
+            prefix = LicenseKeyCodePolicy.normalize(dto.getKeyPrefix());
+            LicenseKeyCodePolicy.require(prefix, 1, totalLength - 1);
         }
 
         // 批量生成卡密
@@ -320,7 +308,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
             String keyCode;
             do {
                 if (StringUtils.hasText(prefix)) {
-                    keyCode = prefix + generateRandomSuffix(totalLength - prefix.length());
+                    keyCode = prefix + generateRandomSuffix(totalLength - LicenseKeyCodePolicy.length(prefix));
                 } else {
                     keyCode = generateKeyCode();
                 }
@@ -590,7 +578,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         ExcelWriter writer = ExcelUtil.getWriter(true);
         try {
             writer.writeHeadRow(List.of(
-                    "卡密码", "应用", "类型", "状态", "绑定设备", "绑定IP",
+                    "卡密", "应用", "类型", "状态", "绑定设备", "绑定IP",
                     "使用次数", "解绑次数", "到期时间", "创建时间"));
             for (LicenseKey k : list) {
                 fillRelatedInfo(k);
@@ -622,24 +610,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
 
     @Override
     public byte[] generateImportTemplate() {
-        ExcelWriter writer = ExcelUtil.getWriter(true);
-        try {
-            writer.writeHeadRow(List.of(
-                    "卡密码", "应用", "类型", "状态", "绑定设备", "绑定IP",
-                    "使用次数", "解绑次数", "到期时间", "创建时间"));
-            writer.writeRow(List.of(
-                    "ABCDEF1234567890", "我的应用", "天卡", "", "", "", "", "", "", ""));
-            writer.writeRow(List.of(
-                    "GHIJKL1234567890", "我的应用", "月卡", "", "", "", "", "", "", ""));
-            writer.writeRow(List.of(
-                    "MNOPQR1234567890", "我的应用", "1x年卡", "", "", "", "", "", "", ""));
-            autoSizeExportColumns(writer, 10);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            writer.flush(out, true);
-            return out.toByteArray();
-        } finally {
-            writer.close();
-        }
+        return com.ayssu.ciphergate.util.LicenseImportTemplate.generate();
     }
 
     @Override
@@ -665,175 +636,161 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
 
         cn.hutool.poi.excel.ExcelReader reader = cn.hutool.poi.excel.ExcelUtil.getReader(
                 new java.io.ByteArrayInputStream(excelBytes));
-        Sheet sheet = reader.getSheet();
-        int lastRow = sheet.getLastRowNum();
-        if (lastRow > 50_000) {
-            throw new RuntimeException("单次最多导入 50000 行");
-        }
-
-        Set<String> batchKeyCodes = new LinkedHashSet<>();
-        List<LicenseKey> validRows = new ArrayList<>();
-        int processedRows = 0;
-        for (int i = 1; i <= lastRow; i++) {
-            if (isLicenseImportRowBlank(sheet, i)) {
-                continue;
+        try {
+            Sheet sheet = reader.getSheet();
+            int lastRow = sheet.getLastRowNum();
+            if (lastRow > 50_000) {
+                throw new RuntimeException("单次最多导入 50000 行");
             }
-            processedRows++;
-            int rowNum = i + 1;
-            try {
-                String keyCode = getCellStringValue(sheet, i, 0);
-                if (!StringUtils.hasText(keyCode)) {
-                    failItems.add(new LicenseImportResult.FailItem(rowNum, "", "卡密码为空"));
+
+            Set<String> batchKeyCodes = new LinkedHashSet<>();
+            List<LicenseKey> validRows = new ArrayList<>();
+            int processedRows = 0;
+            for (int i = 1; i <= lastRow; i++) {
+                if (isLicenseImportRowBlank(sheet, i)) {
                     continue;
                 }
-                keyCode = keyCode.trim().toUpperCase();
-
-                if (isKeyCodeExistsGlobal(keyCode)) {
-                    if (licenseKeyMapper.countByKeyCodeDeleted(keyCode) > 0) {
-                        failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "系统中已存在该卡密码（已删除），无法创建"));
-                    } else {
-                        failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "卡密码已存在"));
+                processedRows++;
+                int rowNum = i + 1;
+                try {
+                    for (var cell : sheet.getRow(i)) {
+                        if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.FORMULA) {
+                            throw new IllegalArgumentException("不支持公式单元格，请将卡密及其他内容粘贴为文本");
+                        }
                     }
-                    continue;
-                }
-                if (batchKeyCodes.contains(keyCode)) {
-                    failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "文件中卡密码重复"));
-                    continue;
-                }
-
-                String typeStr = getCellStringValue(sheet, i, 2);
-                String[] parsed = parseKeyTypeFromLabel(typeStr);
-                if (parsed == null) {
-                    failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "类型格式不正确: " + typeStr));
-                    continue;
-                }
-
-                LicenseKey lk = new LicenseKey();
-                lk.setAppId(appId);
-                lk.setOwnerId(operatorId);
-                if (importingAgent != null) lk.setAgentId(importingAgent.getId());
-                lk.setKeyCode(keyCode);
-                lk.setKeyType(parsed[0]);
-                if (parsed[1] != null) lk.setDurationValue(Integer.parseInt(parsed[1]));
-                if (parsed[2] != null) lk.setDurationUnit(parsed[2]);
-                lk.setSource("IMPORT");
-                lk.setStatus(1);
-                lk.setUseCount(0);
-                lk.setUnbindCount(0);
-                lk.setUseLimit(0);
-                lk.setUnbindLimit(0);
-                lk.setDeviceCheckEnabled(true);
-                lk.setIpCheckEnabled(false);
-                lk.setIsOnline(false);
-                lk.setHeartbeatInterval(60);
-
-                String bindDevice = getCellStringValue(sheet, i, 4);
-                if (StringUtils.hasText(bindDevice) && !"-".equals(bindDevice.trim())) {
-                    lk.setBindDeviceId(bindDevice.trim());
-                }
-                String bindIp = getCellStringValue(sheet, i, 5);
-                if (StringUtils.hasText(bindIp) && !"-".equals(bindIp.trim())) {
-                    lk.setBindIp(bindIp.trim());
-                }
-
-                String useLimitStr = getCellStringValue(sheet, i, 6);
-                if (StringUtils.hasText(useLimitStr) && !useLimitStr.contains("不限")) {
-                    String[] parts = useLimitStr.split("/");
-                    if (parts.length != 2) {
-                        failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "使用次数格式不正确: " + useLimitStr));
+                    String keyCode = getCellStringValue(sheet, i, 0);
+                    if (!StringUtils.hasText(keyCode)) {
+                        failItems.add(new LicenseImportResult.FailItem(rowNum, "", "卡密为空"));
                         continue;
                     }
-                    try {
-                        lk.setUseLimit(Integer.parseInt(parts[1].trim()));
-                    } catch (Exception e) {
-                        failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "使用次数必须是数字: " + useLimitStr));
+                    keyCode = LicenseKeyCodePolicy.require(LicenseKeyCodePolicy.normalize(keyCode), 6, LicenseKeyCodePolicy.MAX_LENGTH);
+
+                    if (isKeyCodeExistsGlobal(keyCode)) {
+                        if (licenseKeyMapper.countByKeyCodeDeleted(keyCode) > 0) {
+                            failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "系统中已存在该卡密（已删除），无法创建"));
+                        } else {
+                            failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "卡密已存在"));
+                        }
                         continue;
                     }
+                    if (batchKeyCodes.contains(keyCode)) {
+                        failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "文件中卡密重复"));
+                        continue;
+                    }
+
+                    String typeStr = getCellStringValue(sheet, i, 2);
+                    String[] parsed = parseKeyTypeFromLabel(typeStr);
+                    if (parsed == null) {
+                        failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "类型格式不正确: " + typeStr));
+                        continue;
+                    }
+
+                    if ((parsed[1] != null && Integer.parseInt(parsed[1]) <= 0)
+                            || ("CUSTOM".equals(parsed[0]) && (parsed[1] == null || parsed[2] == null))) {
+                        failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "类型请填写正数时长，例如 3天卡、72小时"));
+                        continue;
+                    }
+
+                    LicenseKey lk = new LicenseKey();
+                    lk.setAppId(appId);
+                    lk.setOwnerId(operatorId);
+                    if (importingAgent != null) lk.setAgentId(importingAgent.getId());
+                    lk.setKeyCode(keyCode);
+                    lk.setKeyType(parsed[0]);
+                    if (parsed[1] != null) lk.setDurationValue(Integer.parseInt(parsed[1]));
+                    if (parsed[2] != null) lk.setDurationUnit(parsed[2]);
+                    lk.setSource("IMPORT");
+                    lk.setStatus(1);
+                    lk.setUseCount(0);
+                    lk.setUnbindCount(0);
+                    lk.setUseLimit(0);
+                    lk.setUnbindLimit(0);
+                    lk.setDeviceCheckEnabled(true);
+                    lk.setIpCheckEnabled(false);
+                    lk.setIsOnline(false);
+                    lk.setHeartbeatInterval(60);
+
+                    String bindDevice = getCellStringValue(sheet, i, 4);
+                    if (StringUtils.hasText(bindDevice) && !"-".equals(bindDevice.trim())) {
+                        lk.setBindDeviceId(bindDevice.trim());
+                    }
+                    String bindIp = getCellStringValue(sheet, i, 5);
+                    if (StringUtils.hasText(bindIp) && !"-".equals(bindIp.trim())) {
+                        lk.setBindIp(bindIp.trim());
+                    }
+
+                    lk.setUseLimit(parseImportLimit(getCellStringValue(sheet, i, 6), "使用次数限制"));
+                    lk.setUnbindLimit(parseImportLimit(getCellStringValue(sheet, i, 7), "解绑次数限制"));
+
+                    String expiresStr = getCellStringValue(sheet, i, 8);
+                    if (StringUtils.hasText(expiresStr)) {
+                        try {
+                            lk.setExpiresAt(com.ayssu.ciphergate.util.PermanentMembershipPolicy.cap(LocalDateTime.parse(expiresStr.trim(), DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))));
+                        } catch (Exception e) {
+                            failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "到期时间格式必须为 yyyy-MM-dd HH:mm:ss: " + expiresStr));
+                            continue;
+                        }
+                    }
+
+                    ensurePresetDurationUnitStored(lk);
+                    LocalDateTime now = LocalDateTime.now();
+                    lk.setCreatedAt(now);
+                    lk.setUpdatedAt(now);
+
+                    validRows.add(lk);
+                    batchKeyCodes.add(keyCode);
+                } catch (Exception e) {
+                    failItems.add(new LicenseImportResult.FailItem(rowNum, "", "处理异常: " + e.getMessage()));
                 }
-
-                String unbindLimitStr = getCellStringValue(sheet, i, 7);
-                if (StringUtils.hasText(unbindLimitStr) && !unbindLimitStr.contains("不限")) {
-                    String[] parts = unbindLimitStr.split("/");
-                    if (parts.length != 2) {
-                        failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "解绑次数格式不正确: " + unbindLimitStr));
-                        continue;
-                    }
-                    try {
-                        lk.setUnbindLimit(Integer.parseInt(parts[1].trim()));
-                    } catch (Exception e) {
-                        failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "解绑次数必须是数字: " + unbindLimitStr));
-                        continue;
-                    }
-                }
-
-                String expiresStr = getCellStringValue(sheet, i, 8);
-                if (StringUtils.hasText(expiresStr)) {
-                    try {
-                        lk.setExpiresAt(com.ayssu.ciphergate.util.PermanentMembershipPolicy.cap(LocalDateTime.parse(expiresStr.trim(), DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))));
-                    } catch (Exception e) {
-                        failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "到期时间格式必须为 yyyy-MM-dd HH:mm:ss: " + expiresStr));
-                        continue;
-                    }
-                }
-
-                ensurePresetDurationUnitStored(lk);
-                LocalDateTime now = LocalDateTime.now();
-                lk.setCreatedAt(now);
-                lk.setUpdatedAt(now);
-
-                if (!keyCode.matches("[A-Z0-9]{6,64}")) throw new IllegalArgumentException("卡密须为6-64位字母或数字");
-                validRows.add(lk);
-                batchKeyCodes.add(keyCode);
-            } catch (Exception e) {
-                failItems.add(new LicenseImportResult.FailItem(rowNum, "", "处理异常: " + e.getMessage()));
             }
-        }
 
-        reader.close();
-        if (!validRows.isEmpty()) {
-            // Check once under the membership lock, then keep inserts and consumption atomic.
-            if (!userMembershipService.checkLicenseQuota(quotaOwnerId, validRows.size())) throw new IllegalStateException("卡密额度不足，未导入任何卡密");
-            if (importingAgent != null) {
-                java.util.Map<String,Long> byType = validRows.stream().collect(java.util.stream.Collectors.groupingBy(LicenseKey::getKeyType, java.util.stream.Collectors.counting()));
-                for (var entry : new java.util.TreeMap<>(byType).entrySet()) agentAuthorizationService.consumeQuotaOrThrow(importingAgent.getId(), entry.getKey(), entry.getValue());
+            if (!validRows.isEmpty()) {
+                // Check once under the membership lock, then keep inserts and consumption atomic.
+                if (!userMembershipService.checkLicenseQuota(quotaOwnerId, validRows.size())) throw new IllegalStateException("卡密额度不足，未导入任何卡密");
+                if (importingAgent != null) {
+                    java.util.Map<String,Long> byType = validRows.stream().collect(java.util.stream.Collectors.groupingBy(LicenseKey::getKeyType, java.util.stream.Collectors.counting()));
+                    for (var entry : new java.util.TreeMap<>(byType).entrySet()) agentAuthorizationService.consumeQuotaOrThrow(importingAgent.getId(), entry.getKey(), entry.getValue());
+                }
+                for (LicenseKey key : validRows) if (licenseKeyMapper.insert(key) != 1) throw new IllegalStateException("导入保存失败，已回滚本次导入");
+                userMembershipService.consumeLicenseQuota(quotaOwnerId, validRows.size());
             }
-            for (LicenseKey key : validRows) if (licenseKeyMapper.insert(key) != 1) throw new IllegalStateException("导入保存失败，已回滚本次导入");
-            userMembershipService.consumeLicenseQuota(quotaOwnerId, validRows.size());
-        }
 
-        result.setTotalRows(processedRows);
-        result.setSuccessCount(batchKeyCodes.size());
-        result.setFailCount(failItems.size());
-        result.setFailItems(failItems);
+            result.setTotalRows(processedRows);
+            result.setSuccessCount(batchKeyCodes.size());
+            result.setFailCount(failItems.size());
+            result.setFailItems(failItems);
 
-        if (!batchKeyCodes.isEmpty()) {
-            LicenseBatch batch = new LicenseBatch();
-            batch.setAppId(appId);
-            batch.setCreatorId(operatorId);
-            batch.setBatchName("导入_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss")));
-            batch.setBatchCode(generateBatchCode());
-            batch.setKeyType("IMPORT");
-            batch.setTotalCount(batchKeyCodes.size());
-            batch.setUsedCount(0);
-            batch.setUseLimit(0);
-            batch.setUnbindLimit(0);
-            batch.setDeviceCheckEnabled(true);
-            batch.setIpCheckEnabled(false);
-            batch.setRemark("Excel导入");
-            batch.setCreatedAt(LocalDateTime.now());
-            if (licenseBatchMapper.insert(batch) != 1) throw new IllegalStateException("导入批次保存失败，已回滚本次导入");
+            if (!batchKeyCodes.isEmpty()) {
+                LicenseBatch batch = new LicenseBatch();
+                batch.setAppId(appId);
+                batch.setCreatorId(operatorId);
+                batch.setBatchName("导入_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss")));
+                batch.setBatchCode(generateBatchCode());
+                batch.setKeyType("IMPORT");
+                batch.setTotalCount(batchKeyCodes.size());
+                batch.setUsedCount(0);
+                batch.setUseLimit(0);
+                batch.setUnbindLimit(0);
+                batch.setDeviceCheckEnabled(true);
+                batch.setIpCheckEnabled(false);
+                batch.setRemark("Excel导入");
+                batch.setCreatedAt(LocalDateTime.now());
+                if (licenseBatchMapper.insert(batch) != 1) throw new IllegalStateException("导入批次保存失败，已回滚本次导入");
 
-            for (String kc : batchKeyCodes) {
-                LambdaUpdateWrapper<LicenseKey> uw = new LambdaUpdateWrapper<>();
-                uw.eq(LicenseKey::getKeyCode, kc)
-                        .eq(LicenseKey::getAppId, appId)
-                        .set(LicenseKey::getBatchId, batch.getId());
-                if (licenseKeyMapper.update(null, uw) != 1) throw new IllegalStateException("导入批次关联失败，已回滚本次导入");
+                for (String kc : batchKeyCodes) {
+                    LambdaUpdateWrapper<LicenseKey> uw = new LambdaUpdateWrapper<>();
+                    uw.eq(LicenseKey::getKeyCode, kc)
+                            .eq(LicenseKey::getAppId, appId)
+                            .set(LicenseKey::getBatchId, batch.getId());
+                    if (licenseKeyMapper.update(null, uw) != 1) throw new IllegalStateException("导入批次关联失败，已回滚本次导入");
+                }
             }
-        }
 
-        log.info("导入卡密完成: appId={}, 成功={}, 失败={}", appId, result.getSuccessCount(), result.getFailCount());
-        return result;
+            log.info("导入卡密完成: appId={}, 成功={}, 失败={}", appId, result.getSuccessCount(), result.getFailCount());
+            return result;
+        } finally {
+            reader.close();
+        }
     }
 
     private boolean isLicenseImportRowBlank(Sheet sheet, int row) {
@@ -850,13 +807,33 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     }
 
     private String getCellStringValue(Sheet sheet, int row, int col) {
+        var excelRow = sheet.getRow(row);
+        if (excelRow == null) return null;
+        var cell = excelRow.getCell(col);
+        if (cell == null) return null;
+        if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.FORMULA) {
+            // Keep it nonempty for row detection; the row validator rejects it before parsing.
+            return "=" + cell.getCellFormula();
+        }
+        if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC
+                && org.apache.poi.ss.usermodel.DateUtil.isCellDateFormatted(cell)) {
+            return cell.getLocalDateTimeCellValue().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        }
+        return new org.apache.poi.ss.usermodel.DataFormatter(java.util.Locale.ROOT).formatCellValue(cell);
+    }
+
+    private int parseImportLimit(String value, String field) {
+        if (!StringUtils.hasText(value)) return 0;
+        String normalized = value.trim();
+        String[] parts = normalized.split("/", -1);
+        if (parts.length > 2) throw new IllegalArgumentException(field + "请填写非负整数，例如 0、3，或旧格式 0 / 3");
+        String limit = parts[parts.length - 1].trim();
+        if ("不限".equals(limit)) return 0;
+        if (!limit.matches("[0-9]+")) throw new IllegalArgumentException(field + "请填写非负整数，0 表示不限");
         try {
-            var cell = sheet.getRow(row).getCell(col);
-            if (cell == null) return null;
-            cell.setCellType(org.apache.poi.ss.usermodel.CellType.STRING);
-            return cell.getStringCellValue();
-        } catch (Exception e) {
-            return null;
+            return Integer.parseInt(limit);
+        } catch (NumberFormatException error) {
+            throw new IllegalArgumentException(field + "超出范围，最大为 " + Integer.MAX_VALUE);
         }
     }
 
@@ -877,6 +854,9 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 if (upper.endsWith("天卡")) {
                     String num = cleanMultiplier(s.substring(0, s.length() - 2).trim());
                     yield new String[]{"DAY", num, null};
+                } else if (upper.endsWith("半年卡")) {
+                    String num = cleanMultiplier(s.substring(0, s.length() - 3).trim());
+                    yield new String[]{"HALF_YEAR", num, null};
                 } else if (upper.endsWith("周卡")) {
                     String num = cleanMultiplier(s.substring(0, s.length() - 2).trim());
                     yield new String[]{"WEEK", num, null};
@@ -886,9 +866,6 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 } else if (upper.endsWith("季卡")) {
                     String num = cleanMultiplier(s.substring(0, s.length() - 2).trim());
                     yield new String[]{"QUARTER", num, null};
-                } else if (upper.endsWith("半年卡")) {
-                    String num = cleanMultiplier(s.substring(0, s.length() - 3).trim());
-                    yield new String[]{"HALF_YEAR", num, null};
                 } else if (upper.endsWith("年卡")) {
                     String num = cleanMultiplier(s.substring(0, s.length() - 2).trim());
                     yield new String[]{"YEAR", num, null};
@@ -1025,14 +1002,11 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     }
 
     private static void autoSizeExportColumns(ExcelWriter writer, int columnCount) {
-        try {
-            Sheet sheet = writer.getSheet();
-            for (int i = 0; i < columnCount; i++) {
-                sheet.autoSizeColumn(i);
-            }
-        } catch (Exception ignored) {
-            // 部分环境下 autoSize 可能失败，不影响导出文件可用性
+        int[] widths = {38, 26, 20, 16, 30, 24, 20, 20, 26, 26};
+        for (int col = 0; col < columnCount; col++) {
+            writer.getSheet().setColumnWidth(col, widths[col] * 256);
         }
+        writer.getSheet().createFreezePane(1, 1);
     }
 
     private static String formatExportStatus(Integer status) {

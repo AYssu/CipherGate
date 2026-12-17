@@ -121,7 +121,7 @@ export default function AdminOrderPage() {
   return <div className="workspace-collection"><Card>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
       <Title level={1} className="collection-title">订单管理</Title>
-      <Button icon={<ReloadOutlined />} size="small" onClick={refresh} loading={loading} disabled={busy}>刷新</Button>
+      <Button icon={<ReloadOutlined />} size="small" onClick={refresh} loading={loading} disabled={busy} type="text" aria-label="刷新" title="刷新" />
     </div>
     <Space style={{ marginBottom: 16 }}><Text>每页显示</Text><Select aria-label="每页订单数" value={size}
       options={[10, 20, 50, 100].map(value => ({ value, label: `${value} 条` }))}

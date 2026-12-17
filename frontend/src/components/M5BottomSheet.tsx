@@ -8,8 +8,10 @@ interface ActiveSheet {
   restoreFocus: boolean;
 }
 const sheetStack: ActiveSheet[] = [];
+const sheetTransition = 'transform 0.35s cubic-bezier(0.32, 0.72, 0, 1)';
+const overlayTransition = 'opacity 0.35s cubic-bezier(0.32, 0.72, 0, 1)';
 let nextSheetLayer = 999;
-let bodyBeforeSheets: { overflow: string; touchAction: string } | null = null;
+let bodyBeforeSheets: { overflow: string } | null = null;
 const topSheet = () => sheetStack.findLast(sheet => sheet.open);
 const focusableSelector = 'a[href],button,input:not([type="hidden"]),select,textarea,[tabindex],[contenteditable="true"]';
 const visible = (element: HTMLElement) => !!element.getClientRects().length && getComputedStyle(element).visibility !== 'hidden';
@@ -33,7 +35,6 @@ const releaseSheet = (sheet: ActiveSheet) => {
   sheetStack.splice(index, 1);
   if (!sheetStack.length && bodyBeforeSheets) {
     document.body.style.overflow = bodyBeforeSheets.overflow;
-    document.body.style.touchAction = bodyBeforeSheets.touchAction;
     bodyBeforeSheets = null;
     nextSheetLayer = 999;
   }
@@ -112,7 +113,7 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
       }, 20);
       let active = activeSheetRef.current;
       if (!active && sheetRef.current) {
-        if (!sheetStack.length) bodyBeforeSheets = { overflow: document.body.style.overflow, touchAction: document.body.style.touchAction };
+        if (!sheetStack.length) bodyBeforeSheets = { overflow: document.body.style.overflow };
         const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         const opener = focused && focused !== document.body && !focused.closest('.ant-dropdown,.ant-select-dropdown,.ant-picker-dropdown')
           ? focused : lastTriggerRef.current;
@@ -127,7 +128,7 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
       }
       setLayer(nextSheetLayer++);
       document.body.style.overflow = 'hidden';
-      document.body.style.touchAction = 'none';
+      // Do not disable touch gestures on body: Select dropdowns are also portaled there.
       if (active) focusFirst(active);
     } else if (mounted) {
       const active = activeSheetRef.current;
@@ -215,42 +216,38 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
     }
   }, []);
 
-  const onTouchEnd = useCallback(() => {
+  const cancelDrag = useCallback(() => {
     if (!isDragging.current) return;
     isDragging.current = false;
-    const threshold = (sheetRef.current?.offsetHeight || 300) * 0.3;
-    if (currentY.current > threshold) {
-      // 拖拽超过阈值：关闭
-      onCloseRef.current();
-    } else {
-      // 回弹动画
-      if (sheetRef.current) {
-        sheetRef.current.style.transition = 'transform 0.3s cubic-bezier(0.32, 0.72, 0, 1)';
-        sheetRef.current.style.transform = 'translateY(0)';
-      }
-      if (overlayRef.current) {
-        overlayRef.current.style.transition = 'opacity 0.3s cubic-bezier(0.32, 0.72, 0, 1)';
-        overlayRef.current.style.opacity = '1';
-      }
-      setTimeout(() => {
-        if (sheetRef.current) {
-          sheetRef.current.style.transition = '';
-          sheetRef.current.style.transform = '';
-        }
-        if (overlayRef.current) {
-          overlayRef.current.style.transition = '';
-          overlayRef.current.style.opacity = '';
-        }
-      }, 300);
+    currentY.current = 0;
+    if (sheetRef.current) {
+      sheetRef.current.style.transition = sheetTransition;
+      sheetRef.current.style.transform = 'translateY(0)';
+    }
+    if (overlayRef.current) {
+      overlayRef.current.style.transition = overlayTransition;
+      overlayRef.current.style.opacity = '1';
     }
   }, []);
 
+  const onTouchEnd = useCallback(() => {
+    if (!isDragging.current) return;
+    const threshold = (sheetRef.current?.offsetHeight || 300) * 0.3;
+    if (currentY.current > threshold) {
+      isDragging.current = false;
+      if (sheetRef.current) sheetRef.current.style.transition = sheetTransition;
+      if (overlayRef.current) overlayRef.current.style.transition = overlayTransition;
+      onCloseRef.current();
+    } else {
+      cancelDrag();
+    }
+  }, [cancelDrag]);
+
   // 尺寸变化时关闭拖拽状态
   useEffect(() => {
-    const handleResize = () => { isDragging.current = false; };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+    window.addEventListener('resize', cancelDrag);
+    return () => window.removeEventListener('resize', cancelDrag);
+  }, [cancelDrag]);
 
   if (!mounted) return null;
 
@@ -268,7 +265,7 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
     overflow: 'hidden',
     paddingBottom: 'env(safe-area-inset-bottom, 0px)',
     transform: open && shouldAnimate ? 'translateY(0)' : 'translateY(100%)',
-    transition: 'transform 0.35s cubic-bezier(0.32, 0.72, 0, 1)',
+    transition: sheetTransition,
     willChange: 'transform',
   };
 
@@ -281,7 +278,7 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
     background: 'rgba(0,0,0,0.45)',
     zIndex: layer,
     opacity: open && shouldAnimate ? 1 : 0,
-    transition: 'opacity 0.35s cubic-bezier(0.32, 0.72, 0, 1)',
+    transition: overlayTransition,
     willChange: 'opacity',
   };
 
@@ -292,6 +289,8 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
       onClick={handleClose}
       onTouchStart={(e) => e.stopPropagation()}
     >
+      {/* Block background gestures on the mask, never on ancestors of scrollable controls. */}
+      <div aria-hidden="true" style={{ position: 'absolute', inset: 0, touchAction: 'none' }} />
       <div
         ref={sheetRef}
         role="dialog"
@@ -307,7 +306,8 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
-          style={{ flexShrink: 0 }}
+          onTouchCancel={cancelDrag}
+          style={{ flexShrink: 0, touchAction: 'none' }}
         >
           <div
             style={{
@@ -358,6 +358,7 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
           overflowY: 'auto',
           WebkitOverflowScrolling: 'touch',
           overscrollBehavior: 'contain',
+          touchAction: 'pan-y pinch-zoom',
           minHeight: 0,
         }}>
           {children}

@@ -1064,7 +1064,7 @@ const AppUserManagementContent: React.FC = () => {
   return (
     <section className="list-workspace user-list">
       <ListHeading title="终端用户" total={pagination.total}>
-        <Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={() => fetchUsers(pagination.current, pagination.pageSize, filters)} disabled={mutationPending} />
+        <Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={() => fetchUsers(pagination.current, pagination.pageSize, filters)} disabled={mutationPending} title="刷新" />
         <Dropdown trigger={['click']} menu={{ items: batchActionOptions.filter(o => o.value.startsWith('app-')).map(o => ({ key: o.value, label: o.label })),
           onClick: ({ key }) => handleBatchActionConfirm(key) }}>
           <Button aria-label="按应用调整会员时长" icon={<ClockCircleOutlined />} disabled={mutationPending}>{isMobile ? null : '按应用调时'}</Button>

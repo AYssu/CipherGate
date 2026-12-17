@@ -71,6 +71,9 @@ class AccessEventMapperSqlTest {
         assertTrue(sql.contains("ORDER BY e.created_at DESC, e.id DESC"));
         assertTrue(sql.contains("LIMIT ? OFFSET ?"));
         assertTrue(sql.contains("a.app_name AS app_name"));
+        assertTrue(sql.contains("u.username, u.email"));
+        assertTrue(sql.contains("u.id = e.ref_id AND u.app_id = e.app_id AND u.deleted = 0"));
+        assertTrue(sql.contains("LEFT JOIN app_user u ON e.event_type = 'APP_USER_HTTP_LOGIN'"));
     }
 
     private String sql(String method) {

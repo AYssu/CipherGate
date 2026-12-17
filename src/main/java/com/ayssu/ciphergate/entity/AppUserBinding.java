@@ -164,7 +164,7 @@ public class AppUserBinding implements Serializable {
     private String username;
     
     /**
-     * 卡密码（非数据库字段）
+     * 卡密（非数据库字段）
      */
     @TableField(exist = false)
     private String licenseKeyCode;

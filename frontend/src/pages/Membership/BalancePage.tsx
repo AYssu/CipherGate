@@ -7,6 +7,8 @@ import { ApiError, getErrorMessage } from '../../services/apiResponse';
 import { sessionApi } from '../../utils/sessionApi';
 import { formatMoney, operationKey, yuanToFen } from '../../utils/money';
 import M5BottomSheet from '../../components/M5BottomSheet';
+import MembershipBenefits from '../../components/MembershipBenefits';
+import { isPermanentMembership, membershipPurchaseRestriction } from '../../utils/membershipPurchase';
 
 const { Text, Title } = Typography;
 const types: Record<string, string> = { APP_QUOTA: '应用额度', LICENSE_QUOTA: '卡密额度', USER_REGISTER_QUOTA: '用户注册额度', TRAFFIC_QUOTA: '下载流量', MEMBERSHIP: '会员续费与升级' };
@@ -96,10 +98,15 @@ export default function BalancePage() {
   }, [page, size, revision]);
 
   const selected = products.find(product => product.id === selectedId);
+  const currentLevel = levels.find(level => level.id === member?.levelId);
+  const membershipActive = member && currentLevel && (isPermanentMembership(member, currentLevel)
+    || Boolean(member.memberExpiresAt && new Date(member.memberExpiresAt).getTime() > Date.now()));
+  const selectedLevel = selected?.productType === 'MEMBERSHIP' ? levels.find(level => level.id === selected.quotaValue) : undefined;
+  const restriction = selected?.productType === 'MEMBERSHIP' ? membershipPurchaseRestriction(member, currentLevel, selectedLevel) : null;
   const total = selected ? selected.price * quantity : 0;
   const valid = Boolean(selected && Number.isSafeInteger(quantity) && quantity>=1 && quantity<=10000
     && (selected.productType !== 'MEMBERSHIP' || quantity===1) && Number.isSafeInteger(total) && total > 0
-    && Number.isSafeInteger(selected.quotaValue*quantity) && member && !loading && !error);
+    && Number.isSafeInteger(selected.quotaValue*quantity) && member && !loading && !error && !restriction);
   const shortfall = member && valid ? Math.max(0, total - member.balance) : 0;
   const selectProduct = (id: number) => { if (busyRef.current || uncertain) return; setSelectedId(id); setQuantity(1); purchaseKey.current = ''; sessionStorage.removeItem(resumeStorage); };
   const openRecharge = (amount = 10) => { if (uncertain) return; rechargeKey.current = ''; setRechargeAmount(amount); setRechargeVisible(true); };
@@ -139,7 +146,6 @@ export default function BalancePage() {
     finally { busyRef.current = false; setBusy(false); }
   };
 
-  const currentLevel = levels.find(level => level.id === member?.levelId);
   const currentQuota = selected && member && currentLevel ? ({
     APP_QUOTA: [member.appUsed, currentLevel.appQuota, member.extraAppQuota],
     LICENSE_QUOTA: [member.licenseUsed, currentLevel.licenseQuota, member.extraLicenseQuota],
@@ -159,23 +165,29 @@ export default function BalancePage() {
     <Card style={{ marginBottom: 16 }}>
       <Space style={{ width: '100%', justifyContent: 'space-between', flexWrap: 'wrap' }}>
         <div><Text type="secondary">当前余额</Text><Title level={2} style={{ margin: '4px 0' }}>{loading ? '加载中…' : formatMoney(member?.balance)}</Title></div>
-        <Space><Button onClick={refresh} icon={<ReloadOutlined />} disabled={busy || !!uncertain} loading={loading}>刷新</Button><Button icon={<WalletOutlined />} onClick={() => openRecharge()} disabled={busy || !!uncertain || !member}>充值余额</Button></Space>
+        <Space><Button onClick={refresh} icon={<ReloadOutlined />} disabled={busy || !!uncertain} loading={loading} type="text" aria-label="刷新" title="刷新" /><Button icon={<WalletOutlined />} onClick={() => openRecharge()} disabled={busy || !!uncertain || !member}>充值余额</Button></Space>
       </Space>
     </Card>
     {uncertain && <Alert type="warning" showIcon message="操作结果尚未确认" description="请保持本次商品、数量或充值金额不变。重试会查询并确认原操作结果。" action={<Button loading={busy} onClick={uncertain === 'purchase' ? purchase : startRecharge}>确认原操作结果</Button>} style={{ marginBottom:16 }} />}
     {error && <Alert type="error" showIcon message="购买信息加载失败" description={error} action={<Button onClick={refresh}>重试</Button>} style={{ marginBottom: 16 }} />}
     <Card title="购买额度与会员" style={{ marginBottom: 16 }}>
       <Spin spinning={loading}>
-        <Radio.Group disabled={busy || !!uncertain} value={category} onChange={event => { setCategory(event.target.value); setSelectedId(null); setQuantity(1); purchaseKey.current = ''; }} optionType="button" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
+        {category === 'MEMBERSHIP' && currentLevel && <Space wrap style={{ marginBottom: 16 }}><Text type="secondary">当前会员</Text><Tag color="blue">{currentLevel.levelName}</Tag><Text type="secondary">{membershipActive ? '选择续费或更高等级' : '选择适合的会员等级'}</Text></Space>}
+        <Radio.Group className="membership-shop-categories" disabled={busy || !!uncertain} value={category} onChange={event => { setCategory(event.target.value); setSelectedId(null); setQuantity(1); purchaseKey.current = ''; }} optionType="button" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 20 }}>
           {Object.entries(types).map(([value, label]) => <Radio.Button key={value} value={value}>{label}</Radio.Button>)}
         </Radio.Group>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12 }}>
-          {products.filter(product => product.productType === category).map(product => <button key={product.id} type="button" aria-pressed={selectedId === product.id} disabled={busy || !!uncertain || Boolean(error)} onClick={() => selectProduct(product.id)}
+          {products.filter(product => product.productType === category).map(product => {
+            const targetLevel = product.productType === 'MEMBERSHIP' ? levels.find(level => level.id === product.quotaValue) : undefined;
+            const unavailable = product.productType === 'MEMBERSHIP' ? membershipPurchaseRestriction(member, currentLevel, targetLevel) : null;
+            return <button key={product.id} type="button" className="membership-product" aria-pressed={selectedId === product.id} disabled={busy || !!uncertain || Boolean(error) || Boolean(unavailable)} onClick={() => selectProduct(product.id)}
             style={{ textAlign: 'left', cursor: 'pointer', padding: 20, borderRadius: 12, color: 'inherit', background: selectedId === product.id ? 'var(--blue-light, #e6f4ff)' : 'var(--surface, #fff)', border: `2px solid ${selectedId === product.id ? 'var(--blue, #1677ff)' : 'var(--border-color, #e8e8e8)'}` }}>
-            <Text strong>{product.productName}</Text><div style={{ margin: '12px 0', fontSize: 20, fontWeight: 600 }}>{quantityLabel(product, 1, levels)}</div>
+            <Text strong>{product.productName}</Text><div className="membership-product-label">{targetLevel ? targetLevel.durationDays > 0 ? `${targetLevel.durationDays} 天有效期` : '长期有效' : quantityLabel(product, 1, levels)}</div>
+            {targetLevel && <MembershipBenefits level={targetLevel} />}
             {product.description && <div style={{ marginBottom: 12 }}><Text type="secondary">{product.description}</Text></div>}
-            <Text strong style={{ color: 'var(--blue)' }}>{formatMoney(product.price)} / 份</Text>
-          </button>)}
+            <Text strong className="membership-product-price" style={{ color: 'var(--blue)' }}>{formatMoney(product.price)} / {targetLevel ? '期' : '份'}</Text>
+            {targetLevel && <span className="membership-product-note">{unavailable || (targetLevel.id === currentLevel?.id ? '续费当前会员' : targetLevel.level > (currentLevel?.level ?? 0) ? '升级至此等级' : '开通此等级')}</span>}
+          </button>; })}
         </div>
         {!loading && !error && !products.some(product => product.productType === category) && <Empty description="此分类暂无可购买的商品" />}
         {selected && <Card size="small" title="确认本次购买" style={{ marginTop: 20 }}>
@@ -188,6 +200,8 @@ export default function BalancePage() {
               {selected.productType === 'MEMBERSHIP' && <Descriptions.Item label="续费规则">未到期将在当前到期时间后顺延；有效会员不可降级。</Descriptions.Item>}
               <Descriptions.Item label="购买后余额">{member ? shortfall > 0 ? `还差 ${formatMoney(shortfall)}` : formatMoney(member.balance - total) : '—'}</Descriptions.Item>
             </Descriptions>
+            {selectedLevel && <div className="membership-benefits-summary"><Text strong>本次会员自带权益</Text><MembershipBenefits level={selectedLevel} /><Text type="secondary">续费延长有效期，保留已购额外额度。</Text></div>}
+            {restriction && <Alert type="info" showIcon message={restriction} />}
             <Button type="primary" onClick={purchase} loading={busy} disabled={!valid} block={isMobile}>{confirmText}</Button>
           </Space>
         </Card>}

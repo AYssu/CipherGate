@@ -14,7 +14,7 @@ public class LicenseBatchOperateFailItem {
     @Schema(description = "卡密ID")
     private Long id;
 
-    @Schema(description = "卡密码")
+    @Schema(description = "卡密")
     private String keyCode;
 
     @Schema(description = "失败原因")

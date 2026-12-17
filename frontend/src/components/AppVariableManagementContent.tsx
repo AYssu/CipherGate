@@ -886,11 +886,11 @@ const AppVariableManagementContent: React.FC = () => {
           </Dropdown>
         ) : (
           <>
-            <Button icon={<EyeOutlined />} onClick={() => void handlePreviewVariables()}>变量预览</Button>
+            <Button icon={<EyeOutlined />} onClick={() => void handlePreviewVariables()} type="text" aria-label="变量预览" title="变量预览" />
             <Button icon={<ImportOutlined />} onClick={openImport}>导入</Button>
           </>
         )}
-        <Button icon={<ReloadOutlined />} aria-label="刷新" title="刷新" disabled={loading} onClick={() => fetchVariables()} />
+        <Button icon={<ReloadOutlined />} aria-label="刷新" title="刷新" disabled={loading} onClick={() => fetchVariables()} type="text" />
         <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenEdit()}>新建变量</Button>
       </ListHeading>
       <ListSearch placeholder="搜索变量名" value={variableNameInput} onChange={setVariableNameInput}

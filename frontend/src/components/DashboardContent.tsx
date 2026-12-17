@@ -323,9 +323,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
           {failed ? <span role="status">部分数据未更新</span> : updatedAt && (
             <time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 更新</time>
           )}
-          <Button aria-label="刷新概览" icon={<ReloadOutlined />} loading={loadingOverview} onClick={() => setRefresh(v => v + 1)}>
-            {!isMobile && '刷新概览'}
-          </Button>
+          <Button aria-label="刷新概览" icon={<ReloadOutlined />} loading={loadingOverview} onClick={() => setRefresh(v => v + 1)} type="text" title="刷新概览" />
         </div>
       </header>
       <dl aria-label="关键指标" className="cg-metrics cg-panel" aria-busy={loadingOverview}>

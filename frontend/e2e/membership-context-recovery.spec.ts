@@ -77,7 +77,7 @@ test('invite failure shows unknown rather than default rewards; retry preserves 
   await page.getByText('Lv.1', { exact: true }).first().click();
   const dialog = page.getByRole('dialog', { name: /会员等级对比/ });
   await expect(dialog).toBeVisible(); await expect(dialog.getByText(/余额奖励|邀请好友注册即可|¥3\.00/)).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await dialog.getByRole('button', { name: '关闭弹窗', exact: true }).click();
   fail = false; await page.getByRole('button', { name: '重新加载邀请信息', exact: true }).click();
   await expect(page.getByText('已邀请人数', { exact: true })).toBeVisible();
   await expect(page.getByRole('alert').filter({ has: page.getByRole('button', { name: '重新加载邀请信息', exact: true }) })).toHaveCount(0);

@@ -1,5 +1,6 @@
 package com.ayssu.ciphergate.thirdparty.service;
 
+import com.ayssu.ciphergate.util.LicenseKeyCodePolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.util.StringUtils;
@@ -97,7 +98,7 @@ public class ThirdPartyCardRateLimitService {
     }
 
     private String buildAppIpCardKey(Long appId, String ip, String cardCode) {
-        String normCard = cardCode == null ? "" : cardCode.trim().toUpperCase();
+        String normCard = LicenseKeyCodePolicy.normalize(cardCode);
         return buildAppIpKey(appId, ip) + "|" + normCard;
     }
 

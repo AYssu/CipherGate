@@ -1421,7 +1421,7 @@ const ApplicationManagementContent: React.FC = () => {
       <section className="app-directory" aria-label="应用管理">
         <div className="app-directory-heading">
           <h1>应用管理</h1>
-          <Button onClick={() => fetchApplications()} disabled={loading} aria-label="刷新" title="刷新" icon={<ReloadOutlined />} />
+          <Button onClick={() => fetchApplications()} disabled={loading} aria-label="刷新" title="刷新" icon={<ReloadOutlined />} type="text" />
           <Button type="primary" icon={<PlusOutlined />} onClick={() => handleOpenModal()}>创建应用</Button>
         </div>
         <div className="app-directory-controls">

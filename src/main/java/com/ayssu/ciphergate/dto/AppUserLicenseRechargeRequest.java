@@ -9,6 +9,6 @@ public class AppUserLicenseRechargeRequest {
     private Long appId;
     @NotBlank @Email @Size(max = 100)
     private String email;
-    @NotBlank @Size(max = 100)
+    @NotBlank @Size(max = 128)
     private String keyCode;
 }
