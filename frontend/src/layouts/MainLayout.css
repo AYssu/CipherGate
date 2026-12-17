@@ -1,6 +1,14 @@
 .workspace { min-height: 100vh; font-variant-numeric: tabular-nums; }
 .workspace .workspace-nav, .workspace-drawer .ant-drawer-body { background: var(--wash); border-right: 1px solid var(--line); }
 .workspace .workspace-nav { position: sticky; top: 0; height: 100dvh; overflow: auto; scrollbar-width: thin; }
+.workspace .workspace-nav, .workspace-drawer .ant-drawer-body { scrollbar-width: thin; scrollbar-color: #c3ccd6 transparent; overscroll-behavior-y: contain; }
+.workspace .workspace-nav::-webkit-scrollbar, .workspace-drawer .ant-drawer-body::-webkit-scrollbar { width: 5px; height: 5px; }
+.workspace .workspace-nav::-webkit-scrollbar-track, .workspace-drawer .ant-drawer-body::-webkit-scrollbar-track { background: transparent; }
+.workspace .workspace-nav::-webkit-scrollbar-thumb, .workspace-drawer .ant-drawer-body::-webkit-scrollbar-thumb { background: #c3ccd6; border-radius: 8px; }
+.workspace .workspace-nav::-webkit-scrollbar-thumb:hover, .workspace-drawer .ant-drawer-body::-webkit-scrollbar-thumb:hover { background: #9daab8; }
+@supports selector(::-webkit-scrollbar) {
+  .workspace .workspace-nav, .workspace-drawer .ant-drawer-body { scrollbar-width: auto; scrollbar-color: auto; }
+}
 .sider-logo, .workspace-profile { display: flex; align-items: center; gap: 9px; background: none; border: 0; color: var(--ink); cursor: pointer; }
 .sider-logo { padding: 0 18px; width: 100%; height: 76px; font: 700 21px var(--sans); letter-spacing: -.6px; }
 .ant-layout-sider-collapsed .sider-logo { justify-content: center; }
@@ -31,6 +39,7 @@
   .workspace-body .ant-card .ant-card-body { padding: 14px; }
   .workspace-body > .ant-card:only-child > .ant-card-body { padding: 0; }
   .workspace-body .ant-btn-sm { min-height: 34px; }
+  .workspace-body .ant-btn-text.ant-btn-icon-only { min-height: 40px; min-width: 40px; }
   .workspace-body .ant-pagination { justify-content: center; }
   .workspace-body .ant-table { font-size: 13px; }
   .workspace-body .ant-space-vertical { max-width: 100%; }
@@ -45,6 +54,12 @@
 .workspace-account .ant-card-extra { white-space: normal; }
 .workspace-account .ant-statistic-content { font-variant-numeric: tabular-nums; }
 .workspace-account .ant-progress { min-width: 0; }
+.access-login-identity { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.access-mobile-record { display: grid; gap: 8px; width: 100%; }
+.access-mobile-heading { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.access-mobile-heading strong { min-width: 0; }
+.access-mobile-heading .ant-tag { margin: 0; flex-shrink: 0; }
+.workspace .ant-btn-text.ant-btn-icon-only { border: 0; box-shadow: none; }
 @media (max-width: 767px) {
   .workspace-collection .collection-title.ant-typography { font-size: 20px; }
   .workspace-account .ant-card-extra { margin: 0; }

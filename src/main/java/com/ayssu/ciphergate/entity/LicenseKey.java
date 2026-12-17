@@ -37,7 +37,7 @@ public class LicenseKey implements Serializable {
     private Long agentId;
     
     /**
-     * 卡密码
+     * 卡密
      */
     private String keyCode;
     

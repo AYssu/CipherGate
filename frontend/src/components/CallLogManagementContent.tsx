@@ -99,7 +99,7 @@ export default function CallLogManagementContent() {
   return (
     <section className="list-workspace">
       <ListHeading title="三方调用日志" total={loadError ? undefined : total}>
-        <Button icon={<ReloadOutlined />} disabled={loading} onClick={() => requestPage(query)}>刷新</Button>
+        <Button icon={<ReloadOutlined />} disabled={loading} onClick={() => requestPage(query)} type="text" aria-label="刷新" title="刷新" />
       </ListHeading>
       <ListSearch placeholder="搜索用户邮箱" value={emailInput} onChange={setEmailInput} count={filterCount}
         onSearch={value => requestPage({ ...query, current: 1, userEmail: value.trim() || undefined })}

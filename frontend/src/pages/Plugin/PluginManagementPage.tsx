@@ -306,7 +306,7 @@ const PluginManagementPage = () => {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <ListHeading title="插件列表">
-        <Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={loadPlugins} />
+        <Button type="text" aria-label="刷新" icon={<ReloadOutlined />} onClick={loadPlugins} title="刷新" />
         <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadOpen(true)}>上传插件</Button>
       </ListHeading>
       {listError && <Alert type="error" showIcon message={listError} action={<Button onClick={() => void loadPlugins()}>重试</Button>} />}

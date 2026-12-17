@@ -184,7 +184,7 @@ export default function AdminTicketPage() {
   ];
   return <div className="workspace-collection"><Card>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-      <Title level={1} className="collection-title">工单管理</Title><Button icon={<ReloadOutlined />} loading={loading} onClick={refresh}>刷新</Button>
+      <Title level={1} className="collection-title">工单管理</Title><Button icon={<ReloadOutlined />} loading={loading} onClick={refresh} type="text" aria-label="刷新" title="刷新" />
     </div>
     {listError && <Alert type="error" showIcon message="工单加载失败" description={`${listError}。已显示的数据可能不是最新的。`} action={<Button onClick={refresh}>重新加载</Button>} style={{ marginBottom: 12 }} />}
     <Tabs activeKey={activeTab} onChange={value => { setActiveTab(value); setPage(1); }} items={[{ key: 'all', label: '全部' }, ...Object.entries(statusMap).map(([key, value]) => ({ key, label: value.text }))]} />

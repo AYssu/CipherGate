@@ -77,6 +77,26 @@ test('Select body portal keeps focus and consumes Escape before its parent sheet
   await expect(dialog).toHaveCount(0);
 });
 
+test('a cancelled drag returns the sheet to its position and preserves the next close animation', async ({ page }) => {
+  await mockApp(page);
+  await page.goto('/system/roles');
+  await page.getByRole('button', { name: /新建角色$/ }).click();
+  const dialog = page.getByRole('dialog', { name: '创建角色', exact: true });
+  await expect(dialog).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+  const handle = dialog.locator(':scope > div').first();
+  await handle.dispatchEvent('touchstart', { touches: [{ identifier: 1, clientX: 100, clientY: 100 }] });
+  await handle.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientX: 100, clientY: 140 }] });
+  await expect(dialog).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 40)');
+  await handle.dispatchEvent('touchcancel');
+  await expect(dialog).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+  await expect(dialog).toHaveCSS('transition-duration', '0.35s');
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
+});
+
 test('Escape respects the parent pending lock until the server completes', async ({ page }) => {
   let pending: Route | undefined;
   await mockApp(page, route => { pending = route; });

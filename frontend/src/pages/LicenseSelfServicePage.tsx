@@ -1,3 +1,4 @@
+import { normalizeLicenseKey, licenseKeyLength, clipLicenseKey, validateLicenseKey } from '../utils/licenseKeyCode';
 import { usePublicChallenge } from '../components/usePublicChallenge';
 import PublicServiceLayout from '../components/PublicServiceLayout';
 import React, { useMemo, useState } from 'react';
@@ -74,7 +75,7 @@ const LicenseSelfServicePage: React.FC = () => {
   const [unbindLoading, setUnbindLoading] = useState(false);
   const [data, setData] = useState<PublicLicenseQueryResponse | null>(null);
 
-  const keyCode = Form.useWatch('keyCode', form)?.trim()?.toUpperCase();
+  const keyCode = normalizeLicenseKey(Form.useWatch('keyCode', form) || '');
   const [queriedKey, setQueriedKey] = useState('');
 
   const doQuery = async () => {
@@ -88,13 +89,13 @@ const LicenseSelfServicePage: React.FC = () => {
       return;
     }
     const verification = challenge.get(); if (!verification) return;
-    const keyCode = form.getFieldValue('keyCode').trim().toUpperCase();
+    const keyCode = normalizeLicenseKey(form.getFieldValue('keyCode'));
     setData(null);
     setQueriedKey('');
     setLoading(true);
     try {
       const res = await queryLicenseRemaining(appId, keyCode, verification);
-      if (res.code === 200 && res.data && keyCode === (form.getFieldValue('keyCode') as string)?.trim().toUpperCase()) {
+      if (res.code === 200 && res.data && keyCode === normalizeLicenseKey(form.getFieldValue('keyCode') || '')) {
         setData(res.data);
         setQueriedKey(keyCode);
       }
@@ -161,9 +162,9 @@ const LicenseSelfServicePage: React.FC = () => {
             )}
 
           <Form form={form} layout="vertical" requiredMark={false} onFinish={() => void doQuery()} onValuesChange={() => setData(null)}>
-            <Form.Item name="keyCode" label="卡密" normalize={(value: string) => value.toUpperCase()}
-              rules={[{ required: true, message: '请输入卡密' }, { max: 64, message: '长度不能超过64位' }, { pattern: /^[A-Z0-9]+$/, message: '只能包含字母和数字' }]}>
-              <Input.Password prefix={<KeyOutlined />} placeholder="请输入卡密" maxLength={64} autoComplete="off" disabled={!appId} />
+            <Form.Item name="keyCode" label="卡密" normalize={(value: string) => value.replace(/[a-z]/g, letter => letter.toUpperCase())}
+              rules={[{ required: true, message: '请输入卡密' }, { validator: (_, value: string | undefined) => validateLicenseKey(value, 1) }]}>
+              <Input.Password prefix={<KeyOutlined />} placeholder="请输入卡密" count={{ max: 64, strategy: licenseKeyLength, exceedFormatter: clipLicenseKey }} autoComplete="off" disabled={!appId} />
             </Form.Item>
 
             {challenge.fields}

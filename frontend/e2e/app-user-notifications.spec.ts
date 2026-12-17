@@ -103,6 +103,11 @@ test('password reset and setting or clearing membership expiry carry the selecte
 
   await userAction(page, '设置会员到期');
   await expect(notification(page)).not.toBeChecked();
+  await page.getByRole('textbox', { name: '到期时间', exact: true }).click();
+  const calendar = page.locator('.ant-picker-dropdown:visible');
+  await expect(calendar.locator('.ant-picker-year-btn')).toHaveText('2027年');
+  await expect(calendar.locator('.ant-picker-month-btn')).toHaveText('12月');
+  await calendar.getByRole('button', { name: /^确\s*定$/ }).click();
   await notification(page).check();
   await page.getByRole('button', { name: /保\s*存/, exact: true }).click();
   await expect.poll(() => writes.length).toBe(2);
@@ -112,7 +117,9 @@ test('password reset and setting or clearing membership expiry carry the selecte
   await expect(notification(page)).not.toBeChecked();
   await notification(page).check();
   await page.getByRole('button', { name: '清空会员', exact: true }).click();
-  await page.getByRole('dialog', { name: '清空会员', exact: true }).getByRole('button', { name: /^(?:确\s*定|OK)$/ }).click();
+  const confirmation = page.getByRole('dialog', { name: '清空会员', exact: true });
+  await expect(confirmation.getByRole('button', { name: /^取\s*消$/ })).toBeVisible();
+  await confirmation.getByRole('button', { name: /^确\s*定$/ }).click();
   await expect.poll(() => writes.length).toBe(3);
   expect(writes[2]).toEqual({ path: '/app-users/1/member-expires', body: { memberExpiresAt: null, notifyEmail: true } });
   await expect(notification(page)).toBeHidden();

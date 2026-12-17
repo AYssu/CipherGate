@@ -36,7 +36,7 @@ class LicenseImportQuotaTest {
     }
     byte[] sheet() throws Exception {
         try(var book=new XSSFWorkbook();var bytes=new ByteArrayOutputStream()){
-            var tab=book.createSheet();tab.createRow(0).createCell(0).setCellValue("卡密码");var row=tab.createRow(1);row.createCell(0).setCellValue("IMPORTTEST123");row.createCell(2).setCellValue("月卡");
+            var tab=book.createSheet();tab.createRow(0).createCell(0).setCellValue("卡密");var row=tab.createRow(1);row.createCell(0).setCellValue("IMPORTTEST123");row.createCell(2).setCellValue("月卡");
             book.write(bytes);return bytes.toByteArray();
         }
     }
@@ -67,6 +67,130 @@ class LicenseImportQuotaTest {
         when(membership.checkLicenseQuota(9L,1)).thenReturn(true);when(keys.update(isNull(), any())).thenReturn(0);
         assertThrows(IllegalStateException.class,()->service.importLicenseKeys(sheet(),4L,7L));
     }
+    byte[] importRow(String code, String type, String useLimit, String unbindLimit) throws Exception {
+        try (var book = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
+            var tab = book.createSheet("导入数据");
+            tab.createRow(0).createCell(0).setCellValue("卡密");
+            var row = tab.createRow(1);
+            row.createCell(0).setCellValue(code);
+            row.createCell(1).setCellValue("不会改变目标应用");
+            row.createCell(2).setCellValue(type);
+            row.createCell(3).setCellValue("使用中");
+            row.createCell(6).setCellValue(useLimit);
+            row.createCell(7).setCellValue(unbindLimit);
+            book.write(bytes);
+            return bytes.toByteArray();
+        }
+    }
+
+    @Test void anUnfilledTemplateDoesNotImportExamplesOrConsumeQuota() {
+        var result = service.importLicenseKeys(service.generateImportTemplate(), 4L, 7L);
+        assertEquals(0, result.getTotalRows());
+        assertEquals(0, result.getFailCount());
+        assertEquals(0, result.getSuccessCount());
+        verifyNoInteractions(membership);
+        verify(keys, never()).insert(any(LicenseKey.class));
+    }
+
+    @Test void numericLimitsLeadingZerosAndAutomaticFieldsFollowTheTemplate() throws Exception {
+        when(membership.checkLicenseQuota(9L, 1)).thenReturn(true);
+        var result = service.importLicenseKeys(importRow("0000123456789012", "2x半年卡", "5", "0 / 3"), 4L, 7L);
+        assertEquals(1, result.getSuccessCount());
+        verify(keys).insert(argThat((LicenseKey key) -> key.getKeyCode().equals("0000123456789012")
+                && key.getUseLimit() == 5 && key.getUnbindLimit() == 3 && key.getUseCount() == 0
+                && key.getStatus() == 1 && key.getAppId() == 4L && key.getDurationValue() == 2
+                && key.getKeyType().equals("HALF_YEAR")));
+    }
+
+    @Test void allTemplateExamplesCanBeCopiedIntoTheDataSheet() throws Exception {
+        byte[] bytes;
+        try (var book = new XSSFWorkbook(new java.io.ByteArrayInputStream(service.generateImportTemplate()));
+             var out = new ByteArrayOutputStream()) {
+            var data = book.getSheetAt(0);
+            var examples = book.getSheetAt(1);
+            for (int i = 1; i <= examples.getLastRowNum(); i++) {
+                var row = data.getRow(i);
+                for (int col = 0; col < 10; col++) row.getCell(col).setCellValue(examples.getRow(i).getCell(col).getStringCellValue());
+            }
+            book.write(out);
+            bytes = out.toByteArray();
+        }
+        when(membership.checkLicenseQuota(9L, 4)).thenReturn(true);
+        var result = service.importLicenseKeys(bytes, 4L, 7L);
+        assertEquals(4, result.getSuccessCount(), result.getFailItems().toString());
+        assertEquals(0, result.getFailCount());
+        verify(keys, times(4)).insert(any(LicenseKey.class));
+        verify(membership).consumeLicenseQuota(9L, 4);
+    }
+
+    @Test void invalidCharactersDurationsAndLimitsDoNotConsumeQuota() throws Exception {
+        for (String[] row : new String[][] {
+                {"中文 卡密测试", "月卡", "0", "0"}, {"ABC\t123", "月卡", "0", "0"},
+                {"ABCDE", "月卡", "0", "0"}, {"A".repeat(65), "月卡", "0", "0"},
+                {"VALIDKEY", "0天卡", "0", "0"}, {"VALIDKEY", "-1小时", "0", "0"},
+                {"VALIDKEY", "自定义", "0", "0"}, {"VALIDKEY", "月卡", "-1", "0"},
+                {"VALIDKEY", "月卡", "0 / -2", "0"}, {"VALIDKEY", "月卡", "0", "3.5"}}) {
+            var result = service.importLicenseKeys(importRow(row[0], row[1], row[2], row[3]), 4L, 7L);
+            assertEquals(0, result.getSuccessCount());
+            assertEquals(1, result.getFailCount());
+            assertEquals(2, result.getFailItems().get(0).getRowNumber());
+        }
+        verifyNoInteractions(membership);
+        verify(keys, never()).insert(any(LicenseKey.class));
+    }
+
+    @Test void formulaLookingTextRemainsTextButActualExcelFormulasAreRejected() throws Exception {
+        when(membership.checkLicenseQuota(9L, 1)).thenReturn(true);
+        var result = service.importLicenseKeys(importRow("=VIP2027+中文!", "月卡", "0", "0"), 4L, 7L);
+        assertEquals(1, result.getSuccessCount());
+        verify(keys).insert(argThat((LicenseKey key) -> key.getKeyCode().equals("=VIP2027+中文!")));
+        byte[] formula;
+        try (var book = new XSSFWorkbook(new java.io.ByteArrayInputStream(importRow("123456", "月卡", "0", "0")));
+             var out = new ByteArrayOutputStream()) {
+            book.getSheetAt(0).getRow(1).getCell(0).setCellFormula("1+23456");
+            book.write(out);
+            formula = out.toByteArray();
+        }
+        var rejected = service.importLicenseKeys(formula, 4L, 7L);
+        assertEquals(0, rejected.getSuccessCount());
+        assertTrue(rejected.getFailItems().get(0).getReason().contains("公式"));
+    }
+
+    @Test void exportedPunctuationKeysAreTextCellsAndCanBeImportedAgain() throws Exception {
+        when(agents.isOwner(4L, 9L)).thenReturn(true);
+        var key = new LicenseKey(); key.setKeyCode("=中文会员#A&B<>"); key.setAppId(4L); key.setKeyType("MONTH"); key.setStatus(1);
+        when(keys.selectList(any())).thenReturn(java.util.List.of(key));
+        var query = new com.ayssu.ciphergate.dto.LicenseKeyQueryDTO(); query.setAppId(4L);
+        byte[] bytes = service.exportLicenseKeysExcel(query, 9L);
+        try (var book = new XSSFWorkbook(new java.io.ByteArrayInputStream(bytes))) {
+            var cell = book.getSheetAt(0).getRow(1).getCell(0);
+            assertEquals(org.apache.poi.ss.usermodel.CellType.STRING, cell.getCellType());
+            assertEquals(key.getKeyCode(), cell.getStringCellValue());
+            assertTrue(book.getSheetAt(0).getColumnWidth(8) >= 26 * 256);
+        }
+        when(membership.checkLicenseQuota(9L, 1)).thenReturn(true);
+        var imported = service.importLicenseKeys(bytes, 4L, 7L);
+        assertEquals(1, imported.getSuccessCount(), imported.getFailItems().toString());
+    }
+
+    @Test void customKeyRulesKeepPrefixesAndFullKeysDistinct() {
+        when(membership.checkLicenseQuota(9L, 1)).thenReturn(true);
+        for (String code : new String[] {"", "vip", "中#文", "中文卡密#9", "a".repeat(6), "z".repeat(64)}) {
+            var dto = new com.ayssu.ciphergate.dto.LicenseKeyDTO();
+            dto.setAppId(4L); dto.setKeyType("MONTH"); dto.setKeyCode(code);
+            var key = service.createLicenseKey(dto, 7L);
+            if (code.length() < 6) {
+                assertEquals(16, com.ayssu.ciphergate.util.LicenseKeyCodePolicy.length(key.getKeyCode()));
+                assertTrue(key.getKeyCode().startsWith(code.toUpperCase(java.util.Locale.ROOT)));
+            } else assertEquals(code.toUpperCase(java.util.Locale.ROOT), key.getKeyCode());
+        }
+        for (String code : new String[] {"中文 卡密", "ABC\t123", "a".repeat(65)}) {
+            var dto = new com.ayssu.ciphergate.dto.LicenseKeyDTO();
+            dto.setAppId(4L); dto.setKeyType("MONTH"); dto.setKeyCode(code);
+            assertThrows(RuntimeException.class, () -> service.createLicenseKey(dto, 7L));
+        }
+    }
+
     @Test void failureItemsCanBeDeserializedForAnOperationReceiptReplay() throws Exception {
         var item = new com.fasterxml.jackson.databind.ObjectMapper().readValue(
                 "{\"rowNumber\":2,\"keyCode\":\"REJECTEDKEY\",\"reason\":\"invalid\"}", LicenseImportResult.FailItem.class);

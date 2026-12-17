@@ -20,7 +20,7 @@ public class LicenseKeyDTO {
     @Schema(description = "所属应用ID", required = true)
     private Long appId;
     
-    @Schema(description = "自定义卡密码(留空自动生成)", example = "MYKEY123")
+    @Schema(description = "自定义卡密（支持中文、字母、数字和常用符号；1–5 字符作为前缀，6–64 字符为完整卡密；留空自动生成）", example = "MYKEY123")
     private String keyCode;
     
     @Schema(description = "卡密类型", required = true, example = "MONTH")

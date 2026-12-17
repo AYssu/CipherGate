@@ -295,7 +295,7 @@ const UserMembershipPage: React.FC = () => {
   return <div className="workspace-collection"><Card>
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
       <Title level={1} className="collection-title">用户会员管理</Title>
-      <Button icon={<ReloadOutlined />} size="small" aria-label="刷新用户列表" onClick={fetchUsers} loading={loading} disabled={saving}>刷新</Button>
+      <Button icon={<ReloadOutlined />} size="small" aria-label="刷新用户列表" onClick={fetchUsers} loading={loading} disabled={saving} type="text" title="刷新用户列表" />
     </div>
     <Space wrap style={{ marginBottom: 16, width: '100%' }}>
       <Input.Search aria-label="搜索用户" placeholder="搜索账号、昵称、邮箱或用户 ID" allowClear value={search}
@@ -311,9 +311,9 @@ const UserMembershipPage: React.FC = () => {
   </Card>
     {isMobile ? <M5BottomSheet open={editType !== ''} onClose={closeEdit} title={editTitle} footer={<>
       <Button disabled={locked} onClick={closeEdit} style={{ flex: 1, height: 44 }}>取消</Button>
-      <Button type="primary" disabled={saveDisabled} loading={saving} onClick={handleSave} style={{ flex: 1, height: 44 }}>{uncertain ? '重试本次充值' : '确认保存'}</Button>
+      <Button type="primary" aria-label={uncertain ? '重试本次充值' : '确认保存'} disabled={saveDisabled} loading={saving} onClick={handleSave} style={{ flex: 1, height: 44 }}>{uncertain ? '重试本次充值' : '确认保存'}</Button>
     </>}>{renderEditContent()}</M5BottomSheet> : <Modal title={editTitle} open={editType !== ''} onOk={handleSave} onCancel={closeEdit} width={540}
-      okText={uncertain ? '重试本次充值' : '确认保存'} cancelText="取消" confirmLoading={saving} okButtonProps={{ disabled: saveDisabled }}
+      okText={uncertain ? '重试本次充值' : '确认保存'} cancelText="取消" confirmLoading={saving} okButtonProps={{ disabled: saveDisabled, 'aria-label': uncertain ? '重试本次充值' : '确认保存' }}
       cancelButtonProps={{ disabled: locked }} closable={!locked} maskClosable={!locked} keyboard={!locked}>
       {renderEditContent()}
     </Modal>}

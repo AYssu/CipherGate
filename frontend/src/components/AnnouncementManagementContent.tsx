@@ -235,12 +235,12 @@ const AnnouncementManagementContent: React.FC = () => {
           </div>
           {isMobile ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Button size="small" icon={<ReloadOutlined />} onClick={fetchAnnouncements} loading={loading}>刷新</Button>
+              <Button size="small" icon={<ReloadOutlined />} onClick={fetchAnnouncements} loading={loading} type="text" aria-label="刷新" title="刷新" />
               <Button type="primary" size="small" icon={<PlusOutlined />} onClick={handleCreate}>新增</Button>
             </div>
           ) : (
             <Space>
-              <Button icon={<ReloadOutlined />} onClick={fetchAnnouncements} loading={loading}>刷新</Button>
+              <Button icon={<ReloadOutlined />} onClick={fetchAnnouncements} loading={loading} type="text" aria-label="刷新" title="刷新" />
               <Button type="primary" icon={<PlusOutlined />} onClick={handleCreate}>新增</Button>
             </Space>
           )}

@@ -66,7 +66,7 @@ for (const kind of ['extension', 'generation'] as const) test(`${kind} reuses ti
   await expect.poll(() => receipts(page)).toHaveLength(0);
   if (kind === 'generation') {
     await expect(page.getByRole('dialog', { name: '已生成卡密', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Close', exact: true }).last().click();
+    await page.getByRole('button', { name: '关闭弹窗', exact: true }).last().click();
   }
   if (kind === 'extension') await extend(page); else await generate(page);
   await save(page).click(); await expect.poll(() => writes.length).toBe(4);

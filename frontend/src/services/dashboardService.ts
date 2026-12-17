@@ -53,6 +53,9 @@ export interface DashboardAccessRecord {
   appName?: string;
   identityType: 'CARD' | 'VISITOR' | 'USER';
   identityId?: string;
+  userId?: number;
+  username?: string;
+  email?: string;
   deviceHash?: string;
   clientIp?: string;
   createdAt: string;

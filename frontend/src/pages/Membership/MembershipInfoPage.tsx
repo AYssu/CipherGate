@@ -1,6 +1,7 @@
 import { sessionApi } from '../../utils/sessionApi';
 import { getErrorMessage } from '../../services/apiResponse';
 import type { UserMembership, MembershipLevel, InviteStats } from '../../services/contracts';
+import MembershipBenefits from '../../components/MembershipBenefits';
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Card, Typography, Tag, Statistic, Row, Col, Progress, Spin, Space, Grid, Modal, Tooltip, Alert, Button } from 'antd';
@@ -154,6 +155,7 @@ const MembershipInfoPage: React.FC = () => {
         </Row>
       </Card>
 
+      <Card title={`${level.levelName} · 自带权益`} style={{ marginBottom: 16 }}><MembershipBenefits level={level} /></Card>
       <Space wrap style={{ marginBottom: 16 }}>
         <Link className="ant-btn ant-btn-primary" to="/user/balance?type=MEMBERSHIP">续费与升级</Link>
         <Link className="ant-btn ant-btn-default" to="/user/balance?type=USER_REGISTER_QUOTA">增加用户额度</Link>
@@ -256,8 +258,13 @@ const MembershipInfoPage: React.FC = () => {
             升级会员等级，解锁更多额度和专属权益
           </Text>
         </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: isMobile ? 500 : '100%' }}>
+        {isMobile ? <div className="membership-compare-cards">
+          {allLevels.map(item => <Card key={item.id} size="small" title={<Space wrap>{item.levelName}{item.id === level.id && <Tag color="blue">当前会员</Tag>}</Space>}>
+            <Text type="secondary">{item.durationDays > 0 ? `${item.durationDays} 天` : '长期有效'}</Text>
+            <MembershipBenefits level={item} />
+          </Card>)}
+        </div> : <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '100%' }}>
             <thead>
               <tr style={{ borderBottom: '2px solid #f0f0f0' }}>
                 <th style={{ padding: '12px 8px', textAlign: 'left', fontWeight: 600, minWidth: 100 }}>等级</th>
@@ -352,7 +359,7 @@ const MembershipInfoPage: React.FC = () => {
               })}
             </tbody>
           </table>
-        </div>
+        </div>}
         {level && inviteEnabled && inviteConfig && (inviteConfig.rewardAmount ?? 0) > 0 && (
           <div style={{ marginTop: 16, padding: '12px 16px', background: '#fffbe6', borderRadius: 8, border: '1px solid #ffe58f' }}>
             <Text style={{ color: '#ad6800' }}>

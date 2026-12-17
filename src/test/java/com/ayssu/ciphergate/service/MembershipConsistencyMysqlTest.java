@@ -252,6 +252,14 @@ class MembershipConsistencyMysqlTest {
         assertEquals(old.plusDays(30),jdbc.queryForObject("SELECT member_expires_at FROM user_membership WHERE user_id=?",java.time.LocalDateTime.class,user));
         assertThrows(IllegalArgumentException.class,()->members.purchaseLevel(user,lower,null,"downgrade"));
         assertEquals(next,jdbc.queryForObject("SELECT level_id FROM user_membership WHERE user_id=?",Long.class,user));
+        var product = new QuotaProduct(); product.setId(77L); product.setStatus(1); product.setProductType("MEMBERSHIP");
+        product.setQuotaValue(lower); product.setPrice(20L); product.setProductName("lower tier");
+        when(products.getById(77L)).thenReturn(product);
+        assertThrows(IllegalArgumentException.class, () -> orders.createOrder(user, 77L, 1, "downgrade_order_" + user));
+        assertEquals(100, balance(user));
+        assertEquals(0, count("payment_order", user));
+        assertEquals(0, count("balance_transaction", user));
+        assertEquals(old.plusDays(30), jdbc.queryForObject("SELECT member_expires_at FROM user_membership WHERE user_id=?", java.time.LocalDateTime.class, user));
     }
 
     @Test void simultaneousDownloadsCannotReserveTheLastTrafficAllowanceTwice() throws Exception {

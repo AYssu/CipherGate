@@ -34,7 +34,7 @@ public interface LicenseKeyService {
     LicenseKey getLicenseKeyById(Long id, Long operatorId);
     
     /**
-     * 根据卡密码获取卡密
+     * 根据卡密获取卡密
      */
     LicenseKey getByKeyCode(String keyCode);
     
@@ -69,7 +69,7 @@ public interface LicenseKeyService {
     void updateStatus(Long id, Integer status, Long userId);
     
     /**
-     * 生成卡密码
+     * 生成卡密
      */
     String generateKeyCode();
     

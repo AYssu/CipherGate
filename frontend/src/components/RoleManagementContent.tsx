@@ -353,15 +353,10 @@ const RoleManagementContent: React.FC = () => {
             <Title level={isMobile ? 5 : 4} style={{ margin: 0, whiteSpace: 'nowrap' }}>角色管理</Title>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            <Button
-              icon={<ReloadOutlined />}
+            <Button icon={<ReloadOutlined />}
               onClick={fetchRoles}
               loading={loading}
-              size={isMobile ? 'small' : 'middle'}
-             
-            >
-              刷新
-            </Button>
+              size={isMobile ? 'small' : 'middle'} type="text" aria-label="刷新" title="刷新" />
             <Button
               type="primary"
               icon={<PlusOutlined />}
