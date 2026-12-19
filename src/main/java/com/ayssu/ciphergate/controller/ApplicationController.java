@@ -108,6 +108,8 @@ public class ApplicationController {
             User currentUser = getCurrentUser();
             Application application = applicationService.createApplication(dto, currentUser.getId());
             return Result.success("应用创建成功", application);
+        } catch (IllegalArgumentException e) {
+            return Result.badRequest(e.getMessage());
         } catch (Exception e) {
             log.error("创建应用失败", e);
             return Result.error("创建应用失败: " + e.getMessage());
@@ -128,6 +130,8 @@ public class ApplicationController {
             User currentUser = getCurrentUser();
             Application application = applicationService.updateApplication(id, dto, currentUser.getId());
             return Result.success("应用更新成功", application);
+        } catch (IllegalArgumentException e) {
+            return Result.badRequest(e.getMessage());
         } catch (Exception e) {
             log.error("更新应用失败", e);
             return Result.error("更新应用失败: " + e.getMessage());

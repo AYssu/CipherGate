@@ -119,11 +119,8 @@ public class ActivityLogService {
     /**
      * 获取用户未读消息统计
      */
-    public Map<String, Object> getUnreadCount(String githubId) {
-        // 根据 githubId 查询用户
-        QueryWrapper<User> userQuery = new QueryWrapper<>();
-        userQuery.eq("github_id", githubId);
-        User user = userMapper.selectOne(userQuery);
+    public Map<String, Object> getUnreadCount(Long userId) {
+        User user = userId == null ? null : userMapper.selectById(userId);
         
         if (user == null) {
             Map<String, Object> result = new HashMap<>();
@@ -176,10 +173,8 @@ public class ActivityLogService {
     /**
      * 标记活动为已读（仅能标记属于当前用户的记录）
      */
-    public void markAsRead(Long id, String githubId) {
-        QueryWrapper<User> userQuery = new QueryWrapper<>();
-        userQuery.eq("github_id", githubId);
-        User user = userMapper.selectOne(userQuery);
+    public void markAsRead(Long id, Long userId) {
+        User user = userId == null ? null : userMapper.selectById(userId);
         if (user == null) {
             return;
         }
@@ -190,31 +185,28 @@ public class ActivityLogService {
         entity.setIsRead(true);
         entity.setReadTime(LocalDateTime.now());
         activityLogMapper.updateById(entity);
-        log.info("标记活动为已读: {} - {}", githubId, id);
+        log.info("标记活动为已读: {} - {}", userId, id);
     }
     
     /**
      * 批量标记活动为已读
      */
-    public void markBatchAsRead(List<Long> ids, String githubId) {
+    public void markBatchAsRead(List<Long> ids, Long userId) {
         if (ids == null || ids.isEmpty()) {
             return;
         }
         
         for (Long id : ids) {
-            markAsRead(id, githubId);
+            markAsRead(id, userId);
         }
-        log.info("批量标记活动为已读: {} - {} 条", githubId, ids.size());
+        log.info("批量标记活动为已读: {} - {} 条", userId, ids.size());
     }
     
     /**
      * 标记所有活动为已读
      */
-    public void markAllAsRead(String githubId) {
-        // 根据 githubId 查询用户
-        QueryWrapper<User> userQuery = new QueryWrapper<>();
-        userQuery.eq("github_id", githubId);
-        User user = userMapper.selectOne(userQuery);
+    public void markAllAsRead(Long userId) {
+        User user = userId == null ? null : userMapper.selectById(userId);
         
         if (user == null) {
             return;
@@ -229,6 +221,6 @@ public class ActivityLogService {
                    .eq("is_read", false);
         
         activityLogMapper.update(updateEntity, queryWrapper);
-        log.info("标记所有活动为已读: {}", githubId);
+        log.info("标记所有活动为已读: {}", userId);
     }
 }

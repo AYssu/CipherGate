@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Button, Card, Checkbox, Col, Form, Input, InputNumber, Row, Space, Spin, Switch, Tabs, Typography, Upload, message, Grid, Tag, Select, Divider } from 'antd';
 import { UploadOutlined, ApiOutlined, CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons';
 import { systemApi } from '../services';
+import DeveloperRegistrationSettings from './DeveloperRegistrationSettings';
 import type { SystemSettings } from '../services/systemService';
 
 const { Title, Text } = Typography;
@@ -76,7 +77,7 @@ const SystemConfigContent: React.FC = () => {
   } | null>(null);
   const [activeTab, setActiveTab] = useState(() => {
     const hash = window.location.hash.replace('#', '');
-    const validTabs = ['github', 'site', 'email', 'payment', 'proxy', 'invite'];
+    const validTabs = ['github', 'site', 'email', 'payment', 'proxy', 'invite', 'registration'];
     return validTabs.includes(hash) ? hash : 'github';
   });
 
@@ -872,6 +873,11 @@ const SystemConfigContent: React.FC = () => {
                 </Space>
               </Form>
             ),
+          },
+          {
+            key: 'registration',
+            label: '注册规则',
+            children: <DeveloperRegistrationSettings />,
           },
         ]}
       />

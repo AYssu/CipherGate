@@ -32,7 +32,7 @@ import com.ayssu.ciphergate.util.IpUtil;
  * 密码登录接口
  * <p>
  * 作为 GitHub OAuth 登录的降级方案，解决网络不佳时无法登录的问题。
- * 注册仅通过 GitHub OAuth 完成，密码登录仅作为已注册用户的备选登录方式。
+ * 邮箱与 GitHub 登录使用同一个平台账号及内部用户 ID。
  */
 @Slf4j
 @RestController
@@ -45,6 +45,7 @@ public class PasswordLoginController {
     private final ActivityLogService activityLogService;
     private final LoginRateLimiter loginRateLimiter;
     private final com.ayssu.ciphergate.service.PublicAbuseGuard abuseGuard;
+    private final com.ayssu.ciphergate.service.DeveloperEmailAuthService emailAuth;
     private static final BCryptPasswordEncoder ENCODER = new BCryptPasswordEncoder();
     private static final String DUMMY_PASSWORD = ENCODER.encode("unavailable-admin-account");
 
@@ -78,7 +79,7 @@ public class PasswordLoginController {
         }
 
         // 查找用户
-        User user = userService.findByLogin(normalizedLogin);
+        User user = userService.findByLoginIdentity(normalizedLogin);
         String hash = user != null && user.getPassword() != null ? user.getPassword() : DUMMY_PASSWORD;
         boolean matches = false;
         if (request.getPassword().getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 72) {
@@ -119,6 +120,8 @@ public class PasswordLoginController {
         // "user" 供业务层读取用户信息
         // "passwordAuth" 供 ActiveUserSessionFilter 在下次请求时恢复 SecurityContext
         HttpSession session = httpRequest.getSession(true);
+        session.removeAttribute("githubUser");
+        session.removeAttribute("SPRING_SECURITY_CONTEXT");
         session.setAttribute("user", fullUser);
         session.setAttribute("passwordAuth", authToken);
         session.setMaxInactiveInterval(7 * 24 * 60 * 60); // 7天
@@ -168,17 +171,26 @@ public class PasswordLoginController {
             return Result.error(401, "未登录");
         }
 
-        com.ayssu.ciphergate.util.PasswordPolicy.validate(request.getNewPassword());
-        user.setPassword(ENCODER.encode(request.getNewPassword()));
-        user.setUpdatedAt(LocalDateTime.now());
-        userService.updateById(user);
-
-        // 更新 Session 中的用户信息
-        session.setAttribute("user", user);
+        emailAuth.setPassword(user.getId(), request.getNewPassword(), request.getEmailCode());
+        // Credential changes invalidate password sessions on their next request.
+        session.invalidate();
+        SecurityContextHolder.clearContext();
 
         log.info("用户 {} 设置了密码", user.getLogin());
-        return Result.success("密码设置成功", null);
+        return Result.success("密码设置成功，请重新登录", null);
     }
+
+    @PostMapping("/password-code")
+    public Result<Void> sendPasswordCode(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session == null || !(session.getAttribute("user") instanceof User user)) return Result.unauthorized("请先登录");
+        emailAuth.sendPasswordCode(user.getId(), getClientIpAddress(request));
+        return Result.success("验证码已发送，有效期五分钟", null);
+    }
+
+    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
+    @ResponseStatus(org.springframework.http.HttpStatus.BAD_REQUEST)
+    public Result<Void> invalidPassword(RuntimeException error) { return Result.badRequest(error.getMessage()); }
 
     /**
      * 获取客户端IP地址

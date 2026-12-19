@@ -33,6 +33,7 @@ public class AppAgentServiceImpl implements AppAgentService {
     private final ApplicationMapper applicationMapper;
     private final UserMapper userMapper;
     private final SecurityUtils securityUtils;
+    private final com.ayssu.ciphergate.service.DeveloperEmailIdentityService emailIdentities;
 
     private void checkAppPermission(Long appId, Long operatorId) {
         Application app = applicationMapper.selectById(appId);
@@ -209,13 +210,17 @@ public class AppAgentServiceImpl implements AppAgentService {
 
     @Override
     public AgentBindUserDTO findBindUserByGithubId(Long appId, String githubId, Long operatorId) {
+        return findBindUser(appId, githubId, operatorId);
+    }
+
+    @Override
+    public AgentBindUserDTO findBindUser(Long appId, String identity, Long operatorId) {
         checkAppPermission(appId, operatorId);
-        if (!StringUtils.hasText(githubId)) {
+        if (!StringUtils.hasText(identity) || identity.length() > 254) {
             return null;
         }
-        User u = userMapper.selectOne(new LambdaQueryWrapper<User>()
-                .eq(User::getGithubId, githubId.trim())
-                .last("limit 1"));
+        User u = identity.contains("@") ? emailIdentities.find(identity) : userMapper.selectOne(new LambdaQueryWrapper<User>()
+                .eq(User::getGithubId, identity.trim()));
         if (u == null) {
             return null;
         }

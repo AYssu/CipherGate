@@ -71,6 +71,8 @@ public interface UserService extends IService<User> {
      */
     User findByLogin(String login);
 
+    User findByLoginIdentity(String identity);
+
     /**
      * 获取指定角色的所有用户
      */

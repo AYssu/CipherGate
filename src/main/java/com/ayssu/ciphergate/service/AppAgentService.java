@@ -18,5 +18,7 @@ public interface AppAgentService {
     void updateQuotas(Long appId, Long agentId, Map<String, Long> quotas, Long operatorId);
 
     AgentBindUserDTO findBindUserByGithubId(Long appId, String githubId, Long operatorId);
+
+    AgentBindUserDTO findBindUser(Long appId, String identity, Long operatorId);
 }
 

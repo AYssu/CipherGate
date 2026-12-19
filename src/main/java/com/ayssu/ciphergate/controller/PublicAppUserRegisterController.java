@@ -13,11 +13,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.ayssu.ciphergate.util.IpUtil;
+import com.ayssu.ciphergate.mapper.ApplicationMapper;
 /**
  * 应用终端用户自助注册（公开接口，无需登录）。
  */
@@ -32,6 +34,20 @@ public class PublicAppUserRegisterController {
     private final AppUserRegisterVerificationService registerVerificationService;
     private final com.ayssu.ciphergate.service.PublicChallengeService challenges;
     private final com.ayssu.ciphergate.service.PublicAbuseGuard abuseGuard;
+    private final ApplicationMapper applicationMapper;
+
+    @GetMapping("/options/{appId}")
+    @Operation(summary = "获取应用注册选项", description = "返回应用名称和注册邮箱后缀提示，不返回内部配置")
+    public Result<java.util.Map<String, Object>> options(@org.springframework.web.bind.annotation.PathVariable Long appId) {
+        if (appId == null || appId <= 0) return Result.notFound("应用不存在");
+        var app = applicationMapper.selectById(appId);
+        if (app == null || !Integer.valueOf(1).equals(app.getStatus())) return Result.notFound("应用不存在或未启用");
+        var data = new java.util.LinkedHashMap<String, Object>();
+        data.put("id", app.getId());
+        data.put("appName", app.getAppName());
+        data.put("allowedEmailDomains", com.ayssu.ciphergate.util.RegistrationEmailPolicy.domains(app.getRegistrationEmailDomains()));
+        return Result.success(data);
+    }
 
     @PostMapping("/send-email-code")
     @Operation(summary = "发送注册邮箱验证码", description = "验证码写入 Redis，3 分钟有效，仅用于注册；60 秒内不可重复发送同一邮箱")

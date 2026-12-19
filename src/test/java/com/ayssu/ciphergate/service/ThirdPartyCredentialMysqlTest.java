@@ -57,6 +57,10 @@ class ThirdPartyCredentialMysqlTest {
             Matcher m = Pattern.compile("CREATE TABLE IF NOT EXISTS " + table + " \\(.*?;", Pattern.DOTALL).matcher(init);
             assertTrue(m.find(), table); jdbc.execute(m.group());
         }
+        try (var connection=ds.getConnection()) {
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
+                    new org.springframework.core.io.ClassPathResource("db/migration/V9__application_registration_email_domains.sql"));
+        }
         // 升级脚本重跑不能扩大授权或删除绑定。
         executeUpgrade(); executeUpgrade();
         String integrationUpgrade = Files.readString(Path.of("src/main/resources/db/migration/V4__third_party_integration_permissions.sql")).replaceAll("(?m)^--.*$", "");

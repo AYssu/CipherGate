@@ -84,9 +84,10 @@ public class AppAgentController {
 
     @GetMapping("/lookup-user")
     @RequirePermission("APP_UPDATE")
-    @Operation(summary = "按 GitHub ID 查询可绑定用户")
-    public Result<AgentBindUserDTO> lookupUser(@PathVariable Long appId, @RequestParam String githubId) {
-        AgentBindUserDTO user = appAgentService.findBindUserByGithubId(appId, githubId, currentUserId());
+    @Operation(summary = "按已验证邮箱或 GitHub ID 查询可绑定用户")
+    public Result<AgentBindUserDTO> lookupUser(@PathVariable Long appId, @RequestParam(required = false) String identity,
+                                             @RequestParam(required = false) String githubId) {
+        AgentBindUserDTO user = appAgentService.findBindUser(appId, identity != null ? identity : githubId, currentUserId());
         if (user == null) {
             return Result.error("用户不存在");
         }

@@ -8,6 +8,8 @@ async function mock(page: Page) {
     }
     const path = new URL(route.request().url()).pathname;
     let data: unknown = [];
+    if (path.includes('/register/options/')) data = { id: 12, appName: '测试应用', allowedEmailDomains: [] };
+    if (path === '/api/auth/email/options') data = { mailReady: true, registrationReady: true, allowedEmailDomains: [] };
     if (path.endsWith('/captcha') || path.endsWith('/challenge')) data = { captchaId: 'captcha', image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6V8AAAAASUVORK5CYII=' };
     if (path.endsWith('/recovery/apps')) data = [{ appId: 1, appName: '我的应用' }];
     if (path.endsWith('/query-remaining')) data = { keyCodeMasked: 'ABCD****1234', status: 2, remainingSeconds: 86400, boundDevice: true, boundIp: false, unbindCount: 0, unbindLimit: 3, unbindRemaining: 3 };
@@ -245,7 +247,7 @@ test('homepage keeps both login paths visible and links each scenario to its own
   await developer.click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('tab', { name: '密码登录' }).click();
-  await expect(dialog.getByLabel('GitHub 账号名')).toBeVisible();
+  await expect(dialog.getByLabel('邮箱或账号')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   if (isMobile) await page.getByRole('button', { name: '展开网站导航' }).click();

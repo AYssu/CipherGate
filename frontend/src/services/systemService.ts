@@ -158,7 +158,7 @@ export const systemApi = {
   },
 
   /** 设置密码（已登录用户） */
-  setPassword: (data: { newPassword: string }) => {
+  setPassword: (data: { newPassword: string; emailCode: string }) => {
     return request.post<unknown, ApiResponse<null>>('/auth/set-password', data);
   },
 

@@ -126,7 +126,7 @@ public class ActivityLogController {
         }
 
         // 获取活动日志未读统计
-        Map<String, Object> activityStats = activityLogService.getUnreadCount(user.getGithubId());
+        Map<String, Object> activityStats = activityLogService.getUnreadCount(user.getId());
 
         // 获取系统消息未读统计
         Map<String, Object> messageStats = systemMessageService.getUnreadCount(user.getId());
@@ -155,7 +155,7 @@ public class ActivityLogController {
         User user = currentUser(authentication);
         if (user == null) return Result.error("未登录");
 
-        activityLogService.markAsRead(id, user.getGithubId());
+        activityLogService.markAsRead(id, user.getId());
         return Result.success(null);
     }
     
@@ -170,7 +170,7 @@ public class ActivityLogController {
         User user = currentUser(authentication);
         if (user == null) return Result.error("未登录");
 
-        activityLogService.markBatchAsRead(ids, user.getGithubId());
+        activityLogService.markBatchAsRead(ids, user.getId());
         return Result.success(null);
     }
     
@@ -183,7 +183,7 @@ public class ActivityLogController {
         User user = currentUser(authentication);
         if (user == null) return Result.error("未登录");
 
-        activityLogService.markAllAsRead(user.getGithubId());
+        activityLogService.markAllAsRead(user.getId());
         return Result.success(null);
     }
 }

@@ -10,7 +10,11 @@ import lombok.Data;
 @Data
 public class SetPasswordRequest {
 
+    @NotBlank(message = "请输入邮箱验证码")
+    @jakarta.validation.constraints.Pattern(regexp = "[0-9]{6}", message = "请输入六位邮箱验证码")
+    private String emailCode;
+
     @NotBlank(message = "新密码不能为空")
-    @Size(min = 6, max = 100, message = "密码长度 6-100 个字符")
+    @Size(min = 6, max = 50, message = "密码长度须为6-50位")
     private String newPassword;
 }

@@ -26,6 +26,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
     private final UserService userService;
     private final OAuth2ProxyConfig oAuth2ProxyConfig;
+    private final com.ayssu.ciphergate.service.DeveloperGithubBindingService githubBindings;
 
     public void configureRestOperations() {
         RestTemplate restTemplate = oAuth2ProxyConfig.createOAuth2RestTemplate();
@@ -37,7 +38,15 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
     public OAuth2User loadUser(OAuth2UserRequest userRequest) throws OAuth2AuthenticationException {
         OAuth2User oauth2User = super.loadUser(userRequest);
 
-        User user = userService.findOrCreateUser(oauth2User);
+        User user;
+        try {
+            var attributes = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+            var request = attributes instanceof org.springframework.web.context.request.ServletRequestAttributes servlet ? servlet.getRequest() : null;
+            user = request == null ? null : githubBindings.complete(request, oauth2User);
+            if (user == null) user = userService.findOrCreateUser(oauth2User);
+        } catch (IllegalArgumentException ex) {
+            throw new OAuth2AuthenticationException(new OAuth2Error("github_binding_failed"), "GitHub 绑定失败，请重新操作");
+        }
 
         User userWithRoles = userService.getUserWithRolesAndPermissions(user.getId());
         if (userWithRoles.getStatus() == null || userWithRoles.getStatus() != 1) {

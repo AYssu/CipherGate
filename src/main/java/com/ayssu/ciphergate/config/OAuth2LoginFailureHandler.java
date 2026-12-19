@@ -42,7 +42,13 @@ public class OAuth2LoginFailureHandler extends SimpleUrlAuthenticationFailureHan
         log.error("=== OAuth2 登录失败处理完成 ===");
         
         // 重定向到前端首页并显示错误，避免落到后端 "/" 触发 Whitelabel 404
-        getRedirectStrategy().sendRedirect(request, response, resolveFrontendFailureUrl());
+        var session = request.getSession(false);
+        if (session != null && (session.getAttribute(com.ayssu.ciphergate.service.DeveloperGithubBindingService.INTENT) != null
+                || session.getAttribute(com.ayssu.ciphergate.service.DeveloperGithubBindingService.RESULT) != null)) {
+            session.removeAttribute(com.ayssu.ciphergate.service.DeveloperGithubBindingService.INTENT);
+            session.removeAttribute(com.ayssu.ciphergate.service.DeveloperGithubBindingService.RESULT);
+            getRedirectStrategy().sendRedirect(request, response, URI.create(systemConfigService.getFrontendUrl()).resolve("/profile?github=failed").toString());
+        } else getRedirectStrategy().sendRedirect(request, response, resolveFrontendFailureUrl());
     }
 
     private String resolveFrontendFailureUrl() {

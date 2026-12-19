@@ -27,6 +27,8 @@ public class SecurityConfig {
     private final OAuth2ProxyConfig oAuth2ProxyConfig;
     private final com.ayssu.ciphergate.service.SystemConfigService systemConfigService;
     private final ObjectMapper objectMapper;
+    private final org.springframework.security.oauth2.client.registration.ClientRegistrationRepository clients;
+    private final com.ayssu.ciphergate.service.DeveloperGithubBindingService githubBindings;
 
     @PostConstruct
     public void init() {
@@ -59,6 +61,8 @@ public class SecurityConfig {
                                 "/api/user/status",
                                 "/api/v1/**",
                                 "/api/auth/login",
+                                "/api/auth/email/options", "/api/auth/email/send-code",
+                                "/api/auth/email/register", "/api/auth/email/recover",
                                 "/api/payment/notify",
                                 "/api/payment/return",
                                 "/api/portal/payment/notify",
@@ -74,6 +78,8 @@ public class SecurityConfig {
                         .anyRequest().authenticated()
                 )
                 .oauth2Login(oauth2 -> {
+                    oauth2.authorizationEndpoint(endpoint -> endpoint.authorizationRequestResolver(
+                            new DeveloperGithubAuthorizationResolver(clients, githubBindings)));
                     oauth2.userInfoEndpoint(userInfo -> userInfo
                             .userService(customOAuth2UserService));
                     // 始终安装自定义 token client；其请求工厂会按当前配置选择直连或代理。

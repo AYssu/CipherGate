@@ -19,7 +19,7 @@ import java.util.UUID;
 public class PublicChallengeService {
     private final StringRedisTemplate redis;
     private final PublicAbuseGuard guard;
-    private static final Set<String> PURPOSES = Set.of("register-email", "license-query", "license-unbind", "app-user-query", "trial-query", "trial-apply");
+    private static final Set<String> PURPOSES = Set.of("register-email", "license-query", "license-unbind", "app-user-query", "trial-query", "trial-apply", "developer-register", "developer-recover");
     private static final SecureRandom RANDOM = new SecureRandom();
     private static String key(String id) { return "public:challenge:" + id; }
     public Map<String, String> issue(String purpose, String ip) {

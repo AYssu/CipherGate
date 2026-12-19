@@ -1,6 +1,7 @@
+import DeveloperAuthPanel from '../components/DeveloperAuthPanel';
 import { rememberApp } from '../portal/services/currentApp';
 import React, { useState, useEffect, useCallback } from 'react';
-import { Button, ConfigProvider, Form, Input, message, Modal, Tabs } from 'antd';
+import { Button, ConfigProvider, Form, Input, message, Modal } from 'antd';
 import {
   ApiOutlined, AppstoreOutlined, ArrowRightOutlined, BookOutlined,
   CloudUploadOutlined, CodeOutlined, GithubOutlined, HistoryOutlined, TeamOutlined,
@@ -40,10 +41,6 @@ const Home: React.FC = () => {
   const [initForm] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [siteInfo, setSiteInfo] = useState({ icpRecordNo: '', publicSecurityRecordNo: '', icpLicenseNo: '' });
-  const [loginMode, setLoginMode] = useState<'github' | 'password'>('github');
-  const [passwordLoginForm] = Form.useForm();
-  const [passwordLoginLoading, setPasswordLoginLoading] = useState(false);
-
   const [appUserModalVisible, setAppUserModalVisible] = useState(false);
   const [appUserLoginForm] = Form.useForm();
   const [appUserLoading, setAppUserLoading] = useState(false);
@@ -138,31 +135,6 @@ const Home: React.FC = () => {
       }
     } catch {
       // handled by interceptor
-    }
-  };
-
-  const handlePasswordLogin = async () => {
-    try {
-      const values = await passwordLoginForm.validateFields();
-      setPasswordLoginLoading(true);
-      const response = await systemApi.passwordLogin({
-        login: values.login,
-        password: values.password,
-      });
-      if (response?.success) {
-        message.success('登录成功');
-        setLoginModalVisible(false);
-        passwordLoginForm.resetFields();
-        window.location.href = '/dashboard';
-      } else {
-        message.error(response?.message || '登录失败');
-      }
-    } catch (error: unknown) {
-      if (error && typeof error === 'object' && 'errorFields' in error) {
-        message.error('请填写所有必填项');
-      }
-    } finally {
-      setPasswordLoginLoading(false);
     }
   };
 
@@ -340,38 +312,7 @@ const Home: React.FC = () => {
           open={loginModalVisible}
           onCancel={() => setLoginModalVisible(false)}
         >
-          <Tabs
-            className="public-service-mode"
-            activeKey={loginMode}
-            onChange={(key) => setLoginMode(key as 'github' | 'password')}
-            items={[
-              {
-                key: 'github',
-                label: 'GitHub',
-                children: (
-                  <Button type="primary" icon={<GithubOutlined />} block onClick={handleGithubLogin}>
-                    使用 GitHub 登录
-                  </Button>
-                ),
-              },
-              {
-                key: 'password',
-                label: '密码登录',
-                children: (
-                  <Form name="developer" form={passwordLoginForm} requiredMark={false} layout="vertical" onFinish={handlePasswordLogin}>
-                    <Form.Item name="login" label="GitHub 账号名" rules={[{ required: true, message: '请输入 GitHub 账号名' }]}>
-                      <Input prefix={<UserOutlined />} placeholder="GitHub 账号名" autoComplete="username" />
-                    </Form.Item>
-                    <Form.Item name="password" label="平台密码" rules={[{ required: true, message: '请输入密码' }]}>
-                      <Input.Password prefix={<LockOutlined />} placeholder="密码" autoComplete="current-password" />
-                    </Form.Item>
-                    <Button type="primary" htmlType="submit" loading={passwordLoginLoading} block>登录</Button>
-                    <p className="public-service-help">还没有平台密码？请先通过 GitHub 登录，再到个人资料中设置。</p>
-                  </Form>
-                ),
-              },
-            ]}
-          />
+          <DeveloperAuthPanel onGithubLogin={() => void handleGithubLogin()} onLogin={() => { window.location.href = '/dashboard'; }} />
         </Modal>
 
         <Modal

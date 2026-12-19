@@ -32,6 +32,7 @@ class PublicChallengeSecurityTest {
         @Bean OAuth2LoginSuccessHandler success(){return mock(OAuth2LoginSuccessHandler.class);}
         @Bean OAuth2LoginFailureHandler failure(){return mock(OAuth2LoginFailureHandler.class);}
         @Bean CustomOAuth2UserService oauthUsers(){return mock(CustomOAuth2UserService.class);}
+        @Bean DeveloperGithubBindingService bindings(){return mock(DeveloperGithubBindingService.class);}
         @Bean SystemConfigService config(){return mock(SystemConfigService.class);}
         @Bean OAuth2ProxyConfig proxy(SystemConfigService config){return new OAuth2ProxyConfig(config);}
         @Bean ObjectMapper json(){return new ObjectMapper().findAndRegisterModules();}

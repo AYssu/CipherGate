@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
-import { Card, Row, Col, Avatar, Typography, Space, Tag, Statistic, Descriptions, Button, Modal, Form, Input, message, Grid } from 'antd';
-import { UserOutlined, GithubOutlined, MailOutlined, TeamOutlined, IdcardOutlined, SafetyOutlined, KeyOutlined } from '@ant-design/icons';
-import { systemApi } from '../services';
+import React from 'react';
+import { Card, Row, Col, Avatar, Typography, Space, Tag, Statistic, Descriptions, Grid } from 'antd';
+import { UserOutlined, GithubOutlined, MailOutlined, TeamOutlined, IdcardOutlined, SafetyOutlined } from '@ant-design/icons';
 import type { User } from '../services';
-import M5BottomSheet from './M5BottomSheet';
+import DeveloperAccountSecurity from './DeveloperAccountSecurity';
 
 const { Title, Text } = Typography;
 
@@ -14,33 +13,6 @@ interface ProfileContentProps {
 const ProfileContent: React.FC<ProfileContentProps> = ({ userInfo }) => {
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md;
-  const [passwordModalVisible, setPasswordModalVisible] = useState(false);
-  const [passwordForm] = Form.useForm<{ newPassword: string; confirmPassword: string }>();
-  const [passwordLoading, setPasswordLoading] = useState(false);
-
-  const handleSetPassword = async () => {
-    try {
-      const values = await passwordForm.validateFields();
-      setPasswordLoading(true);
-      const response = await systemApi.setPassword({
-        newPassword: values.newPassword,
-      });
-      if (response?.success) {
-        message.success('密码设置成功');
-        setPasswordModalVisible(false);
-        passwordForm.resetFields();
-      } else {
-        message.error(response?.message || '密码设置失败');
-      }
-    } catch (error: unknown) {
-      if (error && typeof error === 'object' && 'errorFields' in error) {
-        message.error('请填写所有必填项');
-      }
-    } finally {
-      setPasswordLoading(false);
-    }
-  };
-
   return (
     <div style={{ padding: 0 }}>
       {/* 用户概览卡片 */}
@@ -60,7 +32,7 @@ const ProfileContent: React.FC<ProfileContentProps> = ({ userInfo }) => {
             </Title>
             <Space size={isMobile ? 6 : 16} wrap>
               <Text type="secondary" style={{ fontSize: isMobile ? 12 : 16 }}>
-                <GithubOutlined /> @{userInfo?.login}
+                {userInfo?.githubId ? <><GithubOutlined /> @{userInfo.login}</> : '邮箱账号'}
               </Text>
               {userInfo?.email && (
                 <Text type="secondary" style={{ fontSize: isMobile ? 12 : 16 }}>
@@ -85,14 +57,7 @@ const ProfileContent: React.FC<ProfileContentProps> = ({ userInfo }) => {
                     {role.roleName}
                   </Tag>
                 ))}
-                <Button
-                  type="link"
-                  icon={<KeyOutlined />}
-                  onClick={() => setPasswordModalVisible(true)}
-                  style={{ padding: isMobile ? '0 4px' : '4px 8px', fontSize: isMobile ? 11 : 13, height: 'auto' }}
-                >
-                  {isMobile ? '密码' : '设置密码'}
-                </Button>
+
               </Space>
             </div>
           </Col>
@@ -177,8 +142,8 @@ const ProfileContent: React.FC<ProfileContentProps> = ({ userInfo }) => {
               }}
             >
               <Descriptions.Item label="用户ID">{userInfo?.id}</Descriptions.Item>
-              <Descriptions.Item label="GitHub ID">{userInfo?.githubId}</Descriptions.Item>
-              <Descriptions.Item label="用户名">{userInfo?.login}</Descriptions.Item>
+              <Descriptions.Item label="GitHub ID">{userInfo?.githubId || '未绑定'}</Descriptions.Item>
+              <Descriptions.Item label="登录账号">{userInfo?.githubId ? userInfo.login : userInfo?.email}</Descriptions.Item>
               <Descriptions.Item label="显示名称">{userInfo?.name || '-'}</Descriptions.Item>
               <Descriptions.Item label="邮箱" span={isMobile ? 1 : 2}>
                 {userInfo?.email || '-'}
@@ -263,143 +228,7 @@ const ProfileContent: React.FC<ProfileContentProps> = ({ userInfo }) => {
         </Col>
       </Row>
 
-      {/* 设置密码弹窗 */}
-      {isMobile ? (
-        <M5BottomSheet
-          open={passwordModalVisible}
-          onClose={() => { setPasswordModalVisible(false); passwordForm.resetFields(); }}
-          title="设置密码"
-          footer={
-            <>
-              <Button onClick={() => { setPasswordModalVisible(false); passwordForm.resetFields(); }} style={{ flex: 1, height: 44, borderRadius: 10 }}>取消</Button>
-              <Button type="primary" loading={passwordLoading} onClick={handleSetPassword} style={{ flex: 1, height: 44, borderRadius: 10 }}>确认设置</Button>
-            </>
-          }
-        >
-          <div style={{ padding: '8px 0' }}>
-            <div style={{
-              padding: '12px 16px',
-              background: '#fff7e6',
-              border: '1px solid #ffd591',
-              borderRadius: 6,
-              marginBottom: 16,
-              fontSize: 13,
-              color: '#ad6800'
-            }}>
-              设置密码后，网络不佳时可使用 GitHub 账号名 + 密码登录
-            </div>
-            <Form form={passwordForm} layout="vertical">
-              <Form.Item
-                name="newPassword"
-                label="新密码"
-                rules={[
-                  { required: true, message: '请输入新密码' },
-                  { min: 6, message: '密码至少 6 个字符' }
-                ]}
-              >
-                <Input.Password
-                  placeholder="请输入新密码（至少 6 个字符）"
-                  size="large"
-                  autoComplete="new-password"
-                />
-              </Form.Item>
-              <Form.Item
-                name="confirmPassword"
-                label="确认密码"
-                dependencies={['newPassword']}
-                rules={[
-                  { required: true, message: '请确认密码' },
-                  ({ getFieldValue }) => ({
-                    validator(_, value) {
-                      if (!value || getFieldValue('newPassword') === value) {
-                        return Promise.resolve();
-                      }
-                      return Promise.reject(new Error('两次密码输入不一致'));
-                    },
-                  }),
-                ]}
-              >
-                <Input.Password
-                  placeholder="请再次输入密码"
-                  size="large"
-                  autoComplete="new-password"
-                />
-              </Form.Item>
-            </Form>
-          </div>
-        </M5BottomSheet>
-      ) : (
-        <Modal
-          title={
-            <Space>
-              <KeyOutlined style={{ color: '#1890ff' }} />
-              <span>设置密码</span>
-            </Space>
-          }
-          open={passwordModalVisible}
-          onCancel={() => {
-            setPasswordModalVisible(false);
-            passwordForm.resetFields();
-          }}
-          onOk={handleSetPassword}
-          confirmLoading={passwordLoading}
-          okText="确认设置"
-          cancelText="取消"
-          width={400}
-        >
-          <div style={{ padding: '8px 0' }}>
-            <div style={{
-              padding: '12px 16px',
-              background: '#fff7e6',
-              border: '1px solid #ffd591',
-              borderRadius: 6,
-              marginBottom: 16,
-              fontSize: 13,
-              color: '#ad6800'
-            }}>
-              设置密码后，网络不佳时可使用 GitHub 账号名 + 密码登录
-            </div>
-            <Form form={passwordForm} layout="vertical">
-              <Form.Item
-                name="newPassword"
-                label="新密码"
-                rules={[
-                  { required: true, message: '请输入新密码' },
-                  { min: 6, message: '密码至少 6 个字符' }
-                ]}
-              >
-                <Input.Password
-                  placeholder="请输入新密码（至少 6 个字符）"
-                  size="large"
-                  autoComplete="new-password"
-                />
-              </Form.Item>
-              <Form.Item
-                name="confirmPassword"
-                label="确认密码"
-                dependencies={['newPassword']}
-                rules={[
-                  { required: true, message: '请确认密码' },
-                  ({ getFieldValue }) => ({
-                    validator(_, value) {
-                      if (!value || getFieldValue('newPassword') === value) {
-                        return Promise.resolve();
-                      }
-                      return Promise.reject(new Error('两次密码输入不一致'));
-                    },
-                  }),
-                ]}
-              >
-                <Input.Password
-                  placeholder="请再次输入密码"
-                  size="large"
-                  autoComplete="new-password"
-                />
-              </Form.Item>
-            </Form>
-          </div>
-        </Modal>
-      )}
+      {userInfo && <div style={{ marginTop: isMobile ? 12 : 24 }}><DeveloperAccountSecurity user={userInfo} /></div>}
     </div>
   );
 };
