@@ -34,7 +34,9 @@ class LicenseImportTemplateTest {
             assertNotNull(data.getRow(0).getCell(3).getCellComment());
             assertTrue(data.getRow(0).getCell(3).getCellComment().getString().getString().contains("统一为未使用"));
             assertTrue(data.getRow(0).getCell(1).getCellComment().getString().getString().contains("导入窗口"));
-            assertNotEquals(data.getRow(1).getCell(0).getCellStyle().getFillForegroundColor(), data.getRow(1).getCell(1).getCellStyle().getFillForegroundColor());
+            assertEquals(data.getRow(1).getCell(0).getCellStyle().getFillForegroundColor(), data.getRow(1).getCell(1).getCellStyle().getFillForegroundColor());
+            assertEquals(data.getRow(1).getCell(0).getCellStyle().getFillForegroundColor(), data.getRow(2).getCell(0).getCellStyle().getFillForegroundColor());
+            assertEquals(data.getRow(0).getCell(0).getCellStyle().getFillForegroundColor(), data.getRow(0).getCell(1).getCellStyle().getFillForegroundColor());
             assertTrue(data.getDataValidations().get(0).getValidationConstraint().getExplicitListValues().length >= 7);
             assertEquals("2030-12-31 23:59:59", book.getSheetAt(1).getRow(3).getCell(8).getStringCellValue());
         }

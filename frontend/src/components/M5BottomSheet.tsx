@@ -329,7 +329,7 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
               alignItems: 'center',
               justifyContent: 'space-between',
             }}>
-              <span id={titleId}>{title}</span>
+              <span id={titleId} style={{ minWidth: 0, overflowWrap: 'anywhere', paddingInlineEnd: 12 }}>{title}</span>
               {closeText && (
                 <button
                   type="button"
@@ -337,7 +337,10 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
                   style={{
                     border: 0,
                     background: 'transparent',
-                    padding: 0,
+                    minWidth: 44,
+                    minHeight: 44,
+                    flexShrink: 0,
+                    padding: '8px 0 8px 8px',
                     font: 'inherit',
                     fontSize: 14,
                     color: '#1677ff',
@@ -352,8 +355,9 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
           )}
         </div>
 
-        <div style={{
-          padding: '16px 16px 0',
+        <div className="cg-sheet-body" style={{
+          padding: '20px 16px',
+          paddingBottom: footer ? 24 : 'calc(24px + env(safe-area-inset-bottom))',
           flex: 1,
           overflowY: 'auto',
           WebkitOverflowScrolling: 'touch',
@@ -365,8 +369,9 @@ const M5BottomSheet: React.FC<M5BottomSheetProps> = ({
         </div>
 
         {footer && (
-          <div style={{
-            padding: '12px 16px',
+          <div className="cg-sheet-footer" style={{
+            padding: '16px',
+            paddingBottom: 'calc(16px + env(safe-area-inset-bottom))',
             borderTop: '1px solid #f0f0f0',
             display: 'flex',
             justifyContent: 'flex-end',

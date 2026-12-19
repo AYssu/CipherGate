@@ -10,6 +10,7 @@ import { ThemeProvider } from './theme';
 import { useTheme } from './theme/context';
 import '@uiw/react-md-editor/markdown-editor.css';
 import './App.css';
+import './components/DialogLayout.css';
 
 dayjs.locale('zh-cn');
 
@@ -23,7 +24,10 @@ const antdZhCN = {
     page: '页',
   },
 };
-const localizedModalClose = { closable: { 'aria-label': '关闭弹窗' } };
+const localizedModalClose = {
+  closable: { 'aria-label': '关闭弹窗' },
+  classNames: { header: 'cg-dialog-header', footer: 'cg-dialog-footer' },
+};
 const localizedDrawerClose = { closable: { 'aria-label': '关闭面板' } };
 
 const ThemedApp: React.FC = () => {
