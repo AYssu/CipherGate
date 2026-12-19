@@ -1,0 +1,21 @@
+/* The title owns its actions; the absolute close control has a separate lane. */
+.ant-modal .cg-dialog-header {
+  min-height: 32px;
+  padding-inline-end: 44px;
+  margin-bottom: 20px;
+}
+.cg-dialog-header .ant-modal-title { min-width: 0; overflow-wrap: anywhere; }
+.dialog-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.dialog-heading > .ant-space { flex-wrap: wrap; min-width: 0; }
+.dialog-heading > .ant-btn { flex-shrink: 0; }
+.ant-modal .cg-dialog-footer {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line, #e3e9f0);
+}
+.ant-modal .ant-modal-body { overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .ant-modal .cg-dialog-header { margin-bottom: 16px; }
+  .mobile-modal .cg-dialog-header { padding-inline-end: 60px !important; }
+  .ant-modal .cg-dialog-footer { margin-top: 20px; }
+}

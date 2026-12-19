@@ -1637,7 +1637,7 @@ const ApplicationManagementContent: React.FC = () => {
         <Modal
           title={
             encryptionApp ? (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div className="dialog-heading">
                 <Space>
                   <SlidersOutlined />
                   <span>加密配置</span>
