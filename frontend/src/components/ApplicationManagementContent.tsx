@@ -302,6 +302,7 @@ const ApplicationManagementContent: React.FC = () => {
       form.setFieldsValue({
         appName: app.appName,
         description: app.description,
+        registrationEmailDomains: app.registrationEmailDomains ?? '',
         notice: app.notice,
         updateNotice: app.updateNotice,
         category: app.category,
@@ -748,7 +749,7 @@ const ApplicationManagementContent: React.FC = () => {
     const app = agentApp;
     if (!app || agentPending.current) return;
     const githubId = bindGithubId.trim();
-    if (!githubId) { message.warning('请先输入 GitHub ID'); return; }
+    if (!githubId) { message.warning('请先输入已验证邮箱或 GitHub ID'); return; }
     const request = ++lookupRequest.current;
     const current = () => request === lookupRequest.current && agentRequest.current.appId === app.id;
     setBindLookupLoading(true); setBindUser(null); agentForm.setFieldValue('userId', undefined);
@@ -1119,6 +1120,15 @@ const ApplicationManagementContent: React.FC = () => {
           placeholder="请输入应用描述"
           autoSize={{ minRows: 3, maxRows: 10 }}
         />
+      </Form.Item>
+
+      <Form.Item
+        label="终端用户注册邮箱后缀"
+        name="registrationEmailDomains"
+        extra="每行一个完整域名，例如 qq.com；留空表示不限。仅影响这个应用的邮箱注册。"
+        rules={[{ max: 4000, message: '邮箱后缀配置不能超过4000个字符' }]}
+      >
+        <TextArea placeholder={'qq.com\nexample.com'} autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} showCount />
       </Form.Item>
 
       <Row gutter={isMobile ? [8, 0] : 16}>
@@ -1802,7 +1812,7 @@ const ApplicationManagementContent: React.FC = () => {
                       <Input
                         value={bindGithubId}
                         onChange={(e) => { lookupRequest.current++; setBindLookupLoading(false); setBindGithubId(e.target.value); setBindUser(null); agentForm.setFieldValue('userId', undefined); }}
-                        placeholder="输入对方 GitHub ID"
+                        placeholder="输入对方已验证邮箱或 GitHub ID"
                       />
                       <Button loading={bindLookupLoading} onClick={() => void handleLookupBindUser()}>
                         查询
@@ -1924,7 +1934,7 @@ const ApplicationManagementContent: React.FC = () => {
                       <Input
                         value={bindGithubId}
                         onChange={(e) => { lookupRequest.current++; setBindLookupLoading(false); setBindGithubId(e.target.value); setBindUser(null); agentForm.setFieldValue('userId', undefined); }}
-                        placeholder="输入对方 GitHub ID"
+                        placeholder="输入对方已验证邮箱或 GitHub ID"
                       />
                       <Button loading={bindLookupLoading} onClick={() => void handleLookupBindUser()}>
                         查询

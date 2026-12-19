@@ -10,6 +10,7 @@ async function mock(page: Page, handler: (route: Route, url: URL) => Promise<boo
     if (await handler(route, url)) return;
     if (url.pathname === '/api/csrf') { await route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'acceptance-csrf' } }); return; }
     let data: unknown = [];
+    if (url.pathname.includes('/register/options/')) data = { id: 12, appName: '测试应用', allowedEmailDomains: [] };
     if (url.pathname === '/api/portal/settings/profile') data = { username: '测试用户', email: 'user@example.test' };
     if (url.pathname === '/api/public/challenge') data = { captchaId: 'acceptance-captcha', image };
     await route.fulfill({ json: ok(data) });

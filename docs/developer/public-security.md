@@ -53,3 +53,24 @@ CI覆盖跨应用登录、临时票据权限、OTP并发消费/回滚、真实Re
 `GET /api/public/challenge?purpose=register-email` 必须允许未登录访问，仍受 Redis 限流和用途校验；不能要求用户先登录再获取注册验证码。响应带 `Cache-Control: no-store`，客户端刷新时附加时间戳，防止内置浏览器或中间缓存复用已消费的挑战。注册、卡密与会员查询的业务提交仍校验一次性挑战，未开放其他后台接口。
 
 若注册页没有图片，先用不带 Cookie 的请求检查此接口：401 表示匿名访问规则有误，429 表示触发限流；200 应包含 `captchaId` 与非空 PNG data URL。页面显示加载或失败重试状态，图片解码失败也可点击重试。不要通过关闭验证码绕过故障。
+
+## 开发者邮箱账号
+
+平台开发者可在首页通过邮箱验证码注册，并以邮箱和密码登录。公开接口如下；它们使用平台会话的 CSRF 防护，调用前需获取 `GET /api/csrf`，保持同一 Cookie，并按响应的 `headerName` 传递 `token`。
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /api/auth/email/options` | 返回邮件服务可用状态、是否完成管理员初始化和允许注册的邮箱域名 |
+| `POST /api/auth/email/send-code` | 传入 `email`、`action`（`register` 或 `recover`）和嵌套 `challenge`（`captchaId`、`captchaCode`）；挑战用途分别为 `developer-register`、`developer-recover` |
+| `POST /api/auth/email/register` | 传入 `email`、`code`、`password`，验证邮箱并创建普通开发者 |
+| `POST /api/auth/email/recover` | 同上三个字段，使用独立找回验证码重置密码 |
+| `POST /api/auth/login` | `login` 可填写已验证邮箱或兼容的 GitHub 账号名，`password` 为平台密码 |
+| `POST /api/auth/password-code` | 已登录用户向自己的已验证邮箱发送设置密码验证码 |
+| `POST /api/auth/set-password` | 已登录，传入 `newPassword`、`emailCode`，成功后需重新登录 |
+| `POST /api/user/github-binding/start` | 已登录，验证 `currentPassword` 后返回一次性的 GitHub 授权入口 |
+
+发码响应不区分邮箱是否存在；已知与未知邮箱均进入有界后台队列，SMTP 耗时不参与账号存在性响应。服务重启可能丢失尚未发送的排队任务，可在冷却结束后重试。验证码五分钟有效、仅限当前用途，一次消费与账号修改处于同一数据库事务；失败次数不会随事务回滚清空。GitHub 绑定还校验原会话、OAuth state、五分钟期限及当前凭据，已关联其他账号时拒绝绑定，不自动合并账号。
+
+开发者注册域名规则由超级管理员在「系统配置 → 注册规则」维护，接口为 `GET/PUT /api/config/developer-registration`，请求字段 `allowedEmailDomains` 为换行或逗号分隔的完整域名。应用自助注册规则使用应用字段 `registrationEmailDomains`；`GET /api/public/app-user/register/options/{appId}` 仅返回应用标识、名称和允许的邮箱后缀。两层规则均在发码及提交时校验，留空不限，不影响已有用户登录。
+
+该能力增加 V8、V9 数据库迁移，前后端需一起更新。保留内部用户 ID 及业务归属，历史重复验证邮箱不自动登记为登录身份。迁移与恢复条件见[数据库迁移规范](/database/README)。

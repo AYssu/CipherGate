@@ -34,7 +34,9 @@ public class OAuth2LoginSuccessHandler extends SimpleUrlAuthenticationSuccessHan
         OAuth2User oauth2User = (OAuth2User) authentication.getPrincipal();
         
         // 保存或更新用户信息到数据库
-        User user = userService.findOrCreateUser(oauth2User);
+        Object githubId = oauth2User.getAttribute("id");
+        User user = userService.getUserByGithubId(githubId == null ? null : githubId.toString());
+        if (user == null) throw new ServletException("OAuth account was not persisted");
         log.info("保存/更新用户信息: {}", user);
 
         // Session 中保存包含角色和权限的完整用户，供业务接口统一读取。
@@ -47,6 +49,7 @@ public class OAuth2LoginSuccessHandler extends SimpleUrlAuthenticationSuccessHan
         HttpSession session = request.getSession();
         session.setAttribute("user", sessionUser);
         session.setAttribute("githubUser", oauth2User.getAttributes());
+        session.removeAttribute("passwordAuth");
         
         // 设置 Session 最大不活跃时间（7天）
         session.setMaxInactiveInterval(7 * 24 * 60 * 60);
@@ -71,6 +74,10 @@ public class OAuth2LoginSuccessHandler extends SimpleUrlAuthenticationSuccessHan
         
         // 重定向到前端（从配置中获取前端地址）
         String frontendUrl = systemConfigService.getFrontendUrl();
+        if ("linked".equals(session.getAttribute(com.ayssu.ciphergate.service.DeveloperGithubBindingService.RESULT))) {
+            session.removeAttribute(com.ayssu.ciphergate.service.DeveloperGithubBindingService.RESULT);
+            frontendUrl = java.net.URI.create(frontendUrl).resolve("/profile?github=linked").toString();
+        }
         log.info("重定向到前端: {}", frontendUrl);
         if (sessionUser.isEmailBindingRequired()) {
             java.net.URI origin = java.net.URI.create(frontendUrl);

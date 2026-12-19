@@ -68,6 +68,7 @@ public class AppUserRegisterVerificationService {
         if (app.getStatus() != null && app.getStatus() != 1) {
             throw new IllegalStateException("应用暂不可注册");
         }
+        com.ayssu.ciphergate.util.RegistrationEmailPolicy.requireAllowed(email, app.getRegistrationEmailDomains());
 
         if (!otpRedisService.reserveSend(appId, email)) {
             throw new IllegalStateException("发送过于频繁，请 60 秒后再试");
@@ -114,6 +115,8 @@ public class AppUserRegisterVerificationService {
         if (app.getStatus() != null && app.getStatus() != 1) {
             throw new IllegalStateException("应用暂不可注册");
         }
+
+        com.ayssu.ciphergate.util.RegistrationEmailPolicy.requireAllowed(email, app.getRegistrationEmailDomains());
 
         if (!userMembershipService.checkUserRegisterQuota(app.getOwnerId(), 1)) {
             throw new IllegalStateException("终端用户注册额度不足，请联系应用管理员升级会员");

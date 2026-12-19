@@ -227,6 +227,7 @@ public class ApplicationServiceImpl implements ApplicationService {
 
         Application application = new Application();
         BeanUtils.copyProperties(dto, application);
+        application.setRegistrationEmailDomains(com.ayssu.ciphergate.util.RegistrationEmailPolicy.normalize(dto.getRegistrationEmailDomains()));
         
         // 设置所属用户
         application.setOwnerId(userId);
@@ -299,6 +300,9 @@ public class ApplicationServiceImpl implements ApplicationService {
         }
         if (dto.getDescription() != null) {
             application.setDescription(dto.getDescription());
+        }
+        if (dto.getRegistrationEmailDomains() != null) {
+            application.setRegistrationEmailDomains(com.ayssu.ciphergate.util.RegistrationEmailPolicy.normalize(dto.getRegistrationEmailDomains()));
         }
         if (dto.getNotice() != null) {
             application.setNotice(dto.getNotice());

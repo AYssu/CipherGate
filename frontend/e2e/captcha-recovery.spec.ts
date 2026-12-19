@@ -12,6 +12,7 @@ test('QQ fresh browser recovers from failed captcha and sends the displayed chal
       await route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'mock-session-csrf-token' } }); return;
     }
     const url = new URL(route.request().url());
+    if (url.pathname.startsWith('/api/public/app-user/register/options/')) { await route.fulfill({ json: { code: 200, success: true, data: { id: 12, appName: '测试应用', allowedEmailDomains: [] } } }); return; }
     if (url.pathname === '/api/public/challenge') {
       calls++;
       timestamps.push(url.searchParams.get('_t') || '');

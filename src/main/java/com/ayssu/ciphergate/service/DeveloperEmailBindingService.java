@@ -21,6 +21,7 @@ public class DeveloperEmailBindingService {
     private final UserMapper users;
     private final PortalOtpService otp;
     private final PublicAbuseGuard guard;
+    private final DeveloperEmailIdentityService identities;
 
     public void sendCode(Long userId, String email, String ip) {
         requireGithubAccount(users.selectById(userId));
@@ -37,6 +38,7 @@ public class DeveloperEmailBindingService {
         requireGithubAccount(user);
         String normalized = normalize(email);
         otp.verify(normalized, purpose(userId), code, true);
+        identities.claim(userId, normalized);
         LocalDateTime now = LocalDateTime.now();
         if (users.update(null, new LambdaUpdateWrapper<User>().eq(User::getId, userId)
                 .set(User::getEmail, normalized).set(User::getEmailBoundAt, now).set(User::getUpdatedAt, now)) != 1)

@@ -24,7 +24,7 @@ class RegistrationPasswordPolicyTest {
         doAnswer(invocation -> { PasswordPolicy.validate(invocation.getArgument(4)); return null; })
             .when(service).completeSelfRegister(anyLong(), anyString(), anyString(), anyString(), nullable(String.class));
         mvc = MockMvcBuilders.standaloneSetup(new PublicAppUserRegisterController(
-                service, mock(PublicChallengeService.class), mock(PublicAbuseGuard.class)))
+                service, mock(PublicChallengeService.class), mock(PublicAbuseGuard.class), mock(com.ayssu.ciphergate.mapper.ApplicationMapper.class)))
             .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 

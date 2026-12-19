@@ -12,6 +12,8 @@ export interface Application {
   appKey: string;
   appSecret?: string;
   description?: string;
+  /** 终端用户注册允许的邮箱后缀，留空不限 */
+  registrationEmailDomains?: string;
   notice?: string;
   updateNotice?: string;
   updateFileStorageKey?: string;
@@ -54,6 +56,7 @@ export interface ApplicationDTO {
   id?: number;
   appName: string;
   description?: string;
+  registrationEmailDomains?: string;
   notice?: string;
   updateNotice?: string;
   updateFileStorageKey?: string;

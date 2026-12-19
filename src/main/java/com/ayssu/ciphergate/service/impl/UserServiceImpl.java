@@ -29,6 +29,9 @@ import java.util.List;
 public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements UserService {
     
     private final UserMapper userMapper;
+
+    @Autowired
+    private com.ayssu.ciphergate.service.DeveloperEmailIdentityService emailIdentities;
     
     @Autowired
     private PermissionMapper permissionMapper;
@@ -251,6 +254,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
             }
         }
         return user;
+    }
+
+    @Override
+    public User findByLoginIdentity(String identity) {
+        if (identity.contains("@")) return emailIdentities.find(identity);
+        // Legacy login names are not unique in the old schema. Ambiguity must fail closed.
+        var matches = userMapper.selectList(new QueryWrapper<User>().eq("login", identity).last("LIMIT 2"));
+        return matches.size() == 1 ? matches.get(0) : null;
     }
 
     @Override

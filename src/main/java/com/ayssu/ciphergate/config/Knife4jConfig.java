@@ -54,6 +54,8 @@ public class Knife4jConfig {
             "/api/public/license/**",
             "/api/user/status",
             "/api/auth/login",
+            "/api/auth/email/options", "/api/auth/email/send-code",
+            "/api/auth/email/register", "/api/auth/email/recover",
             "/api/payment/notify",
             "/api/payment/return",
             "/api/portal/auth/captcha",

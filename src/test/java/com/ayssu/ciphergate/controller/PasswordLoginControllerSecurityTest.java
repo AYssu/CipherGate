@@ -32,7 +32,7 @@ class PasswordLoginControllerSecurityTest {
     @BeforeEach void setup() {
         users = mock(UserService.class); logs = mock(ActivityLogService.class);
         limiter = mock(LoginRateLimiter.class); guard = mock(PublicAbuseGuard.class);
-        controller = new PasswordLoginController(users, logs, limiter, guard);
+        controller = new PasswordLoginController(users, logs, limiter, guard, mock(com.ayssu.ciphergate.service.DeveloperEmailAuthService.class));
         http = mock(HttpServletRequest.class); response = mock(HttpServletResponse.class);
         when(http.getRemoteAddr()).thenReturn("192.0.2.4");
         request = new PasswordLoginRequest(); request.setLogin("  Member  "); request.setPassword("wrong-password");
@@ -49,7 +49,7 @@ class PasswordLoginControllerSecurityTest {
             case "invalid-hash" -> user.setPassword("not-a-bcrypt-hash");
             default -> { }
         }
-        when(users.findByLogin("member")).thenReturn(user);
+        when(users.findByLoginIdentity("member")).thenReturn(user);
         var result = controller.login(request, http, response);
         assertEquals(401, result.getCode()); assertEquals("用户名或密码错误", result.getMessage());
         assertNull(result.getData()); assertFalse(result.getSuccess());

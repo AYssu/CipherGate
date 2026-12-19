@@ -28,7 +28,7 @@ class AppAgentQuotaPreservationTest {
     private final AppAgentQuotaMapper quotas = mock(AppAgentQuotaMapper.class);
     private final ApplicationMapper applications = mock(ApplicationMapper.class);
     private final AppAgentServiceImpl service = new AppAgentServiceImpl(agents, permissions, quotas,
-            applications, mock(UserMapper.class), mock(SecurityUtils.class));
+            applications, mock(UserMapper.class), mock(SecurityUtils.class), mock(com.ayssu.ciphergate.service.DeveloperEmailIdentityService.class));
     private AppAgent agent;
     private AppAgentQuota day;
 

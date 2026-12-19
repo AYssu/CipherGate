@@ -18,7 +18,7 @@ class DeveloperEmailBindingServiceTest {
     UserMapper users = mock(UserMapper.class);
     PortalOtpService otp = mock(PortalOtpService.class);
     PublicAbuseGuard guard = mock(PublicAbuseGuard.class);
-    DeveloperEmailBindingService service = new DeveloperEmailBindingService(users, otp, guard);
+    DeveloperEmailBindingService service = new DeveloperEmailBindingService(users, otp, guard, mock(DeveloperEmailIdentityService.class));
     User user;
 
     @BeforeEach void setup() {

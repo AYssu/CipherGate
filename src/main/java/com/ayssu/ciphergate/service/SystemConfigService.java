@@ -26,6 +26,11 @@ public class SystemConfigService {
     public String getConfigValue(String configKey) {
         return getConfigValue(configKey, null);
     }
+
+    /** Security policy reads must not turn storage failures into an unrestricted default. */
+    public String getConfigValueStrict(String configKey) {
+        return systemConfigMapper.getConfigValue(configKey);
+    }
     
     /**
      * 获取配置值，如果不存在则返回默认值

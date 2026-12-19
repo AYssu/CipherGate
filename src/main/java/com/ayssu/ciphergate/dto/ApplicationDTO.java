@@ -21,6 +21,10 @@ public class ApplicationDTO {
     
     @Schema(description = "应用描述", example = "这是一个测试应用")
     private String description;
+
+    @jakarta.validation.constraints.Size(max = 4000)
+    @Schema(description = "注册允许的邮箱后缀，多个域名以逗号或换行分隔，留空不限")
+    private String registrationEmailDomains;
     
     @Schema(description = "应用公告")
     private String notice;

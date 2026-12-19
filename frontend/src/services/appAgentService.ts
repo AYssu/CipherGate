@@ -36,6 +36,6 @@ export const updateAppAgentPermissions = (appId: number, agentId: number, permis
 export const updateAppAgentQuotas = (appId: number, agentId: number, quotas: Record<string, number>) =>
   request.put<unknown, ApiResponse<string>>(`/applications/${appId}/agents/${agentId}/quotas`, quotas);
 
-export const lookupAppAgentBindUser = (appId: number, githubId: string) =>
-  request.get<unknown, ApiResponse<AgentBindUserDTO>>(`/applications/${appId}/agents/lookup-user`, { params: { githubId } });
+export const lookupAppAgentBindUser = (appId: number, identity: string) =>
+  request.get<unknown, ApiResponse<AgentBindUserDTO>>(`/applications/${appId}/agents/lookup-user`, { params: { identity } });
 

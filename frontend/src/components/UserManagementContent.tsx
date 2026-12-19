@@ -120,7 +120,7 @@ const UserManagementContent: React.FC = () => {
           />
           <div>
             <div style={{ fontWeight: 500, fontSize: isMobile ? 13 : 14 }}>{record.name || record.login}</div>
-            <Text type="secondary" style={{ fontSize: isMobile ? 11 : 12 }}>@{record.login}</Text>
+            <Text type="secondary" style={{ fontSize: isMobile ? 11 : 12, overflowWrap: 'anywhere' }}>{record.githubId ? `@${record.login}` : record.email}</Text>
           </div>
         </Space>
       ),
@@ -380,7 +380,7 @@ const UserManagementContent: React.FC = () => {
                         {user.status === 1 ? '正常' : '禁用'}
                       </Tag>
                     </div>
-                    <Text type="secondary" style={{ fontSize: 12 }}>@{user.login}</Text>
+                    <Text type="secondary" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{user.githubId ? `@${user.login}` : user.email}</Text>
                     {user.roles && user.roles.length > 0 && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
                         {user.roles.map(role => (

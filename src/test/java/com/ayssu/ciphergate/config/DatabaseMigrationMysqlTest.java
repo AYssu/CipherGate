@@ -101,7 +101,7 @@ class DatabaseMigrationMysqlTest {
         contextRunner.run(context -> {
             assertNull(context.getStartupFailure());
             assertNotNull(context.getBean(Flyway.class));
-            assertEquals(7, historyCount());
+            assertEquals(9, historyCount());
             // LegacyDatabaseVerifier deliberately validates only a pre-Flyway V1 database.
             // A freshly migrated database must instead match the latest additive migration.
             assertEquals(254L, jdbc.queryForObject("SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.columns "
@@ -112,7 +112,7 @@ class DatabaseMigrationMysqlTest {
         jdbc.update("UPDATE menus SET menu_name='自定义名称',sort_order=99 WHERE menu_code='APP_MANAGEMENT'");
         jdbc.update("DELETE FROM role_permissions");
         contextRunner.run(context -> assertNull(context.getStartupFailure()));
-        assertEquals(7, historyCount());
+        assertEquals(9, historyCount());
         assertEquals("自定义名称", jdbc.queryForObject("SELECT menu_name FROM menus WHERE menu_code='APP_MANAGEMENT'", String.class));
         assertEquals(99, jdbc.queryForObject("SELECT sort_order FROM menus WHERE menu_code='APP_MANAGEMENT'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM role_permissions", Integer.class));
@@ -126,13 +126,13 @@ class DatabaseMigrationMysqlTest {
         jdbc.update("INSERT INTO app_user(id,app_id,username,email,member_expires_at) VALUES (9000,9000,'existing','existing@example.test','2035-01-01')");
         jdbc.update("INSERT INTO license_key(id,app_id,owner_id,key_code,key_type,duration_value) VALUES (9000,9000,9000,'EXISTINGCARD','DAY',7)");
         var users = jdbc.queryForList("SELECT * FROM app_user WHERE id=9000");
-        assertEquals(6, flyway().migrate().migrationsExecuted);
+        assertEquals(8, flyway().migrate().migrationsExecuted);
         assertEquals(users, jdbc.queryForList("SELECT * FROM app_user WHERE id=9000"));
         assertEquals(1, jdbc.queryForObject("SELECT status FROM license_key WHERE id=9000", Integer.class));
         assertNull(jdbc.queryForObject("SELECT redeemed_at FROM license_key WHERE id=9000", Object.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM app_user_license_recharge", Integer.class));
         assertEquals(0, flyway().migrate().migrationsExecuted);
-        assertEquals(7, historyCount());
+        assertEquals(9, historyCount());
     }
 
     @Test
@@ -141,6 +141,24 @@ class DatabaseMigrationMysqlTest {
         var error = assertThrows(IllegalStateException.class, () -> DatabaseMigrationConfig.migrate(flyway(), false));
         assertTrue(error.getMessage().contains("CIPHERGATE_ADOPT_LEGACY_DATABASE"));
         assertEquals(0, historyTableCount());
+    }
+
+    @Test
+    void emailIdentityMigrationPreservesOwnershipAndNeverSelectsAnAmbiguousLegacyMailbox() {
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target("7").load().migrate();
+        jdbc.update("INSERT INTO users(id,github_id,login,email,email_bound_at) VALUES (9000,'legacy-owner','legacy-owner',' Owner@Example.test ',NOW()),(9001,'dupe-a','dupe-a','duplicate@example.test',NOW()),(9002,'dupe-b','dupe-b','DUPLICATE@example.test',NOW()),(9003,'unverified','unverified','unverified@example.test',NULL)");
+        jdbc.update("INSERT INTO application(id,owner_id,app_name,app_key,app_secret) VALUES (9000,9000,'Preserved','email-migration-key','test-only')");
+        var before=jdbc.queryForList("SELECT * FROM users ORDER BY id");
+        assertEquals(2,flyway().migrate().migrationsExecuted);
+        assertEquals(before,jdbc.queryForList("SELECT * FROM users ORDER BY id"));
+        assertEquals(9000L,jdbc.queryForObject("SELECT user_id FROM developer_email_identity WHERE email='owner@example.test'",Long.class));
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM developer_email_identity",Integer.class));
+        assertEquals(9000L,jdbc.queryForObject("SELECT owner_id FROM application WHERE id=9000",Long.class));
+        assertNull(jdbc.queryForObject("SELECT registration_email_domains FROM application WHERE id=9000",String.class));
+        jdbc.update("INSERT INTO users(id,github_id,login,email,email_bound_at) VALUES (9004,NULL,'email-only','new@example.test',NOW()),(9005,NULL,'email-only-2','other@example.test',NOW())");
+        jdbc.update("INSERT INTO developer_email_identity(user_id,email) VALUES (9004,'new@example.test')");
+        assertThrows(org.springframework.dao.DuplicateKeyException.class,()->jdbc.update("INSERT INTO developer_email_identity(user_id,email) VALUES (9005,'new@example.test')"));
+        assertEquals(0,flyway().migrate().migrationsExecuted);
     }
 
     @Test
@@ -154,7 +172,7 @@ class DatabaseMigrationMysqlTest {
         Files.writeString(migrations.resolve("V999__test_change.sql"),
                 "CREATE TABLE migration_test_marker(id INT PRIMARY KEY); INSERT INTO migration_test_marker VALUES(1);");
         DatabaseMigrationConfig.migrate(flyway(), true);
-        assertEquals(8, historyCount());
+        assertEquals(10, historyCount());
         assertEquals("BASELINE", jdbc.queryForObject("SELECT type FROM flyway_schema_history WHERE version='1'", String.class));
         assertEquals("保留旧库设置", jdbc.queryForObject("SELECT menu_name FROM menus WHERE menu_code='APP_MANAGEMENT'", String.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM role_permissions", Integer.class));
@@ -163,7 +181,7 @@ class DatabaseMigrationMysqlTest {
         assertEquals(0, jdbc.queryForObject("SELECT allow_trial FROM third_party_credential WHERE api_key='preserved-key'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT allow_query FROM third_party_credential WHERE api_key='preserved-key'", Integer.class));
         DatabaseMigrationConfig.migrate(flyway(), false);
-        assertEquals(8, historyCount());
+        assertEquals(10, historyCount());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM migration_test_marker", Integer.class));
     }
 
@@ -187,14 +205,14 @@ class DatabaseMigrationMysqlTest {
         var preservedRows = jdbc.queryForList("SELECT * FROM plugin_module ORDER BY id");
         jdbc.update("UPDATE menus SET menu_name='保留历史索引接入设置' WHERE menu_code='PLUGIN_MANAGEMENT'");
         DatabaseMigrationConfig.migrate(flyway(), true);
-        assertEquals(7, historyCount());
+        assertEquals(9, historyCount());
         assertEquals("BASELINE", jdbc.queryForObject("SELECT type FROM flyway_schema_history WHERE version='1'", String.class));
         assertEquals("0\tplugin_id,plugin_version,deleted,deleted_at", pluginVersionIndex());
         assertEquals(preservedRows, jdbc.queryForList("SELECT * FROM plugin_module ORDER BY id"));
         assertEquals("保留历史索引接入设置", jdbc.queryForObject(
                 "SELECT menu_name FROM menus WHERE menu_code='PLUGIN_MANAGEMENT'", String.class));
         DatabaseMigrationConfig.migrate(flyway(), false);
-        assertEquals(7, historyCount());
+        assertEquals(9, historyCount());
         assertEquals(preservedRows, jdbc.queryForList("SELECT * FROM plugin_module ORDER BY id"));
         assertEquals("0\tplugin_id,plugin_version,deleted,deleted_at", pluginVersionIndex());
     }
@@ -299,7 +317,7 @@ class DatabaseMigrationMysqlTest {
         DatabaseMigrationConfig.migrate(flyway(), false);
         Files.writeString(migrations.resolve("V999__test_change.sql"), "CREATE TABLE migration_test_marker(id BIGINT);");
         assertThrows(RuntimeException.class, () -> DatabaseMigrationConfig.migrate(flyway(), false));
-        assertEquals(8, historyCount());
+        assertEquals(10, historyCount());
     }
 
     @Test

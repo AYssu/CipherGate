@@ -4,7 +4,7 @@ import request from '../utils/request';
 
 export interface User {
   id: number;
-  githubId: string;
+  githubId?: string | null;
   login: string;
   name: string;
   email: string;

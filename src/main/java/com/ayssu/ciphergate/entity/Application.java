@@ -45,6 +45,8 @@ public class Application implements Serializable {
      * 应用描述
      */
     private String description;
+
+    private String registrationEmailDomains;
     
     /**
      * 应用公告
