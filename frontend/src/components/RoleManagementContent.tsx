@@ -469,9 +469,12 @@ const RoleManagementContent: React.FC = () => {
           <Tree
             checkable
             disabled={assignmentDisabled}
+            checkStrictly
             checkedKeys={roleMenuIds}
             onCheck={(checkedKeys) => {
-              setRoleMenuIds(checkedKeys as number[]);
+              if (!Array.isArray(checkedKeys)) {
+                setRoleMenuIds(checkedKeys.checked.map(Number));
+              }
             }}
             treeData={convertMenusToTreeData(allMenus)}
             defaultExpandAll
@@ -503,9 +506,12 @@ const RoleManagementContent: React.FC = () => {
           <Tree
             checkable
             disabled={assignmentDisabled}
+            checkStrictly
             checkedKeys={roleMenuIds}
             onCheck={(checkedKeys) => {
-              setRoleMenuIds(checkedKeys as number[]);
+              if (!Array.isArray(checkedKeys)) {
+                setRoleMenuIds(checkedKeys.checked.map(Number));
+              }
             }}
             treeData={convertMenusToTreeData(allMenus)}
             height={400}
