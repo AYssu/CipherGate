@@ -45,9 +45,9 @@ class PortalAuthServiceTest {
     @Test void selectionTicketContainsOnlyVerifiedAccountsAndExpiresInFiveMinutes() {
         var first=user(1,"first-password");var second=user(2,"first-password");when(users.selectList(any())).thenReturn(List.of(first,second));
         var result=auth.login(request(),"192.0.2.1"); var claims=jwt.parseToken(result.getToken());
-        assertTrue(result.isNeedSelectApp()); assertEquals("SELECT_APP",claims.get("purpose"));
-        assertEquals(300000,claims.getExpiration().getTime()-claims.getIssuedAt().getTime());
-        Map<String,?> grants=(Map<String,?>)claims.get("grants");
+        assertTrue(result.isNeedSelectApp()); assertEquals("SELECT_APP",claims.getClaim("purpose"));
+        assertEquals(300000,claims.getExpirationTime().getTime()-claims.getIssueTime().getTime());
+        Map<String,?> grants=(Map<String,?>)claims.getClaim("grants");
         when(users.selectOne(any())).thenReturn(second);
         assertEquals(2L,jwt.getAppIdFromToken(auth.selectApp(2L,second.getEmail(),grants,"192.0.2.1")));
         second.setPassword(encoder.encode("changed-password"));
