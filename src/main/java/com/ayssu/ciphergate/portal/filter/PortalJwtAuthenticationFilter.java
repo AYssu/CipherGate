@@ -1,7 +1,7 @@
 package com.ayssu.ciphergate.portal.filter;
 
 import com.ayssu.ciphergate.portal.util.PortalJwtUtil;
-import io.jsonwebtoken.Claims;
+import com.nimbusds.jwt.JWTClaimsSet;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -51,20 +51,20 @@ public class PortalJwtAuthenticationFilter extends OncePerRequestFilter {
 
             if (jwtUtil.validateToken(token)) {
                 try {
-                    Claims claims = jwtUtil.parseToken(token);
+                    JWTClaimsSet claims = jwtUtil.parseToken(token);
                     Long appUserId = Long.parseLong(claims.getSubject());
-                    Long appId = claims.get("appId", Long.class);
-                    String email = claims.get("email", String.class);
-                    String nickname = claims.get("nickname", String.class);
+                    Long appId = claims.getLongClaim("appId");
+                    String email = claims.getStringClaim("email");
+                    String nickname = claims.getStringClaim("nickname");
 
-                    boolean selection = "SELECT_APP".equals(claims.get("purpose"));
+                    boolean selection = "SELECT_APP".equals(claims.getClaim("purpose"));
                     if (!selection) {
                         var user = users.selectById(appUserId);
                         var app = appId == null ? null : applications.selectById(appId);
-                        if (!"SESSION".equals(claims.get("purpose")) || user == null || appId == null || appId <= 0
+                        if (!"SESSION".equals(claims.getClaim("purpose")) || user == null || appId == null || appId <= 0
                                 || Integer.valueOf(1).equals(user.getDeleted()) || (app != null && Integer.valueOf(1).equals(app.getDeleted()))
                                 || !appId.equals(user.getAppId()) || app == null || !Integer.valueOf(1).equals(app.getStatus())
-                                || !jwtUtil.credentialStamp(user).equals(claims.get("credential", String.class))) {
+                                || !jwtUtil.credentialStamp(user).equals(claims.getStringClaim("credential"))) {
                             throw new IllegalArgumentException("Portal identity is no longer active");
                         }
                     }
@@ -73,8 +73,8 @@ public class PortalJwtAuthenticationFilter extends OncePerRequestFilter {
                     principal.put("appId", appId);
                     principal.put("email", email);
                     principal.put("nickname", nickname);
-                    principal.put("grants", claims.get("grants"));
-                    principal.put("purpose", claims.get("purpose"));
+                    principal.put("grants", claims.getClaim("grants"));
+                    principal.put("purpose", claims.getClaim("purpose"));
 
                     UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(

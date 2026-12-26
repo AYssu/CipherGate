@@ -1,17 +1,20 @@
 package com.ayssu.ciphergate.portal.util;
 
-import io.jsonwebtoken.Claims;
 import com.ayssu.ciphergate.entity.AppUser;
-import com.ayssu.ciphergate.service.PublicAbuseGuard;
+import com.nimbusds.jose.JOSEException;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jose.crypto.MACVerifier;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import java.text.ParseException;
 import java.util.List;
-import io.jsonwebtoken.ExpiredJwtException;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
@@ -21,7 +24,8 @@ import java.util.Map;
 @Component
 public class PortalJwtUtil {
 
-    private final SecretKey signingKey;
+    private final byte[] signingKey;
+    private final JWSAlgorithm algorithm;
     private final long expirationMs;
 
     public PortalJwtUtil(@Value("${portal.jwt.secret:}") String secret,
@@ -34,7 +38,9 @@ public class PortalJwtUtil {
         if (expirationMs <= 0) {
             throw new IllegalArgumentException("portal.jwt.expiration must be positive");
         }
-        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.signingKey = secret.getBytes(StandardCharsets.UTF_8);
+        this.algorithm = signingKey.length >= 64 ? JWSAlgorithm.HS512
+                : signingKey.length >= 48 ? JWSAlgorithm.HS384 : JWSAlgorithm.HS256;
         this.expirationMs = expirationMs;
     }
 
@@ -44,23 +50,14 @@ public class PortalJwtUtil {
         claims.put("email", email);
         claims.put("nickname", nickname);
 
-        Date now = new Date();
-        Date expiry = new Date(now.getTime() + expirationMs);
-
-        return Jwts.builder()
-                .claims(claims)
-                .subject(String.valueOf(appUserId))
-                .issuedAt(now)
-                .expiration(expiry)
-                .signWith(signingKey)
-                .compact();
+        return issue(appUserId, claims, expirationMs);
     }
 
     /** Fingerprint revokes sessions immediately after a credential/email change, without storing hashes in JWTs. */
     public String credentialStamp(AppUser user) {
         try {
             javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
-            mac.init(signingKey);
+            mac.init(new SecretKeySpec(signingKey, "HmacSHA256"));
             return java.util.HexFormat.of().formatHex(mac.doFinal((user.getId() + ":" + user.getAppId() + ":" + user.getEmail() + ":" + user.getPassword()).getBytes(StandardCharsets.UTF_8)));
         } catch (java.security.GeneralSecurityException e) { throw new IllegalStateException(e); }
     }
@@ -78,40 +75,55 @@ public class PortalJwtUtil {
 
     private String issue(Long userId, Map<String, ?> claims, long lifetime) {
         Date now = new Date();
-        return Jwts.builder().claims(claims).subject(userId.toString()).issuedAt(now)
-            .expiration(new Date(now.getTime() + lifetime)).signWith(signingKey).compact();
+        JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder()
+                .subject(userId.toString()).issueTime(now).expirationTime(new Date(now.getTime() + lifetime));
+        claims.forEach(builder::claim);
+        SignedJWT jwt = new SignedJWT(new JWSHeader(algorithm), builder.build());
+        try {
+            jwt.sign(new MACSigner(signingKey));
+            return jwt.serialize();
+        } catch (JOSEException e) {
+            throw new IllegalStateException("Unable to sign portal JWT", e);
+        }
     }
 
-    public Claims parseToken(String token) {
-        return Jwts.parser()
-                .verifyWith(signingKey)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
+    public JWTClaimsSet parseToken(String token) {
+        try {
+            SignedJWT jwt = SignedJWT.parse(token);
+            if (!algorithm.equals(jwt.getHeader().getAlgorithm()) || !jwt.verify(new MACVerifier(signingKey))) {
+                throw new IllegalArgumentException("Invalid portal JWT signature");
+            }
+            JWTClaimsSet claims = jwt.getJWTClaimsSet();
+            Date now = new Date();
+            if (claims.getExpirationTime() == null || !claims.getExpirationTime().after(now)
+                    || (claims.getNotBeforeTime() != null && claims.getNotBeforeTime().after(now))) {
+                throw new IllegalArgumentException("Portal JWT is outside its validity period");
+            }
+            return claims;
+        } catch (ParseException | JOSEException e) {
+            throw new IllegalArgumentException("Invalid portal JWT", e);
+        }
     }
 
     public Long getUserIdFromToken(String token) {
-        Claims claims = parseToken(token);
+        JWTClaimsSet claims = parseToken(token);
         return Long.parseLong(claims.getSubject());
     }
 
     public Long getAppIdFromToken(String token) {
-        Claims claims = parseToken(token);
-        return claims.get("appId", Long.class);
+        JWTClaimsSet claims = parseToken(token);
+        return ((Number) claims.getClaim("appId")).longValue();
     }
 
     public String getEmailFromToken(String token) {
-        Claims claims = parseToken(token);
-        return claims.get("email", String.class);
+        JWTClaimsSet claims = parseToken(token);
+        return (String) claims.getClaim("email");
     }
 
     public boolean validateToken(String token) {
         try {
             parseToken(token);
             return true;
-        } catch (ExpiredJwtException e) {
-            log.warn("Portal JWT token expired");
-            return false;
         } catch (Exception e) {
             log.debug("Portal JWT token invalid");
             return false;

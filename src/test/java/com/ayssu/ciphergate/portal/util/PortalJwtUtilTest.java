@@ -1,7 +1,11 @@
 package com.ayssu.ciphergate.portal.util;
 
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.security.Keys;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.PlainJWT;
+import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -39,9 +43,9 @@ class PortalJwtUtilTest {
         assertEquals(41L, jwt.getUserIdFromToken(token));
         assertEquals(12L, jwt.getAppIdFromToken(token));
         assertEquals("member@example.test", jwt.getEmailFromToken(token));
-        assertEquals("Member", jwt.parseToken(token).get("nickname"));
-        assertEquals(60_000L, jwt.parseToken(token).getExpiration().getTime()
-                - jwt.parseToken(token).getIssuedAt().getTime());
+        assertEquals("Member", jwt.parseToken(token).getClaim("nickname"));
+        assertEquals(60_000L, jwt.parseToken(token).getExpirationTime().getTime()
+                - jwt.parseToken(token).getIssueTime().getTime());
     }
 
     @Test void differentServerKeysCannotValidateEachOthersTokens() {
@@ -56,13 +60,14 @@ class PortalJwtUtilTest {
                 .encodeToString("{\"sub\":\"1\",\"appId\":1}".getBytes(StandardCharsets.UTF_8));
         assertFalse(jwt.validateToken(parts[0] + "." + replacement + "." + parts[2]));
         assertFalse(jwt.validateToken("not-a-jwt"));
-        assertFalse(jwt.validateToken(Jwts.builder().subject("1").compact()));
+        assertFalse(jwt.validateToken(new PlainJWT(new JWTClaimsSet.Builder().subject("1").build()).serialize()));
     }
 
-    @Test void expiredTokenCannotAuthenticate() {
-        String expired = Jwts.builder().subject("41").claim("appId", 12L)
-                .issuedAt(new Date(0)).expiration(new Date(1000))
-                .signWith(Keys.hmacShaKeyFor(TEST_SECRET.getBytes(StandardCharsets.UTF_8))).compact();
-        assertFalse(jwt.validateToken(expired));
+    @Test void expiredTokenCannotAuthenticate() throws Exception {
+        SignedJWT expired = new SignedJWT(new JWSHeader(JWSAlgorithm.HS384),
+                new JWTClaimsSet.Builder().subject("41").claim("appId", 12L)
+                        .issueTime(new Date(0)).expirationTime(new Date(1000)).build());
+        expired.sign(new MACSigner(TEST_SECRET.getBytes(StandardCharsets.UTF_8)));
+        assertFalse(jwt.validateToken(expired.serialize()));
     }
 }
