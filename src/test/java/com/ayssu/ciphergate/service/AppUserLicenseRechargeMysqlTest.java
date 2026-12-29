@@ -73,6 +73,23 @@ class AppUserLicenseRechargeMysqlTest {
     LocalDateTime expiry() { return jdbc.queryForObject("SELECT member_expires_at FROM app_user WHERE id=?",LocalDateTime.class,userId); }
     int ledgerCount() { return jdbc.queryForObject("SELECT COUNT(*) FROM app_user_license_recharge WHERE app_id=?",Integer.class,appId); }
 
+    @Test void identicalCodesAreIndependentAcrossApplications() {
+        long otherApp = sequence.incrementAndGet();
+        jdbc.update("INSERT INTO application(id,owner_id,app_name,app_key,app_secret) VALUES (?,?,'Other',?,'test-only')",
+                otherApp, appId, "other-" + otherApp);
+        long otherCard = sequence.incrementAndGet();
+        insertCard(otherCard, otherApp);
+        String code = "RECHARGE-" + cardId;
+        jdbc.update("UPDATE license_key SET key_code=? WHERE id=?", code, otherCard);
+        var mapper = sessions.getMapper(LicenseKeyMapper.class);
+        assertEquals(1, mapper.countByKeyCodeInApp(appId, code));
+        assertEquals(1, mapper.countByKeyCodeInApp(otherApp, code));
+        assertThrows(org.springframework.dao.DuplicateKeyException.class,
+                () -> jdbc.update("UPDATE license_key SET app_id=? WHERE id=?", appId, otherCard));
+        service.redeem(request(cardId), null);
+        assertNull(jdbc.queryForObject("SELECT redeemed_at FROM license_key WHERE id=?", Object.class, otherCard));
+    }
+
     @Test void legacyShortImportedKeyCanStillBeQueriedAndRedeemed() {
         jdbc.update("UPDATE license_key SET key_code='VIP' WHERE id=?", cardId);
         var query = new com.ayssu.ciphergate.dto.PublicLicenseQueryRequest(); query.setAppId(appId); query.setKeyCode("vip");
@@ -87,8 +104,8 @@ class AppUserLicenseRechargeMysqlTest {
         jdbc.update("UPDATE license_key SET key_code=? WHERE id=?", code, cardId);
         int beforeCount = jdbc.queryForObject("SELECT COUNT(*) FROM license_key", Integer.class);
         var mapper = sessions.getMapper(LicenseKeyMapper.class);
-        assertEquals(1, mapper.countByKeyCodeGlobal(code));
-        assertEquals(0, mapper.countByKeyCodeGlobal("不存在'卡密#123"));
+        assertEquals(1, mapper.countByKeyCodeInApp(appId, code));
+        assertEquals(0, mapper.countByKeyCodeInApp(appId, "不存在'卡密#123"));
         var publicService = new com.ayssu.ciphergate.service.impl.PublicLicenseSelfServiceImpl(mapper, sessions.getMapper(ApplicationMapper.class));
         var query = new com.ayssu.ciphergate.dto.PublicLicenseQueryRequest();
         query.setAppId(appId); query.setKeyCode(code);

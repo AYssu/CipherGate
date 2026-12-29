@@ -12,11 +12,11 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface LicenseKeyMapper extends BaseMapper<LicenseKey> {
 
-    @Select("SELECT COUNT(*) FROM license_key WHERE key_code = #{keyCode}")
-    int countByKeyCodeGlobal(@Param("keyCode") String keyCode);
+    @Select("SELECT COUNT(*) FROM license_key WHERE app_id = #{appId} AND key_code = #{keyCode}")
+    int countByKeyCodeInApp(@Param("appId") Long appId, @Param("keyCode") String keyCode);
 
-    @Select("SELECT COUNT(*) FROM license_key WHERE key_code = #{keyCode} AND deleted = 1")
-    int countByKeyCodeDeleted(@Param("keyCode") String keyCode);
+    @Select("SELECT COUNT(*) FROM license_key WHERE app_id = #{appId} AND key_code = #{keyCode} AND deleted = 1")
+    int countByKeyCodeDeleted(@Param("appId") Long appId, @Param("keyCode") String keyCode);
 
     @Select("SELECT COUNT(*) FROM license_key WHERE owner_id = #{userId}")
     long countAllByKeyOwner(@Param("userId") Long userId);
