@@ -48,6 +48,20 @@ class ThirdPartyIntegrationServiceTest {
         assertEquals("AUTH_QUERY",lastLog().getOperation());assertEquals(1,lastLog().getSignValid());assertEquals(1,lastLog().getStatus());
         verify(trials).queryAuthorizedExpireAt(10L,"user@example.test");assertNotEquals(request.getApiKey(),lastLog().getApiKey());
     }
+    @Test void authorizedRemarkIsStoredInTheCallLog() {
+        request.setRemark("  工单 #123  ");
+        when(trials.queryAuthorizedExpireAt(10L, "user@example.test"))
+                .thenReturn(new OpenTrialService.TrialExpireResult(10L, LocalDateTime.now()));
+        assertTrue(service.execute(Action.AUTH_QUERY, request, "192.0.2.1", null).getSuccess());
+        assertEquals("工单 #123", lastLog().getRemark());
+    }
+
+    @Test void invalidSignatureDoesNotStoreCallerRemark() {
+        request.setRemark("工单 #123");
+        assertEquals(401, service.execute(Action.TRIAL_APPLY, request, "192.0.2.1", null).getCode());
+        assertNull(lastLog().getRemark());
+    }
+
     @Test void trialHasSeparatePermissionAndSignature(){
         sign(Action.TRIAL_APPLY);when(trials.applyAuthorizedTrial(anyLong(),anyString(),anyString(),any())).thenReturn(new OpenTrialService.TrialApplyResult(10L,1,LocalDateTime.now()));
         assertTrue(service.execute(Action.TRIAL_APPLY,request,"192.0.2.1",null).getSuccess());verify(trials).applyAuthorizedTrial(10L,"user@example.test","192.0.2.1",null);

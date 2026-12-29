@@ -174,6 +174,7 @@ export default function CallLogManagementContent() {
           <Descriptions.Item label="应用">{appLabel(detail.appId)}</Descriptions.Item>
           <Descriptions.Item label="凭证 ID">{detail.credentialId ?? '—'}</Descriptions.Item>
           <Descriptions.Item label="调用接口">{operationLabel(detail)}</Descriptions.Item>
+          <Descriptions.Item label="调用备注"><Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{detail.remark || '—'}</Text></Descriptions.Item>
           <Descriptions.Item label="调用时间">{formatDateTime(detail.createdAt)}</Descriptions.Item>
           <Descriptions.Item label="用户邮箱">{detail.userEmail || '—'}</Descriptions.Item>
           <Descriptions.Item label="请求 IP">{detail.requestIp || '—'}</Descriptions.Item>

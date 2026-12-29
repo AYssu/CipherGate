@@ -11,4 +11,6 @@ public class ThirdPartyIntegrationRequest {
     private Long timestamp;
     private String nonce;
     private String sign;
+    @jakarta.validation.constraints.Size(max = 500)
+    private String remark;
 }

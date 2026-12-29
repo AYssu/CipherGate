@@ -116,6 +116,10 @@ public class ThirdPartyRechargeServiceImpl implements ThirdPartyRechargeService 
                 return fail(logRow, "BAD_SIGN", "签名验证失败");
             }
             logRow.setSignValid(1);
+            if (dto.getRemark() != null && dto.getRemark().length() > 500) {
+                return fail(logRow, "INVALID_REQUEST", "备注不能超过 500 字符");
+            }
+            logRow.setRemark(trim(dto.getRemark()));
 
             long usedCalls = credential.getUsedCallCount() == null ? 0L : credential.getUsedCallCount();
             long usedDays = credential.getUsedDaysCount() == null ? 0L : credential.getUsedDaysCount();

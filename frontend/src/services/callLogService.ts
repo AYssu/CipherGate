@@ -9,6 +9,7 @@ export interface ThirdPartyRechargeLog {
   days?: number;
   operation?: string;
   outTradeNo?: string;
+  remark?: string | null;
   requestIp?: string;
   requestTs?: number;
   signValid?: number;

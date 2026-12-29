@@ -30,6 +30,8 @@ public class ThirdPartyRechargeLog implements Serializable {
 
     private String outTradeNo;
 
+    private String remark;
+
     private String requestIp;
 
     private Long requestTs;
