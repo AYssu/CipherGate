@@ -227,7 +227,6 @@ public class ApplicationServiceImpl implements ApplicationService {
 
         Application application = new Application();
         BeanUtils.copyProperties(dto, application);
-        application.setCardRelayIps(com.ayssu.ciphergate.util.CardRelayIps.normalize(dto.getCardRelayIps()));
         application.setRegistrationEmailDomains(com.ayssu.ciphergate.util.RegistrationEmailPolicy.normalize(dto.getRegistrationEmailDomains()));
         
         // 设置所属用户
@@ -355,9 +354,6 @@ public class ApplicationServiceImpl implements ApplicationService {
             application.setUnbindTimeDeductValue(null);
         } else if (dto.getUnbindTimeDeductValue() != null) {
             application.setUnbindTimeDeductValue(dto.getUnbindTimeDeductValue());
-        }
-        if (dto.getCardRelayIps() != null) {
-            application.setCardRelayIps(com.ayssu.ciphergate.util.CardRelayIps.normalize(dto.getCardRelayIps()));
         }
         if (dto.getUnbindCooldownHours() != null) {
             application.setUnbindCooldownHours(Math.max(0, dto.getUnbindCooldownHours()));

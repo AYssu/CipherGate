@@ -140,6 +140,7 @@ public class Application implements Serializable {
      */
     private Integer unbindCooldownHours;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String cardRelayIps;
 
     /**

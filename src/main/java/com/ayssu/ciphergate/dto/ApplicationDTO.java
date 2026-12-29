@@ -77,5 +77,4 @@ public class ApplicationDTO {
     @Schema(description = "解绑冷却时间（小时）：0 表示不限制，仅影响三方换绑接口", example = "0")
     private Integer unbindCooldownHours;
 
-    private String cardRelayIps;
 }
