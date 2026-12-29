@@ -63,6 +63,7 @@ export interface LicenseKeyQuery {
 }
 
 export interface LicenseKeyDTO {
+  keyLength?: number;
   keyCode?: string;
   id?: number;
   appId: number;
@@ -142,6 +143,7 @@ export interface LicenseBatchSetUseTimeDTO extends LicenseBatchOperateDTO {
 }
 
 export interface LicenseBatchCreateDTO {
+  keyLength?: number;
   durationUnit?: string;
   appId: number;
   batchName: string;

@@ -112,6 +112,25 @@ function isFormValidationError(error: unknown): boolean {
   return !!error && typeof error === 'object' && 'errorFields' in error;
 }
 
+const lengthOptions = Array.from({ length: 28 }, (_, index) => ({
+  value: index + 5,
+  label: `${index + 5} 位`,
+}));
+
+function CardLength({ single = false }: { single?: boolean }) {
+  return <Form.Item noStyle shouldUpdate>
+    {({ getFieldValue }) => {
+      const length = getFieldValue('keyLength') ?? 16;
+      const prefix = licenseKeyLength(getFieldValue(single ? 'keyCode' : 'keyPrefix') || '');
+      const custom = single && prefix >= 6;
+      return <Form.Item label="制卡位数" name="keyLength" initialValue={16}
+        extra={custom ? `使用完整卡密，共 ${prefix} 位` : prefix >= length ? '前缀须短于制卡位数' : `含前缀 ${prefix} 位，随机生成 ${length - prefix} 位`}>
+        <Select options={lengthOptions} disabled={custom} />
+      </Form.Item>;
+    }}
+  </Form.Item>;
+}
+
 /** 批量生成卡密表单（移动端 & 桌面端复用） */
 const BatchGenerateForm: React.FC<{
   mutationPending: boolean;
@@ -135,17 +154,20 @@ const BatchGenerateForm: React.FC<{
       </Col>
     </Row>
     <Row gutter={16}>
+      <Col span={12}><CardLength /></Col>
       <Col span={12}>
         <Form.Item
           label="卡密前缀"
-          name="keyPrefix"
-          extra="支持中文、字母、数字和常用符号，最多 15 个字符；生成后总长度为 16 个字符。"
-          rules={[{ validator: (_, value: string | undefined) => validateLicenseKey(value, 1, 15) }]}
+          name="keyPrefix" dependencies={["keyLength"]}
+          extra="支持中文、字母、数字和常用符号，前缀计入总位数。"
+          rules={[{ validator: (_, value: string | undefined) => validateLicenseKey(value, 1, (form.getFieldValue("keyLength") ?? 16) - 1) }]}
           getValueFromEvent={(e) => (e?.target?.value ?? '').replace(/[a-z]/g, (letter: string) => letter.toUpperCase())}
         >
-          <Input placeholder="例如：VIP（可留空）" showCount count={{ max: 15, strategy: licenseKeyLength, exceedFormatter: clipLicenseKey }} />
+          <Input placeholder="例如：VIP（可留空）" showCount count={{ max: 31, strategy: licenseKeyLength, exceedFormatter: clipLicenseKey }} />
         </Form.Item>
       </Col>
+    </Row>
+    <Row gutter={16}>
       <Col span={12}>
         <Form.Item label="卡密类型" name="keyType" rules={[{ required: true, message: '请选择卡密类型' }]}>
           <Select placeholder="选择类型" onChange={(v) => { if (v === 'CUSTOM') form.setFieldValue('durationUnit', 'DAY'); }} disabled={mutationPending}>
@@ -153,8 +175,6 @@ const BatchGenerateForm: React.FC<{
           </Select>
         </Form.Item>
       </Col>
-    </Row>
-    <Row gutter={16}>
       <Col span={12}>
         <Form.Item label="生成数量" name="totalCount" rules={[{ required: true, message: '请输入生成数量' }]}>
           <InputNumber min={1} max={1000} style={{ width: '100%' }} precision={0} />
@@ -252,28 +272,19 @@ const CreateEditForm: React.FC<{
     {!editingLicense && (
       <Form.Item
         label="自定义卡密"
-        name="keyCode"
+        name="keyCode" dependencies={["keyLength"]}
         extra="支持中文、字母、数字和常用符号，不支持空格或换行；英文字母自动转大写。"
-        rules={[{ validator: (_, value: string | undefined) => validateLicenseKey(value, 1, 64) }]}
+        rules={[{ validator: (_, value: string | undefined) => validateLicenseKey(value, 1, licenseKeyLength(value || "") < 6 ? (form.getFieldValue("keyLength") ?? 16) - 1 : 64) }]}
       >
         <Input
-          placeholder="留空自动生成，或输入前缀 / 完整卡密"
+          placeholder="留空随机生成，1–5 位为前缀，6 位起为完整卡密"
           showCount
           count={{ max: 64, strategy: licenseKeyLength, exceedFormatter: clipLicenseKey }}
           onChange={(e) => form.setFieldValue('keyCode', e.target.value.replace(/[a-z]/g, letter => letter.toUpperCase()))}
         />
       </Form.Item>
     )}
-    {!editingLicense && <Form.Item noStyle shouldUpdate={(prev, cur) => prev.keyCode !== cur.keyCode}>
-      {({ getFieldValue }) => {
-        const length = licenseKeyLength(String(getFieldValue('keyCode') || ''));
-        return <p aria-live="polite" style={{ marginTop: -12, color: 'var(--text-secondary, #64748b)', fontSize: 13 }}>
-          {length === 0 ? '留空将自动生成 16 位卡密。' : length < 6
-            ? `当前输入作为前缀，生成后为 16 位卡密。`
-            : `将使用你输入的完整卡密（${length} 位）。`}
-        </p>;
-      }}
-    </Form.Item>}
+    {!editingLicense && <CardLength single />}
 
     <Form.Item noStyle shouldUpdate={(prev, cur) => prev.keyType !== cur.keyType}>
       {({ getFieldValue }) => {

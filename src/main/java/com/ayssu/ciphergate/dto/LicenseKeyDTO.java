@@ -13,6 +13,7 @@ import java.util.Map;
 @Data
 @Schema(description = "卡密信息")
 public class LicenseKeyDTO {
+    private Integer keyLength;
     
     @Schema(description = "卡密ID")
     private Long id;

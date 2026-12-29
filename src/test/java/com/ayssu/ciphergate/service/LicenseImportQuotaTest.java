@@ -189,6 +189,27 @@ class LicenseImportQuotaTest {
         assertEquals(1, imported.getSuccessCount(), imported.getFailItems().toString());
     }
 
+    @Test void generatedLengthsIncludePrefixAndRejectInvalidBounds() {
+        when(membership.checkLicenseQuota(9L, 1)).thenReturn(true);
+        var dto = new com.ayssu.ciphergate.dto.LicenseKeyDTO();
+        dto.setAppId(4L);
+        dto.setKeyType("MONTH");
+        dto.setKeyCode("VIP");
+        for (int length : new int[]{5, 32}) {
+            dto.setKeyLength(length);
+            String code = service.createLicenseKey(dto, 7L).getKeyCode();
+            assertEquals(length, code.length());
+            assertTrue(code.startsWith("VIP"));
+        }
+        for (int length : new int[]{4, 33}) {
+            dto.setKeyLength(length);
+            assertThrows(IllegalArgumentException.class, () -> service.createLicenseKey(dto, 7L));
+        }
+        dto.setKeyLength(5);
+        dto.setKeyCode("ABCDE");
+        assertThrows(IllegalArgumentException.class, () -> service.createLicenseKey(dto, 7L));
+    }
+
     @Test void customKeyRulesKeepPrefixesAndFullKeysDistinct() {
         when(membership.checkLicenseQuota(9L, 1)).thenReturn(true);
         for (String code : new String[] {"", "vip", "中#文", "中文卡密#9", "a".repeat(6), "z".repeat(64)}) {

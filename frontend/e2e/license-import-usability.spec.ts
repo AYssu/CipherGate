@@ -64,9 +64,9 @@ test('custom key accepts Chinese and symbols, shows exact length, and blocks inv
   await page.getByLabel('倍数', { exact: true }).fill('1');
   const key = page.getByRole('textbox', { name: '自定义卡密', exact: true });
   await key.fill('中#');
-  await expect(page.getByText('当前输入作为前缀，生成后为 16 位卡密。', { exact: true })).toBeVisible();
+  await expect(page.getByText('含前缀 2 位，随机生成 14 位', { exact: true })).toBeVisible();
   await key.fill('中文卡密#9');
-  await expect(page.getByText('将使用你输入的完整卡密（6 位）。', { exact: true })).toBeVisible();
+  await expect(page.getByText('使用完整卡密，共 6 位', { exact: true })).toBeVisible();
   await expect(page.getByText('6 / 64', { exact: true })).toBeVisible();
   await key.fill('𠮷'.repeat(65));
   await expect(key).toHaveValue('𠮷'.repeat(64));

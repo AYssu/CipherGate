@@ -9,6 +9,7 @@ import lombok.Data;
 @Data
 @Schema(description = "批量生成卡密")
 public class LicenseBatchCreateDTO {
+    private Integer keyLength;
     
     @Schema(description = "所属应用ID", required = true)
     private Long appId;
