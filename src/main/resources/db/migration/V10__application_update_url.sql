@@ -1,0 +1,1 @@
+ALTER TABLE application ADD COLUMN update_url VARCHAR(2048) NULL COMMENT '客户端更新 URL';

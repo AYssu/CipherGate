@@ -45,6 +45,8 @@ public class AppNoticeResponse {
      */
     private String updateNotice;
 
+    private String updateUrl;
+
     /**
      * 本服务更新包下载入口（{@code GET /api/v1/app/update-package?ticket=}），便于经网关代理；票据默认 5 分钟有效。
      */

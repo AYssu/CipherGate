@@ -21,12 +21,30 @@ class ApplicationUpdatePackagePersistenceTest {
     String oldKey="app-updates/1/old.zip";
     MockMultipartFile file=new MockMultipartFile("file","new.zip","application/zip",new byte[]{1,2,3});
     @BeforeEach void setup(){
+        com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(
+                new org.apache.ibatis.builder.MapperBuilderAssistant(new com.baomidou.mybatisplus.core.MybatisConfiguration(), ""),
+                Application.class);
         var app=new Application();app.setId(1L);app.setOwnerId(7L);app.setUpdateFileStorageKey(oldKey);
         when(apps.selectById(1L)).thenReturn(app);when(apps.selectOne(any())).thenReturn(app);
         when(apps.update(isNull(),any())).thenReturn(1);
         TransactionSynchronizationManager.initSynchronization();
     }
     @AfterEach void cleanup(){TransactionSynchronizationManager.clearSynchronization();}
+    @Test void deletionRemovesStorageOnlyAfterCommit() {
+        service.deleteUpdatePackage(1L, 7L);
+
+        verify(apps).update(isNull(), any());
+        verifyNoInteractions(objects);
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        verify(objects).deleteObject(properties.getBucket(), oldKey);
+    }
+
+    @Test void nonOwnerCannotDeletePackage() {
+        assertThrows(IllegalArgumentException.class, () -> service.deleteUpdatePackage(1L, 8L));
+        verify(apps, never()).update(isNull(), any());
+        verifyNoInteractions(objects);
+    }
+
     @Test void previousObjectSurvivesUntilDatabaseCommit() {
         service.uploadUpdatePackage(1L,file,7L);
         verify(objects,never()).deleteObject(anyString(),anyString());

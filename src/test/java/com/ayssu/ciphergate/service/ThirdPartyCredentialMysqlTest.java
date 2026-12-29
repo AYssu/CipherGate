@@ -60,6 +60,8 @@ class ThirdPartyCredentialMysqlTest {
         try (var connection=ds.getConnection()) {
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
                     new org.springframework.core.io.ClassPathResource("db/migration/V9__application_registration_email_domains.sql"));
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
+                    new org.springframework.core.io.ClassPathResource("db/migration/V10__application_update_url.sql"));
         }
         // 升级脚本重跑不能扩大授权或删除绑定。
         executeUpgrade(); executeUpgrade();

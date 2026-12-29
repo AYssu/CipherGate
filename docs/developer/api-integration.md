@@ -81,6 +81,7 @@ X-Signature = HMAC-SHA256(appSecret, signString)
 | `clientVersion`、`currentVersion`、`minVersion` | 客户端版本、当前版本和最低版本 |
 | `versionRangeChecked` | 本次是否按三段数字版本执行区间检查 |
 | `notice` | 已对齐时返回应用公告 |
+| `updateUrl` | 客户端落后当前版本时返回已配置的更新 URL |
 | `updateNotice`、`updateDownloadUrl` | 客户端落后当前版本时返回更新说明及可用的临时下载地址 |
 
 版本为 `x.x.x` 三段数字时，服务端检查闭区间 `[minVersion, currentVersion]`；已配置为合法版本的上下界分别生效。低于最低版本或高于当前版本会返回业务失败，不能把失败响应当作带下载地址的更新提示。版本未提供或不满足三段数字格式时，不执行该区间比较，按已对齐返回公告。
