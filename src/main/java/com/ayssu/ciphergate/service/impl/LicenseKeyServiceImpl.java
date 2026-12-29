@@ -270,7 +270,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         LicenseBatch batch = new LicenseBatch();
         batch.setAppId(dto.getAppId());
         batch.setCreatorId(userId);
-        batch.setBatchName(dto.getBatchName());
+        batch.setBatchName(dto.getBatchName() == null ? "" : dto.getBatchName());
         batch.setBatchCode(generateBatchCode());
         batch.setKeyType(dto.getKeyType());
         batch.setDurationValue(dto.getDurationValue());
@@ -464,6 +464,55 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         
         log.info("删除卡密成功: id={}, userId={}",
                 id, userId);
+    }
+
+    @Override
+    public int deleteExpiredByApplication(Long appId, Long operatorId) {
+        Long agentId = scopedAgentId(appId, operatorId, AgentPermissionCodes.LICENSE_DELETE);
+        return licenseKeyMapper.delete(new LambdaQueryWrapper<LicenseKey>()
+                .eq(LicenseKey::getAppId, appId)
+                .eq(agentId != null, LicenseKey::getAgentId, agentId)
+                .le(LicenseKey::getExpiresAt, LocalDateTime.now())
+                .ne(LicenseKey::getStatus, 4));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public LicenseBatchAddTimeResultDTO adjustExpiryByApplication(
+            Long appId, int durationValue, String durationUnit, boolean subtract, Long operatorId) {
+        Long agentId = scopedAgentId(appId, operatorId, AgentPermissionCodes.LICENSE_UPDATE);
+        List<Long> ids = licenseKeyMapper.selectList(new LambdaQueryWrapper<LicenseKey>()
+                .select(LicenseKey::getId)
+                .eq(LicenseKey::getAppId, appId)
+                .eq(agentId != null, LicenseKey::getAgentId, agentId)
+                .isNotNull(LicenseKey::getFirstUsedAt)
+                .isNotNull(LicenseKey::getExpiresAt)
+                .ne(LicenseKey::getStatus, 4))
+                .stream().map(LicenseKey::getId).toList();
+        if (ids.isEmpty()) {
+            LicenseBatchAddTimeResultDTO result = new LicenseBatchAddTimeResultDTO();
+            result.setSuccessCount(0);
+            result.setFailCount(0);
+            result.setFailures(List.of());
+            return result;
+        }
+        LicenseBatchAddTimeDTO dto = new LicenseBatchAddTimeDTO();
+        dto.setIds(ids);
+        dto.setDurationValue(durationValue);
+        dto.setDurationUnit(durationUnit);
+        return subtract ? batchSubtractExpiryTime(dto, operatorId) : batchAddExpiryTime(dto, operatorId);
+    }
+
+    private Long scopedAgentId(Long appId, Long operatorId, String permissionCode) {
+        if (appId == null || appId <= 0) {
+            throw new IllegalArgumentException("请选择应用");
+        }
+        AppAgent agent = ensureLicensePermission(appId, operatorId, permissionCode, "无权限操作此应用的卡密");
+        if (agent == null || agentAuthorizationService.isScopeAllInApp(agent)
+                || hasAgentPermission(agent, AgentPermissionCodes.LICENSE_VIEW_ALL)) {
+            return null;
+        }
+        return java.util.Objects.requireNonNull(agent.getId());
     }
 
     @Override

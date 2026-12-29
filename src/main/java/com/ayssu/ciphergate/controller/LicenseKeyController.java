@@ -277,6 +277,29 @@ public class LicenseKeyController {
         }
     }
 
+    @PostMapping("/batch-delete-expired-by-app")
+    @RequirePermission("LICENSE_DELETE")
+    @ActivityLog(actionType = "DELETE", actionTarget = "LICENSE", description = "按应用批量删除到期卡密")
+    @Operation(summary = "按应用批量删除到期卡密")
+    public Result<Integer> deleteExpiredByApplication(@RequestParam Long appId) {
+        return Result.success("处理完成", licenseKeyService.deleteExpiredByApplication(appId, getCurrentUser().getId()));
+    }
+
+    @PostMapping("/batch-adjust-time-by-app")
+    @RequirePermission("LICENSE_UPDATE")
+    @ActivityLog(actionType = "UPDATE", actionTarget = "LICENSE", description = "按应用批量调整卡密时间")
+    @Operation(summary = "按应用批量调整卡密时间")
+    public Result<LicenseBatchAddTimeResultDTO> adjustExpiryByApplication(
+            @RequestParam Long appId, @RequestParam int durationValue,
+            @RequestParam String durationUnit, @RequestParam boolean subtract) {
+        if (durationValue < 1 || durationValue > 99999
+                || !List.of("MINUTE", "HOUR", "DAY", "WEEK", "MONTH", "YEAR").contains(durationUnit)) {
+            return Result.error("请选择有效的时长数值和单位");
+        }
+        return Result.success("处理完成", licenseKeyService.adjustExpiryByApplication(
+                appId, durationValue, durationUnit, subtract, getCurrentUser().getId()));
+    }
+
     /**
      * 批量删除卡密
      */

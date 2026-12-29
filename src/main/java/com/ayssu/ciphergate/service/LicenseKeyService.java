@@ -61,6 +61,11 @@ public interface LicenseKeyService {
     /**
      * 批量删除卡密（返回成功/失败明细）。
      */
+    int deleteExpiredByApplication(Long appId, Long operatorId);
+
+    LicenseBatchAddTimeResultDTO adjustExpiryByApplication(
+            Long appId, int durationValue, String durationUnit, boolean subtract, Long operatorId);
+
     LicenseBatchOperateResultDTO batchDelete(LicenseBatchDeleteDTO dto, Long operatorId);
     
     /**

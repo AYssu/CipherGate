@@ -57,6 +57,8 @@ import {
   batchSetLicenseUseLimit,
   batchSetLicenseUnbindLimit,
   batchSetLicenseUseTime,
+  deleteExpiredLicensesByApp,
+  adjustLicenseTimeByApp,
   batchDeleteLicenses,
   updateLicense,
   deleteLicense,
@@ -128,7 +130,7 @@ const BatchGenerateForm: React.FC<{
         </Form.Item>
       </Col>
       <Col span={12}>
-        <Form.Item label="批次名称" name="batchName" rules={[{ required: true, message: '请输入批次名称' }]}>
+        <Form.Item label="批次名称" name="batchName">
           <Input placeholder="例如：2024年1月批次" />
         </Form.Item>
       </Col>
@@ -421,6 +423,9 @@ const LicenseManagementContent: React.FC = () => {
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
   const [batchFormPreset, setBatchFormPreset] = useState<LicensePreset>({});
   const [createFormPreset, setCreateFormPreset] = useState<LicensePreset>({});
+  const [appBulkAction, setAppBulkAction] = useState<'expired' | 'add' | 'subtract'>();
+  const [appBulkId, setAppBulkId] = useState<number>();
+  const [appBulkTimeForm] = Form.useForm<{ durationValue: number; durationUnit: string }>();
   const selectedLicenseIds = selectedRowKeys.map((k) => Number(k));
   const [mutationPending, setMutationPending] = useState(false);
   const mutationLock = useRef(false);
@@ -702,6 +707,7 @@ const LicenseManagementContent: React.FC = () => {
       deviceCheckEnabled: true,
       ipCheckEnabled: false,
       ...batchFormPreset,
+      batchName: dayjs().format('YYMMDDHHmm'),
       ...(filters.appId && { appId: filters.appId }),
     });
     batchForm.setFieldsValue({
@@ -875,6 +881,29 @@ const LicenseManagementContent: React.FC = () => {
         message.warning('请先选择批量操作');
     }
   };
+
+  const openAppBulk = (action: 'expired' | 'add' | 'subtract') => {
+    setAppBulkId(filters.appId);
+    appBulkTimeForm.resetFields();
+    setAppBulkAction(action);
+  };
+
+  const submitAppBulk = () => guardedMutation(async () => {
+    if (appBulkId === undefined || !appBulkAction) return;
+    if (appBulkAction === 'expired') {
+      const result = await deleteExpiredLicensesByApp(appBulkId);
+      if (result.code !== 200) throw new Error(result.message);
+      message.success(`已删除 ${result.data} 张卡密`);
+    } else {
+      const { durationValue, durationUnit } = await appBulkTimeForm.validateFields();
+      const result = await adjustLicenseTimeByApp(appBulkId, durationValue, durationUnit, appBulkAction === 'subtract');
+      if (result.code !== 200) throw new Error(result.message);
+      showBatchResult(appBulkAction === 'add' ? '加时' : '扣时', result.data);
+    }
+    setAppBulkAction(undefined);
+    setSelectedRowKeys([]);
+    fetchLicenses(1, pagination.pageSize, filters);
+  });
 
   const handleBatchDeleteSubmit = () => guardedMutation(async () => {
     try {
@@ -1799,6 +1828,11 @@ const LicenseManagementContent: React.FC = () => {
     <section className="list-workspace license-list">
       <ListHeading title="卡密管理" total={pagination.total}>
         <Dropdown trigger={['click']} menu={{ items: [
+          { key: 'app-bulk', label: '按应用操作', children: [
+            { key: 'app-expired', label: '批量删除到期卡密', danger: true, onClick: () => openAppBulk('expired') },
+            { key: 'app-add', label: '批量加时', onClick: () => openAppBulk('add') },
+            { key: 'app-subtract', label: '批量扣时', onClick: () => openAppBulk('subtract') },
+          ] },
           { key: 'refresh', label: '刷新', icon: <ReloadOutlined />, onClick: () => fetchLicenses(pagination.current, pagination.pageSize, filters) },
           { key: 'import', label: '导入卡密', icon: <ImportOutlined />, onClick: () => { setImportAppId(filters.appId); setImportVisible(true); setImportResult(null); } },
           { key: 'export', label: '导出卡密', icon: <ExportOutlined />, onClick: handleExport },
@@ -1808,6 +1842,46 @@ const LicenseManagementContent: React.FC = () => {
           { key: 'many', label: '批量生成', icon: <KeyOutlined />, onClick: handleOpenBatchModal },
         ] }}><Button type="primary" icon={<PlusOutlined />} disabled={mutationPending}>生成卡密</Button></Dropdown>
       </ListHeading>
+      <Modal
+        title={appBulkAction === 'expired' ? '批量删除到期卡密' : appBulkAction === 'add' ? '按应用批量加时' : '按应用批量扣时'}
+        open={appBulkAction !== undefined}
+        onCancel={() => { if (!mutationLock.current) setAppBulkAction(undefined); }}
+        onOk={submitAppBulk}
+        okText={appBulkAction === 'expired' ? '确认删除' : '确认调整'}
+        confirmLoading={mutationPending}
+        okButtonProps={{ danger: appBulkAction === 'expired', disabled: appBulkId === undefined }}
+      >
+        <Form form={appBulkTimeForm} layout="vertical" disabled={mutationPending}>
+          <Form.Item label="应用" required>
+            <Select aria-label="选择操作的应用" placeholder="请选择应用" value={appBulkId} onChange={setAppBulkId}
+              options={applications.map(app => ({ label: app.appName, value: app.id }))} />
+          </Form.Item>
+          {appBulkAction !== 'expired' && (
+            <Row gutter={16}>
+              <Col span={12}>
+                <Form.Item label="时长" name="durationValue" rules={[{ required: true, message: '请输入时长' }]}>
+                  <InputNumber min={1} max={99999} precision={0} style={{ width: '100%' }} />
+                </Form.Item>
+              </Col>
+              <Col span={12}>
+                <Form.Item label="单位" name="durationUnit" rules={[{ required: true, message: '请选择单位' }]}>
+                  <Select placeholder="选择单位">
+                    <Option value="MINUTE">分钟</Option>
+                    <Option value="HOUR">小时</Option>
+                    <Option value="DAY">天</Option>
+                    <Option value="WEEK">周</Option>
+                    <Option value="MONTH">月</Option>
+                    <Option value="YEAR">年</Option>
+                  </Select>
+                </Form.Item>
+              </Col>
+            </Row>
+          )}
+        </Form>
+        <p>{appBulkAction === 'expired'
+          ? '将删除该应用中你有权操作的已到期卡密，范围覆盖所有分页。'
+          : '将调整该应用中你有权操作、已激活且有到期时间的卡密，跳过已禁用的卡密，范围覆盖所有分页。'}</p>
+      </Modal>
       <ListSearch placeholder="搜索卡密" value={keyCodeInput} onChange={setKeyCodeInput} onSearch={applyKeyCodeSearch}
         count={activeAdvancedFilterCount} onFilter={() => { syncListFilterFormFromFilters(); setFilterPopoverOpen(true); }}>
         {!isMobile && <Select aria-label="按应用查看" placeholder="全部应用" allowClear value={filters.appId}
