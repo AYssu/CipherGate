@@ -78,7 +78,7 @@ import {
   type JsonValue,
 } from '../services/applicationService';
 import {
-  listAppAgents,
+  listAppAgents, deleteAppAgent, listAgentHistory,
   createAppAgent,
   updateAppAgent,
   lookupAppAgentBindUser,
@@ -702,6 +702,7 @@ const ApplicationManagementContent: React.FC = () => {
     lookupRequest.current++;
     setBindLookupLoading(false);
     setAgentEditing(false);
+    setHistory(undefined);
     setAgentApp({ ...app }); setAgentList([]); setEditingAgent(null);
     agentForm.resetFields(); setBindGithubId(''); setBindUser(null); setAgentModalVisible(true);
     await loadAppAgents(app.id);
@@ -775,7 +776,34 @@ const ApplicationManagementContent: React.FC = () => {
     return () => { active = false; };
   }, [agentApp, ledgerAgent, ledgerFilter]);
 
-  const agentQuotaRows = agentList.flatMap(agent => {
+  const [history, setHistory] = useState<AppAgentDTO[]>();
+  const removeAgent = (agent: AppAgentDTO) => {
+    if (!agentApp || !agent.id) return;
+    const appId = agentApp.id;
+    const agentId = agent.id;
+    Modal.confirm({
+      title: `删除代理「${agent.agentCode}」？`,
+      content: `删除后立即撤销代理权限。余额 ¥${(agent.cardBalance ?? 0).toFixed(2)} 和开卡记录保留在已删除代理中。`,
+      okText: '删除代理', okType: 'danger', cancelText: '取消',
+      onOk: async () => {
+        if (agentPending.current) return;
+        agentPending.current = true;
+        setAgentSaving(true);
+        try {
+          const result = await deleteAppAgent(appId, agentId);
+          if (result.code !== 200) throw new Error(result.message);
+          message.success('代理已删除');
+          await loadAppAgents(appId);
+        } catch (error) {
+          message.error(getErrorMessage(error, '删除代理失败'));
+        } finally {
+          agentPending.current = false;
+          setAgentSaving(false);
+        }
+      },
+    });
+  };
+  const agentQuotaRows = (history ?? agentList).flatMap(agent => {
     const quotas = Object.entries(agent.quotas ?? {});
     return (quotas.length ? quotas : [['', undefined]] as const).map(([type, total], index) => ({
       agent, key: [agent.id, type].join(':'), first: index === 0,
@@ -787,19 +815,30 @@ const ApplicationManagementContent: React.FC = () => {
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between', marginBottom: 12 }}>
         <Text type="secondary">代理开卡同时占用应用所有者的会员卡密额度。</Text>
-        <Button type="primary" icon={<PlusOutlined />} onClick={startAgentEditor} disabled={agentSaving || agentLoading || !!agentError}>新建代理</Button>
+        <Button disabled={agentSaving || agentLoading} onClick={async () => {
+          if (history) return setHistory(undefined);
+          if (!agentApp) return;
+          try {
+            const result = await listAgentHistory(agentApp.id);
+            if (result.code !== 200) throw new Error(result.message);
+            setHistory(result.data);
+          } catch (error) {
+            message.error(getErrorMessage(error, '历史代理加载失败'));
+          }
+        }}>{history ? '返回代理列表' : '已删除代理'}</Button>
+        {!history && <Button type="primary" icon={<PlusOutlined />} onClick={startAgentEditor} disabled={agentSaving || agentLoading || !!agentError}>新建代理</Button>}
       </div>
       {agentError && <Alert type="error" showIcon message={agentError}
         action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
-      <Table rowKey="key" size="middle" loading={agentLoading} dataSource={agentQuotaRows} pagination={false} scroll={{ x: 810 }}
+      <Table rowKey="key" size="middle" loading={agentLoading} dataSource={agentQuotaRows} pagination={false} scroll={{ x: 940 }}
         columns={[
           { title: '代理', key: 'agent', render: (_, { agent, first }) => first && (
             <div><Text strong>{agent.agentCode}</Text> <Text type="secondary">#{agent.userId}</Text>
-              <br /><Text type={agent.enabled ? 'secondary' : 'danger'}>{agent.enabled ? '启用' : '禁用'}</Text>
+              <br /><Text type={agent.enabled ? 'secondary' : 'danger'}>{history ? '已删除' : agent.enabled ? '启用' : '禁用'}</Text>
             </div>
           ) },
           { title: '制卡余额', key: 'cash', align: 'right', render: (_, { agent, first }) =>
-            first && <Button type="link" onClick={() => onEditAgent(agent)} style={{ color: '#08756a', padding: 0 }}>
+            first && <Button disabled={!!history} type="link" onClick={() => onEditAgent(agent)} style={{ color: '#08756a', padding: 0 }}>
               ¥{(agent.cardBalance ?? 0).toFixed(2)}
             </Button> },
           { title: '卡种', dataIndex: 'type' },
@@ -809,12 +848,13 @@ const ApplicationManagementContent: React.FC = () => {
           { title: '已用', align: 'right', dataIndex: 'used', render: value => value?.toLocaleString() ?? '—' },
           { title: '总额', align: 'right', dataIndex: 'total', render: value => value?.toLocaleString() ?? '—' },
           { title: '操作', key: 'actions', render: (_, { agent, first }) => first && <Space size={0}>
-            <Button type="link" onClick={() => onEditAgent(agent)}>编辑配置</Button>
+            {!history && <Button type="link" onClick={() => onEditAgent(agent)}>编辑配置</Button>}
             <Button type="link" onClick={() => {
               setLedgerFilter({ page: 1 });
               setLedgerAgent(agent);
             }}>流水</Button>
             <Button type="link" onClick={() => showAgentActivity(agent)}>开卡记录</Button>
+            {!history && <Button danger type="link" disabled={agentSaving} onClick={() => removeAgent(agent)}>删除代理</Button>}
           </Space> },
         ]}
       />

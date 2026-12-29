@@ -17,6 +17,10 @@ public interface AppAgentService {
 
     List<AppAgentDTO> listByAppId(Long appId, Long operatorId);
 
+    List<AppAgentDTO> history(Long appId, Long operatorId);
+
+    void delete(Long appId, Long agentId, Long operatorId);
+
     AppAgentDTO create(Long appId, AppAgentDTO dto, Long operatorId);
 
     AppAgentDTO update(Long appId, Long agentId, AppAgentDTO dto, Long operatorId);

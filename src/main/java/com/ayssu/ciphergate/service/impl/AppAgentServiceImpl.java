@@ -50,6 +50,20 @@ public class AppAgentServiceImpl implements AppAgentService {
                 new Page<>(Math.max(1, page), 10), appId, agentId);
     }
 
+    @Override
+    public List<AppAgentDTO> history(Long appId, Long operatorId) {
+        checkAppPermission(appId, operatorId);
+        return appAgentMapper.history(appId).stream().map(agent -> toDto(agent, true)).toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(Long appId, Long agentId, Long operatorId) {
+        checkAppPermission(appId, operatorId);
+        requireAgentForUpdate(appId, agentId);
+        if (appAgentMapper.deleteById(agentId) != 1) throw new IllegalStateException("代理删除失败");
+    }
+
     private void checkAppPermission(Long appId, Long operatorId) {
         Application app = applicationMapper.selectById(appId);
         if (app == null) {
@@ -242,8 +256,7 @@ public class AppAgentServiceImpl implements AppAgentService {
     @Override
     public Page<Map<String,Object>> ledger(Long appId, Long agentId, Long operatorId, int page, String action, String type) {
         checkAppPermission(appId, operatorId);
-        requireAgent(appId, agentId);
-        return appAgentMapper.ledger(new Page<>(Math.max(1, page), 10), agentId, action, type);
+        return appAgentMapper.ledger(new Page<>(Math.max(1, page), 10), appId, agentId, action, type);
     }
 
     private Map<String, Long> normalizeQuotas(Map<String, Long> quotas) {

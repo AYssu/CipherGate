@@ -67,6 +67,20 @@ public class AppAgentController {
         return Result.success(appAgentService.ledger(appId, agentId, currentUserId(), page, action, type));
     }
 
+    @GetMapping("/history")
+    @RequirePermission("APP_DETAIL")
+    public Result<List<AppAgentDTO>> history(@PathVariable Long appId) {
+        return Result.success(appAgentService.history(appId, currentUserId()));
+    }
+
+    @DeleteMapping("/{agentId}")
+    @RequirePermission("APP_UPDATE")
+    @com.ayssu.ciphergate.annotation.ActivityLog(actionType = "DELETE", actionTarget = "APPLICATION", description = "删除代理")
+    public Result<Void> delete(@PathVariable Long appId, @PathVariable Long agentId) {
+        appAgentService.delete(appId, agentId, currentUserId());
+        return Result.success("代理已删除", null);
+    }
+
     @PostMapping
     @RequirePermission("APP_UPDATE")
     @Operation(summary = "创建代理")

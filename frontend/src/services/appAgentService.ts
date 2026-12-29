@@ -29,6 +29,12 @@ export interface AgentBindUserDTO {
 export const listAppAgents = (appId: number) =>
   request.get<unknown, ApiResponse<AppAgentDTO[]>>(`/applications/${appId}/agents`);
 
+export const deleteAppAgent = (appId: number, agentId: number) =>
+  request.delete<unknown, ApiResponse<void>>(`/applications/${appId}/agents/${agentId}`);
+
+export const listAgentHistory = (appId: number) =>
+  request.get<unknown, ApiResponse<AppAgentDTO[]>>(`/applications/${appId}/agents/history`);
+
 export const createAppAgent = (appId: number, data: AppAgentDTO) =>
   request.post<unknown, ApiResponse<AppAgentDTO>>(`/applications/${appId}/agents`, data);
 
