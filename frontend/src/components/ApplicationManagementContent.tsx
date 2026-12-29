@@ -83,6 +83,8 @@ import {
   lookupAppAgentBindUser,
   type AppAgentDTO,
   type AgentBindUserDTO,
+  listAgentCardActivity,
+  type AgentCardActivity,
 } from '../services/appAgentService';
 import { applicationEpayConfigApi } from '../services/applicationEpayConfigService';
 import { pricingPlanApi, type PricingPlan, type PricingPlanInput } from '../services/pricingPlanService';
@@ -712,6 +714,43 @@ const ApplicationManagementContent: React.FC = () => {
     }
     return quotas;
   };
+  const showAgentActivity = (agent: AppAgentDTO) => {
+    if (!agent.id || !agentApp) return;
+    const appId = agentApp.id;
+    const agentId = agent.id;
+    const showPage = async (page: number) => {
+      const result = await listAgentCardActivity(appId, agentId, page);
+      if (result.code !== 200) throw new Error(result.message);
+      modal.update({ content: <Table<AgentCardActivity>
+        size="small" rowKey="id" dataSource={result.data.records}
+        pagination={{ current: page, pageSize: 10, total: result.data.total, showSizeChanger: false,
+          onChange: next => void showPage(next).catch(error => message.error(getErrorMessage(error, '加载开卡记录失败'))) }}
+        scroll={{ x: 440 }}
+        columns={[
+          { title: '卡密 ID', dataIndex: 'id' },
+          { title: '卡种', dataIndex: 'keyType', render: value => AGENT_QUOTA_TYPES.find(type => type.value === value)?.label ?? value },
+          { title: '来源', dataIndex: 'source', render: (source: string) => ({ MANUAL: '单张', BATCH: '批量', IMPORT: '导入' }[source] ?? source) },
+          { title: '开卡时间', dataIndex: 'createdAt', render: (time: string) => time.replace('T', ' ') },
+          { title: '状态', dataIndex: 'deleted', render: value => value ? '已删除' : '保留' },
+        ]}
+      /> });
+    };
+    const modal = Modal.info({ title: `${agent.agentCode}的开卡记录`, width: 720, content: '正在加载…' });
+    void showPage(1).catch(error => modal.update({ content: getErrorMessage(error, '加载开卡记录失败') }));
+  };
+
+  const agentBalance = (agent: AppAgentDTO) => Object.entries(agent.quotas ?? {}).length ? (
+    <div style={{ fontVariantNumeric: 'tabular-nums', minWidth: 150 }}>
+      {Object.entries(agent.quotas ?? {}).map(([type, total]) => {
+        const used = agent.quotaUsed?.[type];
+        return <div key={type}>
+          <Text strong>{AGENT_QUOTA_TYPES.find(option => option.value === type)?.label ?? type} · {used == null ? '余额待加载' : `剩 ${total - used} 张`}</Text>
+          <br /><Text type="secondary">已用 {used ?? '—'} / 总额 {total}</Text>
+        </div>;
+      })}
+    </div>
+  ) : <Text type="secondary">未配置额度</Text>;
+
   const quotaFields = <Form.List name="quotaRows">
     {(fields, { add, remove }) => <>
       <Text type="secondary">设置各类卡密的总额度。已使用数量会保留，总额度不能低于已使用数量；移除一项只关闭其剩余额度，不会恢复已消耗额度。</Text>
@@ -883,7 +922,7 @@ const ApplicationManagementContent: React.FC = () => {
     {
       key: 'agentConfig',
       icon: <TeamOutlined />,
-      label: '代理配置',
+      label: '代理与额度',
       onClick: () => void openAgentModal(record),
     },
     {
@@ -1766,6 +1805,7 @@ const ApplicationManagementContent: React.FC = () => {
             </>
           }
         >
+          <Text type="secondary">代理开卡同时使用该卡种的代理额度和应用所有者的会员卡密额度。删除卡密后额度仍计为已用。</Text>
           <Row gutter={isMobile ? [0, 16] : 16}>
             <Col xs={24} sm={14}>
               <Table
@@ -1774,7 +1814,7 @@ const ApplicationManagementContent: React.FC = () => {
                 loading={agentLoading}
                 dataSource={agentList}
                 pagination={false}
-                scroll={isMobile ? { x: 400 } : undefined}
+                scroll={{ x: 620 }}
                 columns={[
                   { title: '代理名', dataIndex: 'agentCode', key: 'agentCode' },
                   {
@@ -1782,15 +1822,17 @@ const ApplicationManagementContent: React.FC = () => {
                     key: 'userId',
                     render: (_: unknown, r: AppAgentDTO) => `#${r.userId}`,
                   },
-                  { title: '范围', dataIndex: 'scopeMode', key: 'scopeMode', render: (v: string) => <Tag>{v}</Tag> },
+                  { title: '范围', dataIndex: 'scopeMode', key: 'scopeMode', render: (v: string) => <Tag>{v === 'ALL_IN_APP' ? '应用内全部数据' : '代理创建的数据'}</Tag> },
+                  { title: '开卡额度', key: 'balance', render: (_: unknown, agent: AppAgentDTO) => agentBalance(agent) },
                   { title: '启用', dataIndex: 'enabled', key: 'enabled', render: (v: boolean) => <Tag color={v ? 'green' : 'red'}>{v ? '启用' : '禁用'}</Tag> },
                   {
                     title: '操作',
                     key: 'action',
                     render: (_: unknown, r: AppAgentDTO) => (
-                      <Button type="link" size="small" onClick={() => onEditAgent(r)}>
-                        编辑
-                      </Button>
+                      <Space size={0} direction="vertical">
+                        <Button type="link" size="small" onClick={() => onEditAgent(r)}>编辑配置</Button>
+                        <Button type="link" size="small" onClick={() => showAgentActivity(r)}>开卡记录</Button>
+                      </Space>
                     ),
                   },
                 ]}
@@ -1888,6 +1930,7 @@ const ApplicationManagementContent: React.FC = () => {
           footer={null}
           destroyOnHidden closable={!agentSaving} maskClosable={!agentSaving} keyboard={!agentSaving}
         >
+          <Text type="secondary">代理开卡同时使用该卡种的代理额度和应用所有者的会员卡密额度。删除卡密后额度仍计为已用。</Text>
           <Row gutter={isMobile ? [0, 16] : 16}>
             <Col xs={24} sm={14}>
               <Table
@@ -1896,7 +1939,7 @@ const ApplicationManagementContent: React.FC = () => {
                 loading={agentLoading}
                 dataSource={agentList}
                 pagination={false}
-                scroll={isMobile ? { x: 400 } : undefined}
+                scroll={{ x: 620 }}
                 columns={[
                   { title: '代理名', dataIndex: 'agentCode', key: 'agentCode' },
                   {
@@ -1904,15 +1947,17 @@ const ApplicationManagementContent: React.FC = () => {
                     key: 'userId',
                     render: (_: unknown, r: AppAgentDTO) => `#${r.userId}`,
                   },
-                  { title: '范围', dataIndex: 'scopeMode', key: 'scopeMode', render: (v: string) => <Tag>{v}</Tag> },
+                  { title: '范围', dataIndex: 'scopeMode', key: 'scopeMode', render: (v: string) => <Tag>{v === 'ALL_IN_APP' ? '应用内全部数据' : '代理创建的数据'}</Tag> },
+                  { title: '开卡额度', key: 'balance', render: (_: unknown, agent: AppAgentDTO) => agentBalance(agent) },
                   { title: '启用', dataIndex: 'enabled', key: 'enabled', render: (v: boolean) => <Tag color={v ? 'green' : 'red'}>{v ? '启用' : '禁用'}</Tag> },
                   {
                     title: '操作',
                     key: 'action',
                     render: (_: unknown, r: AppAgentDTO) => (
-                      <Button type="link" size="small" onClick={() => onEditAgent(r)}>
-                        编辑
-                      </Button>
+                      <Space size={0} direction="vertical">
+                        <Button type="link" size="small" onClick={() => onEditAgent(r)}>编辑配置</Button>
+                        <Button type="link" size="small" onClick={() => showAgentActivity(r)}>开卡记录</Button>
+                      </Space>
                     ),
                   },
                 ]}

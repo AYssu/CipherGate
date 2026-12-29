@@ -1,5 +1,9 @@
 package com.ayssu.ciphergate.service.impl;
 
+import com.ayssu.ciphergate.dto.AgentCardActivity;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+
 import com.ayssu.ciphergate.dto.AppAgentDTO;
 import com.ayssu.ciphergate.dto.AgentBindUserDTO;
 import com.ayssu.ciphergate.entity.AppAgent;
@@ -10,6 +14,7 @@ import com.ayssu.ciphergate.entity.User;
 import com.ayssu.ciphergate.mapper.AppAgentMapper;
 import com.ayssu.ciphergate.mapper.AppAgentPermissionMapper;
 import com.ayssu.ciphergate.mapper.AppAgentQuotaMapper;
+import com.ayssu.ciphergate.mapper.LicenseKeyMapper;
 import com.ayssu.ciphergate.mapper.ApplicationMapper;
 import com.ayssu.ciphergate.mapper.UserMapper;
 import com.ayssu.ciphergate.service.AppAgentService;
@@ -30,10 +35,20 @@ public class AppAgentServiceImpl implements AppAgentService {
     private final AppAgentMapper appAgentMapper;
     private final AppAgentPermissionMapper appAgentPermissionMapper;
     private final AppAgentQuotaMapper appAgentQuotaMapper;
+
+    private final LicenseKeyMapper licenseKeyMapper;
     private final ApplicationMapper applicationMapper;
     private final UserMapper userMapper;
     private final SecurityUtils securityUtils;
     private final com.ayssu.ciphergate.service.DeveloperEmailIdentityService emailIdentities;
+
+    @Override
+    public Page<AgentCardActivity> cardActivity(
+            Long appId, Long agentId, int page, Long operatorId) {
+        checkAppPermission(appId, operatorId);
+        return licenseKeyMapper.listAgentCardActivity(
+                new Page<>(Math.max(1, page), 10), appId, agentId);
+    }
 
     private void checkAppPermission(Long appId, Long operatorId) {
         Application app = applicationMapper.selectById(appId);
@@ -275,6 +290,11 @@ public class AppAgentServiceImpl implements AppAgentService {
             quotas.put(q.getKeyType(), q.getQuotaTotal());
         }
         dto.setQuotas(quotas);
+        Map<String, Long> used = new LinkedHashMap<>();
+        for (AppAgentQuota quota : qs) {
+            used.put(quota.getKeyType(), quota.getQuotaUsed() == null ? 0L : quota.getQuotaUsed());
+        }
+        dto.setQuotaUsed(used);
         return dto;
     }
 }
