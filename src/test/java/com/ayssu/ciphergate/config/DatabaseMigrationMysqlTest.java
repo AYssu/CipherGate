@@ -172,7 +172,7 @@ class DatabaseMigrationMysqlTest {
         Files.writeString(migrations.resolve("V999__test_change.sql"),
                 "CREATE TABLE migration_test_marker(id INT PRIMARY KEY); INSERT INTO migration_test_marker VALUES(1);");
         DatabaseMigrationConfig.migrate(flyway(), true);
-        assertEquals(10, historyCount());
+        assertEquals(11, historyCount());
         assertEquals("BASELINE", jdbc.queryForObject("SELECT type FROM flyway_schema_history WHERE version='1'", String.class));
         assertEquals("保留旧库设置", jdbc.queryForObject("SELECT menu_name FROM menus WHERE menu_code='APP_MANAGEMENT'", String.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM role_permissions", Integer.class));
@@ -181,7 +181,7 @@ class DatabaseMigrationMysqlTest {
         assertEquals(0, jdbc.queryForObject("SELECT allow_trial FROM third_party_credential WHERE api_key='preserved-key'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT allow_query FROM third_party_credential WHERE api_key='preserved-key'", Integer.class));
         DatabaseMigrationConfig.migrate(flyway(), false);
-        assertEquals(10, historyCount());
+        assertEquals(11, historyCount());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM migration_test_marker", Integer.class));
     }
 
@@ -317,7 +317,7 @@ class DatabaseMigrationMysqlTest {
         DatabaseMigrationConfig.migrate(flyway(), false);
         Files.writeString(migrations.resolve("V999__test_change.sql"), "CREATE TABLE migration_test_marker(id BIGINT);");
         assertThrows(RuntimeException.class, () -> DatabaseMigrationConfig.migrate(flyway(), false));
-        assertEquals(10, historyCount());
+        assertEquals(11, historyCount());
     }
 
     @Test
