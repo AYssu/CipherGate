@@ -126,8 +126,8 @@ test('agent quota rows validate required values and duplicate type; atomic save 
     if (path === '/applications/101/agents/501' && route.request().method() === 'PUT') { saves++; pending = route; return true; }
     return false;
   });
-  await openAction(page, '代理配置');
-  await page.getByRole('row').filter({ has: page.getByText('现有代理', { exact: true }) }).getByRole('button', { name: /^编\s*辑$/, exact: true }).click();
+  await openAction(page, '代理与额度');
+  await page.getByRole('row').filter({ has: page.getByText('现有代理', { exact: true }) }).getByRole('button', { name: '编辑配置', exact: true }).click();
   // Ant's departing loading icon can remain in the accessible name after validation.
   const save = page.getByRole('button', { name: /(?:保\s*存|保存修改)$/, exact: true }), amount = page.getByRole('spinbutton').first();
   await amount.fill(''); await save.click();
@@ -141,5 +141,5 @@ test('agent quota rows validate required values and duplicate type; atomic save 
   await doubleClick(save); await expect.poll(() => Boolean(pending)).toBe(true); expect(saves).toBe(1);
   expect(pending!.request().postDataJSON()).toMatchObject({ agentCode: '现有代理', userId: 9, permissions: ['LICENSE_LIST', 'LICENSE_UPDATE'], quotas: { DAY: 12 } });
   expect(writes).toEqual([]); await expect(save).toBeDisabled();
-  await pending!.fulfill({ json: ok({ id: 501 }) }); await expect(save).toBeEnabled();
+  await pending!.fulfill({ json: ok({ id: 501 }) }); await expect(save).toHaveCount(0);
 });

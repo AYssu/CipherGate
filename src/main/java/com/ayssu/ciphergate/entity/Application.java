@@ -140,6 +140,8 @@ public class Application implements Serializable {
      */
     private Integer unbindCooldownHours;
 
+    private String cardRelayIps;
+
     /**
      * 终端用户门户支付功能是否开启
      */

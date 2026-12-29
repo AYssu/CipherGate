@@ -317,6 +317,7 @@ const ApplicationManagementContent: React.FC = () => {
         unbindTimeDeductMode: app.unbindTimeDeductMode ?? 'NONE',
         unbindTimeDeductValue:
           app.unbindTimeDeductValue != null ? Number(app.unbindTimeDeductValue) : undefined,
+        cardRelayIps: app.cardRelayIps ?? "",
         unbindCooldownHours:
           app.unbindCooldownHours != null ? Number(app.unbindCooldownHours) : 0,
       });
@@ -1337,6 +1338,11 @@ const ApplicationManagementContent: React.FC = () => {
         </Col>
       </Row>
 
+      <Form.Item name="cardRelayIps" label="卡密转发出口 IP 白名单"
+        tooltip="仅对当前应用生效。命中时免除连续失败临时封禁，每分钟频控和卡密校验继续执行。"
+        rules={[{ max: 1024, message: '出口 IP 列表过长' }]}>
+        <Input.TextArea rows={2} placeholder="每行一个固定出口 IPv4 或 IPv6 地址" />
+      </Form.Item>
       {!versionFirst && versionSection}
     </Form>
   );

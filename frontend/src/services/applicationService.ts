@@ -34,6 +34,7 @@ export interface Application {
   unbindTimeDeductValue?: number;
   /** 解绑冷却小时，0=不限 */
   unbindCooldownHours?: number;
+  cardRelayIps?: string;
   /** 终端用户门户支付功能是否开启 */
   portalPaymentEnabled?: boolean;
   /** 支付成功后跳转地址 */
@@ -76,6 +77,7 @@ export interface ApplicationDTO {
   unbindTimeDeductValue?: number;
   /** 解绑冷却小时，0=不限 */
   unbindCooldownHours?: number;
+  cardRelayIps?: string;
 }
 
 /**
