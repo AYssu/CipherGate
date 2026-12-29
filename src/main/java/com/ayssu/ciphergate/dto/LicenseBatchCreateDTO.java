@@ -13,7 +13,7 @@ public class LicenseBatchCreateDTO {
     @Schema(description = "所属应用ID", required = true)
     private Long appId;
     
-    @Schema(description = "批次名称", required = true, example = "2024年1月批次")
+    @Schema(description = "批次名称（可选）", example = "2024年1月批次")
     private String batchName;
     
     @Schema(description = "卡密类型", required = true, example = "MONTH")

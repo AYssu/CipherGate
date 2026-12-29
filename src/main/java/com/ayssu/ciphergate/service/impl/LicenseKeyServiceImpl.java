@@ -270,7 +270,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         LicenseBatch batch = new LicenseBatch();
         batch.setAppId(dto.getAppId());
         batch.setCreatorId(userId);
-        batch.setBatchName(dto.getBatchName());
+        batch.setBatchName(dto.getBatchName() == null ? "" : dto.getBatchName());
         batch.setBatchCode(generateBatchCode());
         batch.setKeyType(dto.getKeyType());
         batch.setDurationValue(dto.getDurationValue());
@@ -464,6 +464,54 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         
         log.info("删除卡密成功: id={}, userId={}",
                 id, userId);
+    }
+
+    @Override
+    public int deleteByApplication(Long appId, boolean expiredOnly, Long operatorId) {
+        Long agentId = scopedAgentId(appId, operatorId, AgentPermissionCodes.LICENSE_DELETE);
+        return licenseKeyMapper.delete(new LambdaQueryWrapper<LicenseKey>()
+                .eq(LicenseKey::getAppId, appId)
+                .eq(agentId != null, LicenseKey::getAgentId, agentId)
+                .le(expiredOnly, LicenseKey::getExpiresAt, LocalDateTime.now())
+                .ne(expiredOnly, LicenseKey::getStatus, 4));
+    }
+
+    @Override
+    public int unbindByApplication(Long appId, boolean device, boolean ip, Long operatorId) {
+        if (!device && !ip) {
+            throw new IllegalArgumentException("请至少选择一种解绑类型");
+        }
+        Long agentId = scopedAgentId(appId, operatorId, AgentPermissionCodes.LICENSE_UPDATE);
+        LambdaUpdateWrapper<LicenseKey> update = new LambdaUpdateWrapper<LicenseKey>()
+                .eq(LicenseKey::getAppId, appId)
+                .eq(agentId != null, LicenseKey::getAgentId, agentId)
+                .and(bindings -> {
+                    if (device) {
+                        bindings.isNotNull(LicenseKey::getBindDeviceId).ne(LicenseKey::getBindDeviceId, "");
+                    }
+                    if (ip) {
+                        if (device) {
+                            bindings.or();
+                        }
+                        bindings.isNotNull(LicenseKey::getBindIp).ne(LicenseKey::getBindIp, "");
+                    }
+                })
+                .set(device, LicenseKey::getBindDeviceId, null)
+                .set(ip, LicenseKey::getBindIp, null)
+                .set(LicenseKey::getUpdatedAt, LocalDateTime.now());
+        return licenseKeyMapper.update(null, update);
+    }
+
+    private Long scopedAgentId(Long appId, Long operatorId, String permissionCode) {
+        if (appId == null || appId <= 0) {
+            throw new IllegalArgumentException("请选择应用");
+        }
+        AppAgent agent = ensureLicensePermission(appId, operatorId, permissionCode, "无权限操作此应用的卡密");
+        if (agent == null || agentAuthorizationService.isScopeAllInApp(agent)
+                || hasAgentPermission(agent, AgentPermissionCodes.LICENSE_VIEW_ALL)) {
+            return null;
+        }
+        return java.util.Objects.requireNonNull(agent.getId());
     }
 
     @Override

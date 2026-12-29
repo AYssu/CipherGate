@@ -57,6 +57,8 @@ import {
   batchSetLicenseUseLimit,
   batchSetLicenseUnbindLimit,
   batchSetLicenseUseTime,
+  deleteLicensesByApp,
+  unbindLicensesByApp,
   batchDeleteLicenses,
   updateLicense,
   deleteLicense,
@@ -128,7 +130,7 @@ const BatchGenerateForm: React.FC<{
         </Form.Item>
       </Col>
       <Col span={12}>
-        <Form.Item label="批次名称" name="batchName" rules={[{ required: true, message: '请输入批次名称' }]}>
+        <Form.Item label="批次名称" name="batchName">
           <Input placeholder="例如：2024年1月批次" />
         </Form.Item>
       </Col>
@@ -421,6 +423,9 @@ const LicenseManagementContent: React.FC = () => {
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
   const [batchFormPreset, setBatchFormPreset] = useState<LicensePreset>({});
   const [createFormPreset, setCreateFormPreset] = useState<LicensePreset>({});
+  const [appBulkAction, setAppBulkAction] = useState<'expired' | 'delete' | 'unbind'>();
+  const [appBulkId, setAppBulkId] = useState<number>();
+  const [appBulkBindings, setAppBulkBindings] = useState<string[]>(['device', 'ip']);
   const selectedLicenseIds = selectedRowKeys.map((k) => Number(k));
   const [mutationPending, setMutationPending] = useState(false);
   const mutationLock = useRef(false);
@@ -702,6 +707,7 @@ const LicenseManagementContent: React.FC = () => {
       deviceCheckEnabled: true,
       ipCheckEnabled: false,
       ...batchFormPreset,
+      batchName: dayjs().format('YYMMDDHHmm'),
       ...(filters.appId && { appId: filters.appId }),
     });
     batchForm.setFieldsValue({
@@ -875,6 +881,24 @@ const LicenseManagementContent: React.FC = () => {
         message.warning('请先选择批量操作');
     }
   };
+
+  const openAppBulk = (action: 'expired' | 'delete' | 'unbind') => {
+    setAppBulkId(filters.appId);
+    setAppBulkBindings(['device', 'ip']);
+    setAppBulkAction(action);
+  };
+
+  const submitAppBulk = () => guardedMutation(async () => {
+    if (appBulkId === undefined || !appBulkAction) return;
+    const result = appBulkAction === 'unbind'
+      ? await unbindLicensesByApp(appBulkId, appBulkBindings.includes('device'), appBulkBindings.includes('ip'))
+      : await deleteLicensesByApp(appBulkId, appBulkAction === 'expired');
+    if (result.code !== 200) throw new Error(result.message);
+    message.success(`已${appBulkAction === 'unbind' ? '解绑' : '删除'} ${result.data} 张卡密`);
+    setAppBulkAction(undefined);
+    setSelectedRowKeys([]);
+    fetchLicenses(1, pagination.pageSize, filters);
+  });
 
   const handleBatchDeleteSubmit = () => guardedMutation(async () => {
     try {
@@ -1799,6 +1823,11 @@ const LicenseManagementContent: React.FC = () => {
     <section className="list-workspace license-list">
       <ListHeading title="卡密管理" total={pagination.total}>
         <Dropdown trigger={['click']} menu={{ items: [
+          { key: 'app-bulk', label: '按应用操作', children: [
+            { key: 'app-expired', label: '批量删除到期卡密', danger: true, onClick: () => openAppBulk('expired') },
+            { key: 'app-unbind', label: '批量解绑设备 / IP', onClick: () => openAppBulk('unbind') },
+            { key: 'app-delete', label: '批量删除全部卡密', danger: true, onClick: () => openAppBulk('delete') },
+          ] },
           { key: 'refresh', label: '刷新', icon: <ReloadOutlined />, onClick: () => fetchLicenses(pagination.current, pagination.pageSize, filters) },
           { key: 'import', label: '导入卡密', icon: <ImportOutlined />, onClick: () => { setImportAppId(filters.appId); setImportVisible(true); setImportResult(null); } },
           { key: 'export', label: '导出卡密', icon: <ExportOutlined />, onClick: handleExport },
@@ -1808,6 +1837,31 @@ const LicenseManagementContent: React.FC = () => {
           { key: 'many', label: '批量生成', icon: <KeyOutlined />, onClick: handleOpenBatchModal },
         ] }}><Button type="primary" icon={<PlusOutlined />} disabled={mutationPending}>生成卡密</Button></Dropdown>
       </ListHeading>
+      <Modal
+        title={appBulkAction === 'unbind' ? '按应用批量解绑' : appBulkAction === 'expired' ? '批量删除到期卡密' : '批量删除全部卡密'}
+        open={appBulkAction !== undefined}
+        onCancel={() => { if (!mutationLock.current) setAppBulkAction(undefined); }}
+        onOk={submitAppBulk}
+        okText={appBulkAction === 'unbind' ? '确认解绑' : '确认删除'}
+        confirmLoading={mutationPending}
+        okButtonProps={{ danger: appBulkAction !== 'unbind', disabled: appBulkId === undefined || (appBulkAction === 'unbind' && appBulkBindings.length === 0) }}
+      >
+        <Form layout="vertical" disabled={mutationPending}>
+          <Form.Item label="应用" required>
+            <Select aria-label="选择操作的应用" placeholder="请选择应用" value={appBulkId} onChange={setAppBulkId}
+              options={applications.map(app => ({ label: app.appName, value: app.id }))} />
+          </Form.Item>
+          {appBulkAction === 'unbind' && (
+            <Form.Item label="解绑类型" required>
+              <Checkbox.Group options={[{ label: '设备', value: 'device' }, { label: 'IP', value: 'ip' }]}
+                value={appBulkBindings} onChange={setAppBulkBindings} />
+            </Form.Item>
+          )}
+        </Form>
+        <p>{appBulkAction === 'expired'
+          ? '将删除该应用中你有权操作的已到期卡密，范围覆盖所有分页。'
+          : `将${appBulkAction === 'unbind' ? '解绑' : '删除'}该应用中你有权操作的全部卡密，范围覆盖所有分页和筛选结果。`}</p>
+      </Modal>
       <ListSearch placeholder="搜索卡密" value={keyCodeInput} onChange={setKeyCodeInput} onSearch={applyKeyCodeSearch}
         count={activeAdvancedFilterCount} onFilter={() => { syncListFilterFormFromFilters(); setFilterPopoverOpen(true); }}>
         {!isMobile && <Select aria-label="按应用查看" placeholder="全部应用" allowClear value={filters.appId}

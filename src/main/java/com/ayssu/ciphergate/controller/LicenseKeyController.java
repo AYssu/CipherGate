@@ -277,6 +277,25 @@ public class LicenseKeyController {
         }
     }
 
+    @PostMapping("/batch-delete-by-app")
+    @RequirePermission("LICENSE_DELETE")
+    @ActivityLog(actionType = "DELETE", actionTarget = "LICENSE", description = "按应用批量删除卡密")
+    @Operation(summary = "按应用批量删除卡密")
+    public Result<Integer> deleteByApplication(@RequestParam Long appId,
+                                               @RequestParam(defaultValue = "true") boolean expiredOnly) {
+        return Result.success("处理完成", licenseKeyService.deleteByApplication(appId, expiredOnly, getCurrentUser().getId()));
+    }
+
+    @PostMapping("/batch-unbind-by-app")
+    @RequirePermission("LICENSE_UPDATE")
+    @ActivityLog(actionType = "UPDATE", actionTarget = "LICENSE", description = "按应用批量解绑卡密")
+    @Operation(summary = "按应用批量解绑卡密")
+    public Result<Integer> unbindByApplication(@RequestParam Long appId,
+                                               @RequestParam(defaultValue = "false") boolean device,
+                                               @RequestParam(defaultValue = "false") boolean ip) {
+        return Result.success("处理完成", licenseKeyService.unbindByApplication(appId, device, ip, getCurrentUser().getId()));
+    }
+
     /**
      * 批量删除卡密
      */

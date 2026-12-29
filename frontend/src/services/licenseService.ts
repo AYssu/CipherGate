@@ -213,6 +213,12 @@ export const batchSetLicenseUseTime = (data: LicenseBatchSetUseTimeDTO) => {
   return request.post<unknown, ApiResponse<LicenseBatchOperateResult>>('/licenses/batch-use-time', data);
 };
 
+export const deleteLicensesByApp = (appId: number, expiredOnly: boolean) =>
+  request.post<unknown, ApiResponse<number>>('/licenses/batch-delete-by-app', null, { params: { appId, expiredOnly } });
+
+export const unbindLicensesByApp = (appId: number, device: boolean, ip: boolean) =>
+  request.post<unknown, ApiResponse<number>>('/licenses/batch-unbind-by-app', null, { params: { appId, device, ip } });
+
 export const batchDeleteLicenses = (data: LicenseBatchOperateDTO) => {
   return request.post<unknown, ApiResponse<LicenseBatchOperateResult>>('/licenses/batch-delete', data);
 };
