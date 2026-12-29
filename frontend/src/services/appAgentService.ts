@@ -11,7 +11,8 @@ export interface AppAgentDTO {
   remark?: string;
   permissions?: string[];
   cardBalance?: number;
-  credit?: number;
+  targetBalance?: number;
+  expectedBalance?: number;
   prices?: Record<string, number>;
   quotas?: Record<string, number>;
   quotaUsed?: Record<string, number>;

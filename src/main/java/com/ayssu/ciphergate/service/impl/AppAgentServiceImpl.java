@@ -220,11 +220,21 @@ public class AppAgentServiceImpl implements AppAgentService {
                 if (count != 1) throw new IllegalArgumentException("未配置该卡种额度");
             }
         }
-        if (dto.getCredit() == null || money(dto.getCredit()).signum() == 0) return;
         var balance = java.util.Objects.requireNonNullElse(agent.getCardBalance(), java.math.BigDecimal.ZERO);
-        agent.setCardBalance(balance.add(dto.getCredit()));
+        var target = dto.getTargetBalance();
+        if (target == null && dto.getCredit() == null) return;
+        if (target != null && dto.getCredit() != null) {
+            throw new IllegalArgumentException("请仅提交一种余额调整方式");
+        }
+        if (target != null && dto.getExpectedBalance() != null && balance.compareTo(dto.getExpectedBalance()) != 0) {
+            throw new IllegalStateException("余额已变化，请刷新后重新设置");
+        }
+        var next = target == null ? money(balance.add(money(dto.getCredit()))) : money(target);
+        var delta = next.subtract(balance);
+        if (delta.signum() == 0) return;
+        agent.setCardBalance(next);
         if (appAgentMapper.updateById(agent) != 1 || appAgentMapper.recordCost(agent.getId(), actor,
-                "CREDIT", null, null, null, dto.getCredit(), agent.getCardBalance()) != 1) {
+                delta.signum() > 0 ? "CREDIT" : "DEBIT", null, null, null, delta, next) != 1) {
             throw new IllegalStateException("分配金额失败");
         }
     }

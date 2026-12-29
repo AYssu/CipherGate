@@ -32,6 +32,7 @@ import {
   type MenuProps,
 } from 'antd';
 import {
+  ArrowLeftOutlined,
   PlusOutlined,
   EditOutlined,
   DeleteOutlined,
@@ -750,7 +751,7 @@ const ApplicationManagementContent: React.FC = () => {
     setBindGithubId('');
     setBindUser(null);
     agentForm.resetFields();
-    agentForm.setFieldsValue({ enabled: true, scopeMode: 'OWN_ONLY' });
+    agentForm.setFieldsValue({ enabled: true, scopeMode: 'OWN_ONLY', targetBalance: 0 });
     setAgentEditing(true);
   };
 
@@ -798,7 +799,9 @@ const ApplicationManagementContent: React.FC = () => {
             </div>
           ) },
           { title: '制卡余额', key: 'cash', align: 'right', render: (_, { agent, first }) =>
-            first && <Text strong style={{ color: '#08756a' }}>¥{(agent.cardBalance ?? 0).toFixed(2)}</Text> },
+            first && <Button type="link" onClick={() => onEditAgent(agent)} style={{ color: '#08756a', padding: 0 }}>
+              ¥{(agent.cardBalance ?? 0).toFixed(2)}
+            </Button> },
           { title: '卡种', dataIndex: 'type' },
           { title: '单价', dataIndex: 'price', align: 'right', render: value => value == null ? '—' : '¥' + value.toFixed(2) },
           { title: '剩余', align: 'right', key: 'balance', render: (_, { total, used }) =>
@@ -819,7 +822,7 @@ const ApplicationManagementContent: React.FC = () => {
   );
 
   const quotaFields = <>
-    <Form.Item name="credit" label="追加制卡金额（元）" extra="本次分配金额会累加到现有余额">
+    <Form.Item name="targetBalance" label="制卡余额（元）" rules={[{ required: true, message: "请输入余额" }]}>
       <InputNumber min={0} precision={2} placeholder="0.00" style={{ width: '100%' }} />
     </Form.Item>
     <Form.List name="quotaRows">
@@ -854,7 +857,7 @@ const ApplicationManagementContent: React.FC = () => {
       scopeMode: agent.scopeMode || 'OWN_ONLY',
       enabled: agent.enabled ?? true,
       permissions: agent.permissions || [],
-      credit: undefined,
+      targetBalance: agent.cardBalance ?? 0,
       quotaRows: Object.entries(agent.quotas || {}).map(([keyType, total]) => ({ keyType, total, price: agent.prices?.[keyType] })) ,
       remark: agent.remark,
     });
@@ -896,7 +899,10 @@ const ApplicationManagementContent: React.FC = () => {
     try { quotas = parseQuotaRows(values.quotaRows); }
     catch (failure) { message.error(failure instanceof Error ? failure.message : '额度配置无效'); return; }
     dto.quotas = quotas;
-    dto.credit = values.credit;
+    if (values.targetBalance !== (editingAgent?.cardBalance ?? 0)) {
+      dto.targetBalance = values.targetBalance;
+      dto.expectedBalance = editingAgent?.cardBalance ?? 0;
+    }
     dto.prices = Object.fromEntries((values.quotaRows ?? []).map(row => [row.keyType, row.price ?? 0]));
       if (editingAgent?.id) {
         const res = await updateAppAgent(agentApp.id, editingAgent.id, dto);
@@ -1863,7 +1869,7 @@ const ApplicationManagementContent: React.FC = () => {
         afterOpenChange={open => { if (open) document.querySelector<HTMLButtonElement>(".cg-ledger .ant-modal-close")?.focus(); }}>
         <Space wrap style={{ marginBottom: 16 }}>
           <Select placeholder="全部类型" allowClear style={{ width: 140 }}
-            options={[{value: 'CREDIT', label: '分配金额'}, {value: 'ISSUE', label: '制卡扣款'}]}
+            options={[{value: 'CREDIT', label: '分配金额'}, {value: 'DEBIT', label: '调减余额'}, {value: 'ISSUE', label: '制卡扣款'}]}
             value={ledgerFilter.action} onChange={action => setLedgerFilter({ ...ledgerFilter, action, page: 1 })} />
           <Select placeholder="全部卡种" allowClear style={{ width: 160 }} options={AGENT_QUOTA_TYPES}
             value={ledgerFilter.type} onChange={type => setLedgerFilter({ ...ledgerFilter, type, page: 1 })} />
@@ -1874,7 +1880,7 @@ const ApplicationManagementContent: React.FC = () => {
           columns={[
             {title: '时间', dataIndex: 'createdAt', render: value => value.replace('T', ' ')},
             {title: '操作人', dataIndex: 'actorId', render: value => '#' + value},
-            {title: '类型', dataIndex: 'action', render: value => value === 'CREDIT' ? '分配金额' : '制卡扣款'},
+            {title: '类型', dataIndex: 'action', render: value => value === 'CREDIT' ? '分配金额' : value === 'DEBIT' ? '调减余额' : '制卡扣款'},
             {title: '卡种', dataIndex: 'keyType', render: value => AGENT_QUOTA_TYPES.find(type => type.value === value)?.label ?? '—'},
             {title: '张数', dataIndex: 'quantity', render: value => value ?? '—'},
             {title: '单价', dataIndex: 'unitPrice', render: value => value?.toFixed(2) ?? '—'},
@@ -1898,7 +1904,11 @@ const ApplicationManagementContent: React.FC = () => {
         >
           {!agentEditing && agentQuotaTable}
           {agentEditing && (
-              <Card size="small" extra={<Button onClick={() => setAgentEditing(false)} disabled={agentSaving}>返回额度</Button>} title={editingAgent ? '编辑代理' : '新建代理'}>
+              <Card size="small" title={<Space>
+                <Button type="text" aria-label="返回额度" icon={<ArrowLeftOutlined />}
+                  onClick={() => setAgentEditing(false)} disabled={agentSaving} />
+                {editingAgent ? '编辑代理' : '新建代理'}
+              </Space>}>
                 {agentError && <Alert type="error" showIcon message={agentError} action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
                 <Form
                   form={agentForm}
@@ -1990,7 +2000,11 @@ const ApplicationManagementContent: React.FC = () => {
         >
           {!agentEditing && agentQuotaTable}
           {agentEditing && (
-              <Card size="small" extra={<Button onClick={() => setAgentEditing(false)} disabled={agentSaving}>返回额度</Button>} title={editingAgent ? '编辑代理' : '新建代理'}>
+              <Card size="small" title={<Space>
+                <Button type="text" aria-label="返回额度" icon={<ArrowLeftOutlined />}
+                  onClick={() => setAgentEditing(false)} disabled={agentSaving} />
+                {editingAgent ? '编辑代理' : '新建代理'}
+              </Space>}>
                 {agentError && <Alert type="error" showIcon message={agentError} action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
                 <Form
                   form={agentForm}
