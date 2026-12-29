@@ -138,13 +138,6 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     }
     
     @Override
-    public LicenseKey getByKeyCode(String keyCode) {
-        LambdaQueryWrapper<LicenseKey> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(LicenseKey::getKeyCode, keyCode);
-        return licenseKeyMapper.selectOne(wrapper);
-    }
-    
-    @Override
     @Transactional(rollbackFor = Exception.class)
     public LicenseKey createLicenseKey(LicenseKeyDTO dto, Long userId) {
         // 验证应用是否存在
@@ -190,7 +183,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         } else {
             // 自动生成卡密，并确保在当前应用下唯一
             do {
-                keyCode = generateKeyCode();
+                keyCode = generateRandomSuffix(16);
             } while (isKeyCodeExistsInApp(keyCode, dto.getAppId()));
         }
         
@@ -234,7 +227,11 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         licenseKey.setCreatedAt(now);
         licenseKey.setUpdatedAt(now);
         
-        if (licenseKeyMapper.insert(licenseKey) != 1) throw new IllegalStateException("卡密创建失败");
+        try {
+            if (licenseKeyMapper.insert(licenseKey) != 1) throw new IllegalStateException("卡密创建失败");
+        } catch (org.springframework.dao.DuplicateKeyException e) {
+            throw new IllegalStateException("该卡密在当前应用下已存在");
+        }
         userMembershipService.consumeLicenseQuota(quotaOwnerId, 1);
         
         log.info("创建卡密成功: keyId={}, appId={}, userId={}",
@@ -310,7 +307,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 if (StringUtils.hasText(prefix)) {
                     keyCode = prefix + generateRandomSuffix(totalLength - LicenseKeyCodePolicy.length(prefix));
                 } else {
-                    keyCode = generateKeyCode();
+                    keyCode = generateRandomSuffix(16);
                 }
             } while (isKeyCodeExistsInApp(keyCode, dto.getAppId()));
             
@@ -521,27 +518,6 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         log.info("更新卡密状态成功: id={}, status={}, userId={}", id, status, userId);
     }
     
-    @Override
-    public String generateKeyCode() {
-        // 生成格式: 16位随机字符（纯字母数字，无横杠）
-        String chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 去除易混淆字符 I,O,0,1
-        SecureRandom random = new SecureRandom();
-        StringBuilder sb = new StringBuilder();
-        
-        for (int i = 0; i < 16; i++) {
-            sb.append(chars.charAt(random.nextInt(chars.length())));
-        }
-        
-        String keyCode = sb.toString();
-        
-        // 检查是否重复
-        if (getByKeyCode(keyCode) != null) {
-            return generateKeyCode(); // 递归重新生成
-        }
-        
-        return keyCode;
-    }
-    
     /**
      * 生成指定长度的随机后缀
      */
@@ -561,16 +537,9 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
      * 检查卡密是否在指定应用下已存在
      */
     private boolean isKeyCodeExistsInApp(String keyCode, Long appId) {
-        LambdaQueryWrapper<LicenseKey> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(LicenseKey::getKeyCode, keyCode)
-               .eq(LicenseKey::getAppId, appId);
-        return licenseKeyMapper.selectCount(wrapper) > 0;
+        return licenseKeyMapper.countByKeyCodeInApp(appId, keyCode) > 0;
     }
 
-    private boolean isKeyCodeExistsGlobal(String keyCode) {
-        return licenseKeyMapper.countByKeyCodeGlobal(keyCode) > 0;
-    }
-    
     @Override
     public byte[] exportLicenseKeysExcel(LicenseKeyQueryDTO queryDTO, Long operatorId) {
         List<LicenseKey> list = queryLicenseKeysForExport(queryDTO, operatorId);
@@ -665,9 +634,9 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                     }
                     keyCode = LicenseKeyCodePolicy.require(LicenseKeyCodePolicy.normalize(keyCode), 6, LicenseKeyCodePolicy.MAX_LENGTH);
 
-                    if (isKeyCodeExistsGlobal(keyCode)) {
-                        if (licenseKeyMapper.countByKeyCodeDeleted(keyCode) > 0) {
-                            failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "系统中已存在该卡密（已删除），无法创建"));
+                    if (isKeyCodeExistsInApp(keyCode, appId)) {
+                        if (licenseKeyMapper.countByKeyCodeDeleted(appId, keyCode) > 0) {
+                            failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "当前应用中已存在该卡密（已删除），无法创建"));
                         } else {
                             failItems.add(new LicenseImportResult.FailItem(rowNum, keyCode, "卡密已存在"));
                         }

@@ -33,10 +33,6 @@ public interface LicenseKeyService {
      */
     LicenseKey getLicenseKeyById(Long id, Long operatorId);
     
-    /**
-     * 根据卡密获取卡密
-     */
-    LicenseKey getByKeyCode(String keyCode);
     
     /**
      * 创建单个卡密
@@ -68,10 +64,6 @@ public interface LicenseKeyService {
      */
     void updateStatus(Long id, Integer status, Long userId);
     
-    /**
-     * 生成卡密
-     */
-    String generateKeyCode();
     
     /**
      * 导出卡密为 Excel（.xlsx）
