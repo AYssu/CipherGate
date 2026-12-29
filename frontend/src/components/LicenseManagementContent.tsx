@@ -1,3 +1,4 @@
+import { listMyAgents, type MyAgentSummary } from '../services/appAgentService';
 import { isAxiosError } from 'axios';
 import { getErrorMessage } from '../services/apiResponse';
 import React, { useState, useEffect, useRef } from 'react';
@@ -6,6 +7,7 @@ import LicenseImportPanel from './LicenseImportPanel';
 import { licenseKeyLength, clipLicenseKey, validateLicenseKey } from '../utils/licenseKeyCode';
 import {
   Typography,
+  Alert,
   Space,
   Button,
   Table,
@@ -58,7 +60,6 @@ import {
   batchSetLicenseUnbindLimit,
   batchSetLicenseUseTime,
   batchDeleteLicenses,
-  repairBoundLicenseActivation,
   updateLicense,
   deleteLicense,
   updateLicenseStatus,
@@ -112,6 +113,25 @@ function isFormValidationError(error: unknown): boolean {
   return !!error && typeof error === 'object' && 'errorFields' in error;
 }
 
+const lengthOptions = Array.from({ length: 28 }, (_, index) => ({
+  value: index + 5,
+  label: `${index + 5} 位`,
+}));
+
+function CardLength({ single = false }: { single?: boolean }) {
+  return <Form.Item noStyle shouldUpdate>
+    {({ getFieldValue }) => {
+      const length = getFieldValue('keyLength') ?? 16;
+      const prefix = licenseKeyLength(getFieldValue(single ? 'keyCode' : 'keyPrefix') || '');
+      const custom = single && prefix >= 6;
+      return <Form.Item label="制卡位数" name="keyLength" initialValue={16}
+        extra={custom ? `使用完整卡密，共 ${prefix} 位` : prefix >= length ? '前缀须短于制卡位数' : `含前缀 ${prefix} 位，随机生成 ${length - prefix} 位`}>
+        <Select options={lengthOptions} disabled={custom} />
+      </Form.Item>;
+    }}
+  </Form.Item>;
+}
+
 /** 批量生成卡密表单（移动端 & 桌面端复用） */
 const BatchGenerateForm: React.FC<{
   mutationPending: boolean;
@@ -135,17 +155,20 @@ const BatchGenerateForm: React.FC<{
       </Col>
     </Row>
     <Row gutter={16}>
+      <Col span={12}><CardLength /></Col>
       <Col span={12}>
         <Form.Item
           label="卡密前缀"
-          name="keyPrefix"
-          extra="支持中文、字母、数字和常用符号，最多 15 个字符；生成后总长度为 16 个字符。"
-          rules={[{ validator: (_, value: string | undefined) => validateLicenseKey(value, 1, 15) }]}
+          name="keyPrefix" dependencies={["keyLength"]}
+          extra="支持中文、字母、数字和常用符号，前缀计入总位数。"
+          rules={[{ validator: (_, value: string | undefined) => validateLicenseKey(value, 1, (form.getFieldValue("keyLength") ?? 16) - 1) }]}
           getValueFromEvent={(e) => (e?.target?.value ?? '').replace(/[a-z]/g, (letter: string) => letter.toUpperCase())}
         >
-          <Input placeholder="例如：VIP（可留空）" showCount count={{ max: 15, strategy: licenseKeyLength, exceedFormatter: clipLicenseKey }} />
+          <Input placeholder="例如：VIP（可留空）" showCount count={{ max: 31, strategy: licenseKeyLength, exceedFormatter: clipLicenseKey }} />
         </Form.Item>
       </Col>
+    </Row>
+    <Row gutter={16}>
       <Col span={12}>
         <Form.Item label="卡密类型" name="keyType" rules={[{ required: true, message: '请选择卡密类型' }]}>
           <Select placeholder="选择类型" onChange={(v) => { if (v === 'CUSTOM') form.setFieldValue('durationUnit', 'DAY'); }} disabled={mutationPending}>
@@ -153,8 +176,6 @@ const BatchGenerateForm: React.FC<{
           </Select>
         </Form.Item>
       </Col>
-    </Row>
-    <Row gutter={16}>
       <Col span={12}>
         <Form.Item label="生成数量" name="totalCount" rules={[{ required: true, message: '请输入生成数量' }]}>
           <InputNumber min={1} max={1000} style={{ width: '100%' }} precision={0} />
@@ -252,28 +273,19 @@ const CreateEditForm: React.FC<{
     {!editingLicense && (
       <Form.Item
         label="自定义卡密"
-        name="keyCode"
+        name="keyCode" dependencies={["keyLength"]}
         extra="支持中文、字母、数字和常用符号，不支持空格或换行；英文字母自动转大写。"
-        rules={[{ validator: (_, value: string | undefined) => validateLicenseKey(value, 1, 64) }]}
+        rules={[{ validator: (_, value: string | undefined) => validateLicenseKey(value, 1, licenseKeyLength(value || "") < 6 ? (form.getFieldValue("keyLength") ?? 16) - 1 : 64) }]}
       >
         <Input
-          placeholder="留空自动生成，或输入前缀 / 完整卡密"
+          placeholder="留空随机生成，1–5 位为前缀，6 位起为完整卡密"
           showCount
           count={{ max: 64, strategy: licenseKeyLength, exceedFormatter: clipLicenseKey }}
           onChange={(e) => form.setFieldValue('keyCode', e.target.value.replace(/[a-z]/g, letter => letter.toUpperCase()))}
         />
       </Form.Item>
     )}
-    {!editingLicense && <Form.Item noStyle shouldUpdate={(prev, cur) => prev.keyCode !== cur.keyCode}>
-      {({ getFieldValue }) => {
-        const length = licenseKeyLength(String(getFieldValue('keyCode') || ''));
-        return <p aria-live="polite" style={{ marginTop: -12, color: 'var(--text-secondary, #64748b)', fontSize: 13 }}>
-          {length === 0 ? '留空将自动生成 16 位卡密。' : length < 6
-            ? `当前输入作为前缀，生成后为 16 位卡密。`
-            : `将使用你输入的完整卡密（${length} 位）。`}
-        </p>;
-      }}
-    </Form.Item>}
+    {!editingLicense && <CardLength single />}
 
     <Form.Item noStyle shouldUpdate={(prev, cur) => prev.keyType !== cur.keyType}>
       {({ getFieldValue }) => {
@@ -405,6 +417,32 @@ const LicenseManagementContent: React.FC = () => {
   const [editingLicense, setEditingLicense] = useState<LicenseKey | null>(null);
   const [form] = Form.useForm<LicenseFormValues>();
   const [batchForm] = Form.useForm<BatchFormValues>();
+  const [agentQuotes, setAgentQuotes] = useState<MyAgentSummary[]>([]);
+  useEffect(() => {
+    if (!modalVisible && !batchModalVisible) return;
+    let active = true;
+    void listMyAgents().then(result => {
+      if (active && result.code === 200 && Array.isArray(result.data)) setAgentQuotes(result.data);
+    }).catch(() => { if (active) setAgentQuotes([]); });
+    return () => { active = false; };
+  }, [modalVisible, batchModalVisible]);
+  const singleApp = Form.useWatch('appId', form);
+  const singleType = Form.useWatch('keyType', form);
+  const batchApp = Form.useWatch('appId', batchForm);
+  const batchType = Form.useWatch('keyType', batchForm);
+  const batchCount = Form.useWatch('totalCount', batchForm);
+  const quote = (appId?: number, type?: string, quantity = 1) => {
+    const agent = agentQuotes.find(item => item.appId === appId);
+    if (!agent || !type || !Number.isSafeInteger(quantity) || quantity < 1) return null;
+    const unitFen = Math.round((agent.prices?.[type] ?? 0) * 100);
+    const cost = unitFen * quantity;
+    const balance = Math.round(agent.balance * 100);
+    const remaining = agent.remaining[type] ?? 0;
+    const money = (fen: number) => (fen / 100).toLocaleString('zh-CN', { style: 'currency', currency: 'CNY' });
+    return <Alert className="license-cost-preview" type={cost > balance || quantity > remaining ? 'warning' : 'info'}
+      message={`预计扣款 ${money(cost)}`}
+      description={`单价 ${money(unitFen)} / 张 · ${quantity} 张 · 扣后余额 ${money(balance - cost)} · 剩余额度 ${remaining} 张`} />;
+  };
   const [addTimeForm] = Form.useForm<{ durationValue: number; durationUnit: string }>();
   const [subtractTimeForm] = Form.useForm<{ durationValue: number; durationUnit: string }>();
   const [batchUnbindForm] = Form.useForm<{ unbindDevice: boolean; unbindIp: boolean }>();
@@ -422,8 +460,6 @@ const LicenseManagementContent: React.FC = () => {
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
   const [batchFormPreset, setBatchFormPreset] = useState<LicensePreset>({});
   const [createFormPreset, setCreateFormPreset] = useState<LicensePreset>({});
-  const [repairVisible, setRepairVisible] = useState(false);
-  const [repairAppId, setRepairAppId] = useState<number>();
   const selectedLicenseIds = selectedRowKeys.map((k) => Number(k));
   const [mutationPending, setMutationPending] = useState(false);
   const mutationLock = useRef(false);
@@ -438,7 +474,7 @@ const LicenseManagementContent: React.FC = () => {
   const cardIdentity = (record: LicenseKey) => `${record.appName || applications.find(app => app.id === record.appId)?.appName || `应用 #${record.appId}`} · 卡密尾号 ${record.keyCode.slice(-4)} · #${record.id}`;
 
 
-  const showGeneratedKeysModal = (title: string, keys: string[]) => {
+  const showGeneratedKeysModal = (title: string, keys: string[], onViewBatch?: () => void) => {
     const list = (keys || []).map((k) => (k ?? '').trim()).filter(Boolean);
     if (!list.length) {
       return;
@@ -452,7 +488,7 @@ const LicenseManagementContent: React.FC = () => {
         message.warning('复制失败，请手动复制');
       }
     };
-    Modal.info({
+    const generatedModal = Modal.info({
       title,
       width: 720,
       icon: null,
@@ -460,6 +496,7 @@ const LicenseManagementContent: React.FC = () => {
       maskClosable: true,
       footer: (
         <div style={{ textAlign: 'right' }}>
+          {onViewBatch && <Button onClick={() => { generatedModal.destroy(); onViewBatch(); }}>查看本批卡密</Button>}
           <Button type="primary" onClick={() => void doCopyAll()} disabled={mutationPending}>
             一键复制
           </Button>
@@ -489,6 +526,7 @@ const LicenseManagementContent: React.FC = () => {
     filters.isOnline,
     filters.remark,
     filters.batchName,
+    filters.batchId,
   ].filter((v) => v !== undefined && v !== null && v !== '').length;
 
   // 卡密类型选项
@@ -639,6 +677,7 @@ const LicenseManagementContent: React.FC = () => {
     delete next.isOnline;
     delete next.remark;
     delete next.batchName;
+    delete next.batchId;
     setFilters(next);
     setSelectedRowKeys([]);
     fetchLicenses(1, pagination.pageSize, next);
@@ -685,6 +724,7 @@ const LicenseManagementContent: React.FC = () => {
         deviceCheckEnabled: true,
         ipCheckEnabled: false,
         ...createFormPreset,
+        durationValue: createFormPreset.keyType === 'CUSTOM' ? createFormPreset.durationValue ?? 1 : 1,
         ...(filters.appId && { appId: filters.appId }),
       });
       form.setFieldsValue({
@@ -706,6 +746,7 @@ const LicenseManagementContent: React.FC = () => {
       deviceCheckEnabled: true,
       ipCheckEnabled: false,
       ...batchFormPreset,
+      durationValue: batchFormPreset.keyType === 'CUSTOM' ? batchFormPreset.durationValue ?? 1 : 1,
       ...(filters.appId && { appId: filters.appId }),
     });
     batchForm.setFieldsValue({
@@ -1092,7 +1133,13 @@ const LicenseManagementContent: React.FC = () => {
         fetchLicenses(pagination.current, pagination.pageSize, filters);
         const keys = Array.isArray(result?.data) ? result.data.map((k: LicenseKey) => k.keyCode).filter(Boolean) : [];
         if (keys.length) {
-          showGeneratedKeysModal('批量生成结果', keys);
+          const id = result.data?.[0]?.batchId;
+          showGeneratedKeysModal('批量生成结果', keys, id == null ? undefined : () => {
+            const next = { appId: values.appId, batchId: id };
+            setSelectedRowKeys([]);
+            setFilters(next);
+            void fetchLicenses(1, pagination.pageSize, next);
+          });
         }
       }
     } catch (error: unknown) {
@@ -1808,10 +1855,6 @@ const LicenseManagementContent: React.FC = () => {
     <section className="list-workspace license-list">
       <ListHeading title="卡密管理" total={pagination.total}>
         <Dropdown trigger={['click']} menu={{ items: [
-          { key: 'repair-activation', label: '修复已绑定卡密状态', onClick: () => {
-            setRepairAppId(filters.appId);
-            setRepairVisible(true);
-          } },
           { key: 'refresh', label: '刷新', icon: <ReloadOutlined />, onClick: () => fetchLicenses(pagination.current, pagination.pageSize, filters) },
           { key: 'import', label: '导入卡密', icon: <ImportOutlined />, onClick: () => { setImportAppId(filters.appId); setImportVisible(true); setImportResult(null); } },
           { key: 'export', label: '导出卡密', icon: <ExportOutlined />, onClick: handleExport },
@@ -1821,27 +1864,14 @@ const LicenseManagementContent: React.FC = () => {
           { key: 'many', label: '批量生成', icon: <KeyOutlined />, onClick: handleOpenBatchModal },
         ] }}><Button type="primary" icon={<PlusOutlined />} disabled={mutationPending}>生成卡密</Button></Dropdown>
       </ListHeading>
-      <Modal title="修复已绑定卡密状态" open={repairVisible}
-        onCancel={() => { if (!mutationLock.current) setRepairVisible(false); }}
-        okText="确认修复" confirmLoading={mutationPending}
-        okButtonProps={{ disabled: repairAppId === undefined }}
-        onOk={() => guardedMutation(async () => {
-          if (repairAppId === undefined) return;
-          const result = await repairBoundLicenseActivation(repairAppId);
-          if (result.code !== 200) throw new Error(result.message);
-          message.success(`已修复 ${result.data} 张卡密`);
-          setRepairVisible(false);
-          fetchLicenses(1, pagination.pageSize, filters);
-        })}
-      >
-        <Form layout="vertical" disabled={mutationPending}>
-          <Form.Item label="应用" required>
-            <Select aria-label="选择修复应用" placeholder="请选择应用" value={repairAppId} onChange={setRepairAppId}
-              options={applications.map(app => ({ label: app.appName, value: app.id }))} />
-          </Form.Item>
-        </Form>
-        <p>为已绑定设备但缺少激活时间的卡密补齐激活记录。保留设备和已有到期时间。缺少到期时间时，从最后使用时间或本次修复时间起计算。</p>
-      </Modal>
+      {filters.batchId != null && <Alert type="info" message={`当前批次 #${filters.batchId}`}
+        action={<Button onClick={() => {
+          const next = { ...filters };
+          delete next.batchId;
+          setSelectedRowKeys([]);
+          setFilters(next);
+          void fetchLicenses(1, pagination.pageSize, next);
+        }}>查看全部批次</Button>} />}
       <ListSearch placeholder="搜索卡密" value={keyCodeInput} onChange={setKeyCodeInput} onSearch={applyKeyCodeSearch}
         count={activeAdvancedFilterCount} onFilter={() => { syncListFilterFormFromFilters(); setFilterPopoverOpen(true); }}>
         {!isMobile && <Select aria-label="按应用查看" placeholder="全部应用" allowClear value={filters.appId}
@@ -1944,6 +1974,7 @@ const LicenseManagementContent: React.FC = () => {
           </>}
         >
           <CreateEditForm mutationPending={mutationPending} form={form} editingLicense={editingLicense} applications={applications} keyTypeOptions={keyTypeOptions} />
+          {!editingLicense && quote(singleApp, singleType)}
         </M5BottomSheet>
       ) : (
         <Modal
@@ -1956,6 +1987,7 @@ const LicenseManagementContent: React.FC = () => {
           cancelText="取消" keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <CreateEditForm mutationPending={mutationPending} form={form} editingLicense={editingLicense} applications={applications} keyTypeOptions={keyTypeOptions} />
+          {!editingLicense && quote(singleApp, singleType)}
         </Modal>
       )}
 
@@ -1972,6 +2004,7 @@ const LicenseManagementContent: React.FC = () => {
           </>}
         >
           <BatchGenerateForm mutationPending={mutationPending} form={batchForm} applications={applications} keyTypeOptions={keyTypeOptions} />
+          {quote(batchApp, batchType, batchCount ?? 0)}
         </M5BottomSheet>
       ) : (
         <Modal
@@ -1984,6 +2017,7 @@ const LicenseManagementContent: React.FC = () => {
           cancelText="取消" keyboard={!mutationPending} maskClosable={!mutationPending} closable={!mutationPending} cancelButtonProps={{ disabled: mutationPending }} confirmLoading={mutationPending}
         >
           <BatchGenerateForm mutationPending={mutationPending} form={batchForm} applications={applications} keyTypeOptions={keyTypeOptions} />
+          {quote(batchApp, batchType, batchCount ?? 0)}
         </Modal>
       )}
 

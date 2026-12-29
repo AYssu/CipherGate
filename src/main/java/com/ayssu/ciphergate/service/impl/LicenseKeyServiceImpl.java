@@ -165,36 +165,18 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         LicenseKey licenseKey = new LicenseKey();
         BeanUtils.copyProperties(dto, licenseKey);
         
-        // 生成或验证卡密
+        int length = generatedLength(dto.getKeyLength());
+        String input = LicenseKeyCodePolicy.normalize(dto.getKeyCode());
         String keyCode;
-        if (StringUtils.hasText(dto.getKeyCode())) {
-            String input = LicenseKeyCodePolicy.normalize(dto.getKeyCode());
-            
-            LicenseKeyCodePolicy.require(input, 1, LicenseKeyCodePolicy.MAX_LENGTH);
-            if (LicenseKeyCodePolicy.length(input) >= 6) {
-                keyCode = input;
-                
-                // 检查在当前应用下是否重复
-                if (isKeyCodeExistsInApp(keyCode, dto.getAppId())) {
-                    throw new RuntimeException("该卡密在当前应用下已存在");
-                }
-            } else {
-                // 长度<6，作为前缀，后面自动生成
-                String prefix = input;
-                int remainingLength = 16 - LicenseKeyCodePolicy.length(prefix); // 总长度16位
-                
-                // 生成唯一卡密（带前缀）
-                do {
-                    keyCode = prefix + generateRandomSuffix(remainingLength);
-                } while (isKeyCodeExistsInApp(keyCode, dto.getAppId()));
+        if (LicenseKeyCodePolicy.length(input) >= 6) {
+            keyCode = LicenseKeyCodePolicy.require(input, 6, LicenseKeyCodePolicy.MAX_LENGTH);
+            if (isKeyCodeExistsInApp(keyCode, dto.getAppId())) {
+                throw new RuntimeException("该卡密在当前应用下已存在");
             }
         } else {
-            // 自动生成卡密，并确保在当前应用下唯一
-            do {
-                keyCode = generateKeyCode();
-            } while (isKeyCodeExistsInApp(keyCode, dto.getAppId()));
+            keyCode = generateKey(dto.getAppId(), input, length);
         }
-        
+
         licenseKey.setKeyCode(keyCode);
         licenseKey.setOwnerId(userId);
         if (agent != null) {
@@ -247,6 +229,12 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public List<LicenseKey> batchCreateLicenseKeys(LicenseBatchCreateDTO dto, Long userId) {
+        int totalLength = generatedLength(dto.getKeyLength());
+        String prefix = LicenseKeyCodePolicy.normalize(dto.getKeyPrefix());
+        if (!prefix.isEmpty()) {
+            LicenseKeyCodePolicy.require(prefix, 1, totalLength - 1);
+        }
+
         // 验证应用是否存在
         Application application = applicationMapper.selectById(dto.getAppId());
         if (application == null) {
@@ -287,14 +275,6 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         
         if (licenseBatchMapper.insert(batch) != 1) throw new IllegalStateException("卡密批次创建失败");
         
-        // 批量生成仅支持设置前缀（不支持指定整条卡密）
-        final int totalLength = 16;
-        String prefix = null;
-        if (StringUtils.hasText(dto.getKeyPrefix())) {
-            prefix = LicenseKeyCodePolicy.normalize(dto.getKeyPrefix());
-            LicenseKeyCodePolicy.require(prefix, 1, totalLength - 1);
-        }
-
         // 批量生成卡密
         List<LicenseKey> licenseKeys = new ArrayList<>();
         for (int i = 0; i < dto.getTotalCount(); i++) {
@@ -305,17 +285,7 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
                 licenseKey.setAgentId(agent.getId());
             }
             
-            // 生成唯一卡密（在当前应用下唯一）
-            String keyCode;
-            do {
-                if (StringUtils.hasText(prefix)) {
-                    keyCode = prefix + generateRandomSuffix(totalLength - LicenseKeyCodePolicy.length(prefix));
-                } else {
-                    keyCode = generateKeyCode();
-                }
-            } while (isKeyCodeExistsInApp(keyCode, dto.getAppId()));
-            
-            licenseKey.setKeyCode(keyCode);
+            licenseKey.setKeyCode(generateKey(dto.getAppId(), prefix, totalLength));
             licenseKey.setKeyType(dto.getKeyType());
             licenseKey.setDurationValue(dto.getDurationValue());
             licenseKey.setDurationUnit(dto.getDurationUnit());
@@ -543,6 +513,30 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         return keyCode;
     }
     
+    private int generatedLength(Integer requested) {
+        if (requested == null) {
+            return 16;
+        }
+        if (requested < 5 || requested > 32) {
+            throw new IllegalArgumentException("制卡位数须为 5–32 位");
+        }
+        return requested;
+    }
+
+    private String generateKey(Long appId, String prefix, int length) {
+        if (!prefix.isEmpty()) {
+            LicenseKeyCodePolicy.require(prefix, 1, length - 1);
+        }
+        int suffixLength = length - LicenseKeyCodePolicy.length(prefix);
+        for (int attempt = 0; attempt < 128; attempt++) {
+            String code = prefix + generateRandomSuffix(suffixLength);
+            if (!isKeyCodeExistsInApp(code, appId)) {
+                return code;
+            }
+        }
+        throw new IllegalArgumentException("可用卡密不足，请增加制卡位数或缩短前缀");
+    }
+
     /**
      * 生成指定长度的随机后缀
      */
@@ -1563,41 +1557,6 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         if (licenseKey.getAgentId() == null || !licenseKey.getAgentId().equals(agent.getId())) {
             throw new RuntimeException(message);
         }
-    }
-
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public int repairBoundActivation(Long appId, Long operatorId) {
-        if (appId == null || appId <= 0) {
-            throw new IllegalArgumentException("请选择应用");
-        }
-        AppAgent agent = ensureLicensePermission(appId, operatorId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作此应用的卡密");
-        LambdaQueryWrapper<LicenseKey> query = new LambdaQueryWrapper<LicenseKey>()
-                .eq(LicenseKey::getAppId, appId)
-                .isNull(LicenseKey::getFirstUsedAt)
-                .isNull(LicenseKey::getRedeemedAt)
-                .in(LicenseKey::getStatus, 1, 2)
-                .isNotNull(LicenseKey::getBindDeviceId)
-                .ne(LicenseKey::getBindDeviceId, "");
-        if (agent != null && !agentAuthorizationService.isScopeAllInApp(agent)
-                && !hasAgentPermission(agent, AgentPermissionCodes.LICENSE_VIEW_ALL)) {
-            query.eq(LicenseKey::getAgentId, java.util.Objects.requireNonNull(agent.getId()));
-        }
-        var cards = licenseKeyMapper.selectList(query.orderByAsc(LicenseKey::getId).last("FOR UPDATE"));
-        LocalDateTime now = LocalDateTime.now();
-        int repaired = 0;
-        for (LicenseKey card : cards) {
-            if (!StringUtils.hasText(card.getBindDeviceId())) {
-                continue;
-            }
-            LicenseActivation.restoreBoundCard(card, now);
-            card.setUpdatedAt(now);
-            if (licenseKeyMapper.updateById(card) != 1) {
-                throw new IllegalStateException("卡密状态修复失败");
-            }
-            repaired++;
-        }
-        return repaired;
     }
 
     private AppAgent ensureLicensePermission(Long appId, Long userId, String permissionCode, String message) {

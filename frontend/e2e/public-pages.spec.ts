@@ -30,7 +30,10 @@ for (const [path, title] of [
   await page.setViewportSize({ width: 320, height: 740 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'CipherGate', exact: true })).toBeFocused();
+  const skip = page.getByRole('link', { name: '跳到主要内容' });
+  await expect(skip).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
   expect(errors).toEqual([]);
 });
 

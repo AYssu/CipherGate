@@ -133,3 +133,56 @@
 
 .cg-stat-panels { display: grid; min-width: 0; gap: 16px; }
 .cg-overview-links { align-self: start; }
+
+.cg-overview .agent-summary { padding-block: 16px 5px; }
+.agent-summary h2 { margin: 0 0 14px; }
+.agent-summary-labels, .agent-summary-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 1fr) minmax(160px, 1.3fr) minmax(115px, .7fr) max-content;
+  gap: 16px;
+  align-items: center;
+}
+.agent-summary-labels { padding: 8px 0; color: var(--muted); font-size: 12px; }
+.agent-summary-labels > :nth-child(3) { text-align: right; }
+.agent-summary-row { padding: 13px 0; border-top: 1px solid var(--line); }
+.agent-summary-app { display: flex; align-items: center; gap: 9px; }
+.agent-summary-app .anticon { color: var(--muted); }
+.agent-summary-quotas { display: flex; flex-wrap: wrap; gap: 6px; }
+.agent-summary-quotas span { border: 1px solid var(--line); border-radius: 5px; padding: 2px 7px; font-size: 12px; }
+.agent-summary-balance { text-align: right; font-size: 17px; }
+.agent-summary-balance small { display: none; }
+.agent-summary-row .agent-summary-action {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+}
+.agent-summary-action:hover { color: #175bc1; border-color: #175bc1; }
+@container (max-width: 590px) {
+  .agent-summary-labels { display: none; }
+  .agent-summary-row { grid-template-columns: minmax(0, 1fr) auto; gap: 9px 12px; }
+  .agent-summary-balance { grid-column: 2; grid-row: 1; }
+  .agent-summary-balance small { display: block; color: var(--muted); font-size: 11px; }
+}
+
+.agent-summary-error { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.agent-summary :is(button, a):focus-visible { outline: 2px solid #175bc1; outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .agent-summary-row { transition: background-color 140ms ease-out; }
+  .agent-summary-row:focus-within { background-color: #f5f8fd; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-summary button { transition: none; }
+}
+
+.cg-trend-empty { padding: 16px 0 4px; color: var(--muted); font-size: 13px; }
+.agent-summary-app { min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 590px) {
+  .agent-summary-action { min-height: 44px; }
+}
+
+.agent-summary-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }

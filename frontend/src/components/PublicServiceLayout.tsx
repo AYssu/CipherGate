@@ -51,11 +51,17 @@ export default function PublicServiceLayout({ title, description, children, help
   return (
     <ConfigProvider theme={serviceTheme}>
       <div className="public-service">
+      <a className="cg-skip-link" href="#cg-main-content" onClick={event => {
+        event.preventDefault();
+        const main = document.getElementById("cg-main-content");
+        main?.focus();
+        main?.scrollIntoView({ block: "start" });
+      }}>跳到主要内容</a>
         <header className="public-service-header">
           <Link to="/" className="public-service-brand"><img src="/favicon.svg" alt="" />CipherGate</Link>
           <Link to="/"><ArrowLeftOutlined aria-hidden="true" /> 返回首页</Link>
         </header>
-        <main className="public-service-main">
+        <main className="public-service-main" id="cg-main-content" tabIndex={-1}>
           <section className="public-service-panel" aria-label={title}>
             <header className="public-service-intro">
               <h1>{title}</h1>

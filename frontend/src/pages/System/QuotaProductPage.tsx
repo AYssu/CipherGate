@@ -42,10 +42,10 @@ export default function QuotaProductPage() {
   const quotaLabel=(product:QuotaProduct)=>product.productType==='MEMBERSHIP'?levels.find(level=>level.id===product.quotaValue)?.levelName||'等级不可用':product.productType==='TRAFFIC_QUOTA'?`${product.quotaValue/1024**3} GB`:`${product.quotaValue.toLocaleString()} ${labels[product.productType]||''}`;
   return <div className="workspace-collection"><Card title={<Typography.Title level={1} className="collection-title">额度商品管理</Typography.Title>} extra={<Button type="primary" onClick={()=>edit(null)} disabled={loading||!!error}>新增商品</Button>}>
     {error&&<Alert type="error" message="商品加载失败" description={error} action={<Button onClick={()=>void load()}>重试</Button>}/>}
-    <Table rowKey="id" dataSource={products} loading={loading} scroll={{x:780}} size={mobile?'small':'middle'} columns={[
-      {title:'商品',dataIndex:'productName',render:(value:string,record:QuotaProduct)=><Space direction="vertical" size={0}><Typography.Text strong>{value}</Typography.Text><Typography.Text type="secondary">{record.productCode}</Typography.Text></Space>},
-      {title:'类型',dataIndex:'productType',render:(value:string)=>labels[value]},
-      {title:'每份权益',render:(_:unknown,record:QuotaProduct)=>quotaLabel(record)},
+    <Table rowKey="id" dataSource={products} loading={loading} scroll={mobile ? undefined : { x: 780 }} tableLayout={mobile ? "fixed" : undefined} size={mobile?'small':'middle'} columns={[
+      {title:'商品',dataIndex:'productName',render:(value:string,record:QuotaProduct)=><Space direction="vertical" size={0}><Typography.Text strong>{value}</Typography.Text><Typography.Text type="secondary">{mobile ? quotaLabel(record) : record.productCode}</Typography.Text></Space>},
+      ...(!mobile ? [{title:'类型',dataIndex:'productType',render:(value:string)=>labels[value]},
+      {title:'每份权益',render:(_:unknown,record:QuotaProduct)=>quotaLabel(record)}] : []),
       {title:'价格',dataIndex:'price',render:(value:number)=>formatMoney(value)},
       {title:'状态',dataIndex:'status',render:(value:number)=><Tag color={value===1?'success':'default'}>{value===1?'上架':'下架'}</Tag>},
       {title:'操作',render:(_:unknown,record:QuotaProduct)=><Button type="link" onClick={()=>edit(record)}>编辑</Button>},

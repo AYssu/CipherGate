@@ -1,6 +1,8 @@
 package com.ayssu.ciphergate.service.impl;
 
 import com.ayssu.ciphergate.dto.AgentCardActivity;
+import com.ayssu.ciphergate.dto.MyAgentSummary;
+import com.ayssu.ciphergate.agent.AgentPermissionCodes;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
@@ -43,11 +45,58 @@ public class AppAgentServiceImpl implements AppAgentService {
     private final com.ayssu.ciphergate.service.DeveloperEmailIdentityService emailIdentities;
 
     @Override
+    @Transactional(readOnly = true)
+    public List<MyAgentSummary> listMine(Long userId) {
+        List<AppAgent> agents = appAgentMapper.selectList(new LambdaQueryWrapper<AppAgent>()
+                .eq(AppAgent::getUserId, Objects.requireNonNull(userId))
+                .eq(AppAgent::getEnabled, true)
+                .orderByAsc(AppAgent::getAppId));
+        List<MyAgentSummary> summaries = new ArrayList<>();
+        for (AppAgent agent : agents) {
+            Application app = applicationMapper.selectById(agent.getAppId());
+            if (app == null) continue;
+            AppAgentDTO details = toDto(agent, true);
+            Map<String, Long> remaining = new LinkedHashMap<>();
+            details.getQuotas().forEach((type, total) ->
+                    remaining.put(type, total - details.getQuotaUsed().getOrDefault(type, 0L)));
+            summaries.add(new MyAgentSummary(app.getId(), app.getAppName(), details.getCardBalance(),
+                    remaining, details.getPrices(), details.getPermissions().contains(AgentPermissionCodes.LICENSE_CREATE)));
+        }
+        return summaries;
+    }
+
+    @Override
+    public Page<Map<String, Object>> myLedger(Long appId, Long userId, int page) {
+        AppAgent agent = appAgentMapper.selectOne(new LambdaQueryWrapper<AppAgent>()
+                .eq(AppAgent::getAppId, appId)
+                .eq(AppAgent::getUserId, Objects.requireNonNull(userId))
+                .eq(AppAgent::getEnabled, true));
+        if (agent == null || applicationMapper.selectById(appId) == null) {
+            throw new IllegalArgumentException("无权查看该应用的代理流水");
+        }
+        return appAgentMapper.ledger(new Page<>(Math.max(1, page), 10), appId, agent.getId(), null, null);
+    }
+
+    @Override
     public Page<AgentCardActivity> cardActivity(
             Long appId, Long agentId, int page, Long operatorId) {
         checkAppPermission(appId, operatorId);
         return licenseKeyMapper.listAgentCardActivity(
                 new Page<>(Math.max(1, page), 10), appId, agentId);
+    }
+
+    @Override
+    public List<AppAgentDTO> history(Long appId, Long operatorId) {
+        checkAppPermission(appId, operatorId);
+        return appAgentMapper.history(appId).stream().map(agent -> toDto(agent, true)).toList();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(Long appId, Long agentId, Long operatorId) {
+        checkAppPermission(appId, operatorId);
+        requireAgentForUpdate(appId, agentId);
+        if (appAgentMapper.deleteById(agentId) != 1) throw new IllegalStateException("代理删除失败");
     }
 
     private void checkAppPermission(Long appId, Long operatorId) {
@@ -95,6 +144,7 @@ public class AppAgentServiceImpl implements AppAgentService {
         if (dto.getQuotas() != null) {
             updateQuotas(appId, row.getId(), dto.getQuotas(), operatorId);
         }
+        configureCost(row, dto, operatorId);
         return toDto(appAgentMapper.selectById(row.getId()), true);
     }
 
@@ -126,6 +176,7 @@ public class AppAgentServiceImpl implements AppAgentService {
         if (dto.getQuotas() != null) {
             updateQuotas(appId, agentId, dto.getQuotas(), operatorId);
         }
+        configureCost(row, dto, operatorId);
         return toDto(appAgentMapper.selectById(agentId), true);
     }
 
@@ -198,6 +249,49 @@ public class AppAgentServiceImpl implements AppAgentService {
             row.setUpdatedAt(now);
             if (appAgentQuotaMapper.insert(row) != 1) throw new IllegalStateException("代理额度保存失败");
         }
+    }
+
+    private java.math.BigDecimal money(java.math.BigDecimal value) {
+        if (value == null || value.signum() < 0 || value.scale() > 2 || value.compareTo(new java.math.BigDecimal("1000000000000")) > 0) {
+            throw new IllegalArgumentException("金额须为非负数，最多两位小数");
+        }
+        return value;
+    }
+
+    private void configureCost(AppAgent agent, AppAgentDTO dto, Long actor) {
+        if (dto.getPrices() != null) {
+            for (var entry : dto.getPrices().entrySet()) {
+                var price = money(entry.getValue());
+                int count = appAgentQuotaMapper.update(null, new LambdaUpdateWrapper<AppAgentQuota>()
+                        .eq(AppAgentQuota::getAgentId, agent.getId())
+                        .eq(AppAgentQuota::getKeyType, entry.getKey())
+                        .set(AppAgentQuota::getUnitPrice, price));
+                if (count != 1) throw new IllegalArgumentException("未配置该卡种额度");
+            }
+        }
+        var balance = java.util.Objects.requireNonNullElse(agent.getCardBalance(), java.math.BigDecimal.ZERO);
+        var target = dto.getTargetBalance();
+        if (target == null && dto.getCredit() == null) return;
+        if (target != null && dto.getCredit() != null) {
+            throw new IllegalArgumentException("请仅提交一种余额调整方式");
+        }
+        if (target != null && dto.getExpectedBalance() != null && balance.compareTo(dto.getExpectedBalance()) != 0) {
+            throw new IllegalStateException("余额已变化，请刷新后重新设置");
+        }
+        var next = target == null ? money(balance.add(money(dto.getCredit()))) : money(target);
+        var delta = next.subtract(balance);
+        if (delta.signum() == 0) return;
+        agent.setCardBalance(next);
+        if (appAgentMapper.updateById(agent) != 1 || appAgentMapper.recordCost(agent.getId(), actor,
+                delta.signum() > 0 ? "CREDIT" : "DEBIT", null, null, null, delta, next) != 1) {
+            throw new IllegalStateException("分配金额失败");
+        }
+    }
+
+    @Override
+    public Page<Map<String,Object>> ledger(Long appId, Long agentId, Long operatorId, int page, String action, String type) {
+        checkAppPermission(appId, operatorId);
+        return appAgentMapper.ledger(new Page<>(Math.max(1, page), 10), appId, agentId, action, type);
     }
 
     private Map<String, Long> normalizeQuotas(Map<String, Long> quotas) {
@@ -290,6 +384,10 @@ public class AppAgentServiceImpl implements AppAgentService {
             quotas.put(q.getKeyType(), q.getQuotaTotal());
         }
         dto.setQuotas(quotas);
+        dto.setCardBalance(a.getCardBalance());
+        Map<String, java.math.BigDecimal> prices = new LinkedHashMap<>();
+        for (AppAgentQuota quota : qs) prices.put(quota.getKeyType(), quota.getUnitPrice());
+        dto.setPrices(prices);
         Map<String, Long> used = new LinkedHashMap<>();
         for (AppAgentQuota quota : qs) {
             used.put(quota.getKeyType(), quota.getQuotaUsed() == null ? 0L : quota.getQuotaUsed());

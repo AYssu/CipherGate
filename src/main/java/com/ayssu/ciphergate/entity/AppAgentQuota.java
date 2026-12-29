@@ -23,6 +23,8 @@ public class AppAgentQuota implements Serializable {
 
     private Long quotaUsed;
 
+    private java.math.BigDecimal unitPrice;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;

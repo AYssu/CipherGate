@@ -47,7 +47,7 @@ const columns: ColumnsType<DashboardAccessRecord> = [
 ];
 
 /** 只登录也能记录访问；不把登录后的静默时间猜测成在线时长。 */
-export default function LoginAccessPanel({ isMobile }: { isMobile: boolean }) {
+export default function LoginAccessPanel({ isMobile, scope }: { isMobile: boolean; scope?: { all?: boolean; appId?: number } }) {
   const [stats, setStats] = useState<DashboardAccessStats | null>(null);
   const [records, setRecords] = useState<DashboardAccessRecord[]>([]);
   const [total, setTotal] = useState(0);
@@ -66,7 +66,7 @@ export default function LoginAccessPanel({ isMobile }: { isMobile: boolean }) {
       setLoading(true);
       try {
         const [statsResponse, recordsResponse] = await Promise.all([
-          dashboardApi.getAccessStats(), dashboardApi.getRecentAccess(page, size),
+          dashboardApi.getAccessStats(scope), dashboardApi.getRecentAccess(page, size, scope),
         ]);
         if (disposed) return;
         // request 拦截器返回完整的 Result，而不是原始 AxiosResponse。
@@ -86,7 +86,7 @@ export default function LoginAccessPanel({ isMobile }: { isMobile: boolean }) {
     void load();
     const timer = window.setInterval(() => void load(), 60_000);
     return () => { disposed = true; window.clearInterval(timer); };
-  }, [page, size, refreshKey]);
+  }, [scope, page, size, refreshKey]);
 
   const tiles = [
     { title: '今日活跃卡密', value: stats?.activeCardToday, suffix: '张' },

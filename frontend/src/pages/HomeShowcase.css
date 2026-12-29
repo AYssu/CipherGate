@@ -109,7 +109,7 @@
   .scene-slide[aria-hidden=false] li::before { animation: stage-light .45s ease-out both; }
   .scene-slide[aria-hidden=false] li:nth-child(2)::before { animation-delay: .22s; }
   .scene-slide[aria-hidden=false] li:nth-child(3)::before { animation-delay: .44s; }
-  .home-integration[data-visible=true] .map-pulses { animation: map-route 5s linear infinite; }
+  .home-integration[data-visible=true] .map-pulses { animation: map-route 4s linear both; }
   .home-integration[data-visible=true] .map-hub { animation: hub-arrive .6s ease-out; }
   @supports (animation-timeline: view()) {
     .home-gateway { animation: hero-depth linear both; animation-timeline: view(); animation-range: exit 0% exit 100%; }

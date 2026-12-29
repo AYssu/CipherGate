@@ -32,6 +32,7 @@ import {
   type MenuProps,
 } from 'antd';
 import {
+  ArrowLeftOutlined,
   PlusOutlined,
   EditOutlined,
   DeleteOutlined,
@@ -77,12 +78,13 @@ import {
   type JsonValue,
 } from '../services/applicationService';
 import {
-  listAppAgents,
+  listAppAgents, deleteAppAgent,
   createAppAgent,
   updateAppAgent,
   lookupAppAgentBindUser,
   type AppAgentDTO,
   type AgentBindUserDTO,
+  getAgentLedger, type AgentLedgerEntry,
   listAgentCardActivity,
   type AgentCardActivity,
 } from '../services/appAgentService';
@@ -134,7 +136,7 @@ function parseEncryptionConfig(raw: string): JsonObject {
   return value;
 }
 type PaymentFormValues = Pick<ApplicationEpayConfig, 'epayUrl' | 'epayPid' | 'epayKey'>;
-type AgentQuotaRow = { keyType?: string; total?: number };
+type AgentQuotaRow = { keyType?: string; total?: number; price?: number };
 type AgentFormValues = Omit<AppAgentDTO, 'quotas'> & { quotaRows?: AgentQuotaRow[] };
 const AGENT_QUOTA_TYPES = [{ value: 'DAY', label: '天卡' }, { value: 'WEEK', label: '周卡' }, { value: 'MONTH', label: '月卡' }, { value: 'QUARTER', label: '季卡' }, { value: 'HALF_YEAR', label: '半年卡' }, { value: 'YEAR', label: '年卡' }, { value: 'PERMANENT', label: '永久卡' }, { value: 'CUSTOM', label: '自定义时长卡' }];
 
@@ -749,18 +751,74 @@ const ApplicationManagementContent: React.FC = () => {
     setBindGithubId('');
     setBindUser(null);
     agentForm.resetFields();
-    agentForm.setFieldsValue({ enabled: true, scopeMode: 'OWN_ONLY' });
+    agentForm.setFieldsValue({ enabled: true, scopeMode: 'OWN_ONLY', targetBalance: 0 });
     setAgentEditing(true);
   };
 
+  const [ledgerAgent, setLedgerAgent] = useState<AppAgentDTO>();
+  const [ledgerFilter, setLedgerFilter] = useState<{ page: number; action?: string; type?: string }>({ page: 1 });
+  const [ledger, setLedger] = useState<{ records: AgentLedgerEntry[]; total: number }>();
+  useEffect(() => {
+    if (!agentApp || !ledgerAgent?.id) return;
+    let active = true;
+    setLedger(undefined);
+    void getAgentLedger(agentApp.id, ledgerAgent.id, ledgerFilter).then(result => {
+      if (!active) return;
+      if (result.code !== 200) throw new Error(result.message);
+      setLedger(result.data);
+    }).catch(error => {
+      if (active) {
+        message.error(getErrorMessage(error, '流水加载失败'));
+        setLedgerAgent(undefined);
+      }
+    });
+    return () => { active = false; };
+  }, [agentApp, ledgerAgent, ledgerFilter]);
+
+  const removeAgent = (agent: AppAgentDTO) => {
+    if (!agentApp || !agent.id) return;
+    const appId = agentApp.id;
+    const agentId = agent.id;
+    Modal.confirm({
+      title: `删除代理「${agent.agentCode}」？`,
+      content: '删除后立即撤销该代理的权限。',
+      okText: '删除代理', okType: 'danger', cancelText: '取消',
+      onOk: async () => {
+        if (agentPending.current) return;
+        agentPending.current = true;
+        setAgentSaving(true);
+        try {
+          const result = await deleteAppAgent(appId, agentId);
+          if (result.code !== 200) throw new Error(result.message);
+          message.success('代理已删除');
+          await loadAppAgents(appId);
+        } catch (error) {
+          message.error(getErrorMessage(error, '删除代理失败'));
+        } finally {
+          agentPending.current = false;
+          setAgentSaving(false);
+        }
+      },
+    });
+  };
   const agentQuotaRows = agentList.flatMap(agent => {
     const quotas = Object.entries(agent.quotas ?? {});
     return (quotas.length ? quotas : [['', undefined]] as const).map(([type, total], index) => ({
       agent, key: [agent.id, type].join(':'), first: index === 0,
       type: AGENT_QUOTA_TYPES.find(option => option.value === type)?.label ?? (type || '未配置'),
-      total, used: agent.quotaUsed?.[type],
+      total, used: agent.quotaUsed?.[type], price: agent.prices?.[type],
     }));
   });
+  const openAgentLedger = (agent: AppAgentDTO) => {
+    setLedgerFilter({ page: 1 });
+    setLedgerAgent(agent);
+  };
+  const agentActions = (agent: AppAgentDTO) => <Space wrap size={4}>
+    <Button type="link" onClick={() => onEditAgent(agent)}>编辑配置</Button>
+    <Button type="link" onClick={() => openAgentLedger(agent)}>流水</Button>
+    <Button type="link" onClick={() => showAgentActivity(agent)}>开卡记录</Button>
+    <Button danger type="link" disabled={agentSaving} onClick={() => removeAgent(agent)}>删除代理</Button>
+  </Space>;
   const agentQuotaTable = (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between', marginBottom: 12 }}>
@@ -769,28 +827,52 @@ const ApplicationManagementContent: React.FC = () => {
       </div>
       {agentError && <Alert type="error" showIcon message={agentError}
         action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
-      <Table rowKey="key" size="middle" loading={agentLoading} dataSource={agentQuotaRows} pagination={false} scroll={{ x: 660 }}
+      {isMobile ? <Spin spinning={agentLoading}>
+        {agentList.length === 0 && !agentLoading && !agentError && <Empty description="暂无代理" />}
+        {agentList.map(agent => <article key={agent.id} className="cg-agent-mobile-row">
+          <div className="cg-agent-mobile-heading">
+            <div><strong>{agent.agentCode}</strong><small>{agent.enabled ? '启用' : '禁用'}</small></div>
+            <div><small>制卡余额</small><strong>¥{(agent.cardBalance ?? 0).toFixed(2)}</strong></div>
+          </div>
+          {agentActions(agent)}
+          <details>
+            <summary>卡种额度</summary>
+            {agentQuotaRows.filter(row => row.agent === agent).map(({ key, type, total, used, price }) =>
+              <div key={key} className="cg-agent-mobile-quota">
+                <strong>{type}</strong>
+                {total != null && <span>剩余 {total - (used ?? 0)} / {total} 张</span>}
+                {price != null && <span>¥{price.toFixed(2)} / 张</span>}
+              </div>)}
+          </details>
+        </article>)}
+      </Spin> : <Table rowKey="key" size="middle" loading={agentLoading} dataSource={agentQuotaRows} pagination={false} scroll={{ x: 940 }}
         columns={[
           { title: '代理', key: 'agent', render: (_, { agent, first }) => first && (
             <div><Text strong>{agent.agentCode}</Text> <Text type="secondary">#{agent.userId}</Text>
               <br /><Text type={agent.enabled ? 'secondary' : 'danger'}>{agent.enabled ? '启用' : '禁用'}</Text>
             </div>
           ) },
+          { title: '制卡余额', key: 'cash', align: 'right', render: (_, { agent, first }) =>
+            first && <Button type="link" onClick={() => onEditAgent(agent)} style={{ color: '#08756a', padding: 0 }}>
+              ¥{(agent.cardBalance ?? 0).toFixed(2)}
+            </Button> },
           { title: '卡种', dataIndex: 'type' },
+          { title: '单价', dataIndex: 'price', align: 'right', render: value => value == null ? '—' : '¥' + value.toFixed(2) },
           { title: '剩余', align: 'right', key: 'balance', render: (_, { total, used }) =>
             <Text strong>{total != null && used != null ? (total - used).toLocaleString() : '—'}</Text> },
           { title: '已用', align: 'right', dataIndex: 'used', render: value => value?.toLocaleString() ?? '—' },
           { title: '总额', align: 'right', dataIndex: 'total', render: value => value?.toLocaleString() ?? '—' },
-          { title: '操作', key: 'actions', render: (_, { agent, first }) => first && <Space size={0}>
-            <Button type="link" onClick={() => onEditAgent(agent)}>编辑配置</Button>
-            <Button type="link" onClick={() => showAgentActivity(agent)}>开卡记录</Button>
-          </Space> },
+          { title: '操作', key: 'actions', render: (_, { agent, first }) => first && agentActions(agent) },
         ]}
-      />
+      />}
     </>
   );
 
-  const quotaFields = <Form.List name="quotaRows">
+  const quotaFields = <>
+    <Form.Item name="targetBalance" label="制卡余额（元）" rules={[{ required: true, message: "请输入余额" }]}>
+      <InputNumber min={0} precision={2} placeholder="0.00" style={{ width: '100%' }} />
+    </Form.Item>
+    <Form.List name="quotaRows">
     {(fields, { add, remove }) => <>
       <Text type="secondary">设置各类卡密的总额度。已使用数量会保留，总额度不能低于已使用数量；移除一项只关闭其剩余额度，不会恢复已消耗额度。</Text>
       {fields.map(field => <Row key={field.key} gutter={8} align="top" style={{ marginTop: 8 }}>
@@ -800,11 +882,14 @@ const ApplicationManagementContent: React.FC = () => {
         <Col flex="140px"><Form.Item name={[field.name, 'total']} label="总额度" rules={[{ required: true, message: '请输入总额度' }]}>
           <InputNumber min={0} max={Number.MAX_SAFE_INTEGER} precision={0} style={{ width: '100%' }} />
         </Form.Item></Col>
+        <Col flex="130px"><Form.Item name={[field.name, 'price']} label="单价（元）">
+          <InputNumber min={0} precision={2} placeholder="0.00" style={{ width: '100%' }} />
+        </Form.Item></Col>
         <Col><Button aria-label={`移除第 ${field.name + 1} 项额度`} disabled={agentSaving} danger style={{ marginTop: 30 }} onClick={() => remove(field.name)}>移除</Button></Col>
       </Row>)}
       <Button disabled={agentSaving} style={{ marginTop: 8, marginBottom: 16 }} onClick={() => add({ total: 0 })} icon={<PlusOutlined />}>添加卡密额度</Button>
     </>}
-  </Form.List>;
+  </Form.List></>;
 
   const onEditAgent = (agent: AppAgentDTO) => {
     if (agentPending.current || agentLoading || agentError) return;
@@ -819,7 +904,8 @@ const ApplicationManagementContent: React.FC = () => {
       scopeMode: agent.scopeMode || 'OWN_ONLY',
       enabled: agent.enabled ?? true,
       permissions: agent.permissions || [],
-      quotaRows: Object.entries(agent.quotas || {}).map(([keyType, total]) => ({ keyType, total })),
+      targetBalance: agent.cardBalance ?? 0,
+      quotaRows: Object.entries(agent.quotas || {}).map(([keyType, total]) => ({ keyType, total, price: agent.prices?.[keyType] })) ,
       remark: agent.remark,
     });
   };
@@ -860,6 +946,11 @@ const ApplicationManagementContent: React.FC = () => {
     try { quotas = parseQuotaRows(values.quotaRows); }
     catch (failure) { message.error(failure instanceof Error ? failure.message : '额度配置无效'); return; }
     dto.quotas = quotas;
+    if (values.targetBalance !== (editingAgent?.cardBalance ?? 0)) {
+      dto.targetBalance = values.targetBalance;
+      dto.expectedBalance = editingAgent?.cardBalance ?? 0;
+    }
+    dto.prices = Object.fromEntries((values.quotaRows ?? []).map(row => [row.keyType, row.price ?? 0]));
       if (editingAgent?.id) {
         const res = await updateAppAgent(agentApp.id, editingAgent.id, dto);
         if (res.code !== 200) {
@@ -1156,14 +1247,17 @@ const ApplicationManagementContent: React.FC = () => {
         />
       </Form.Item>
 
-      <Form.Item label="更新公告" name="updateNotice">
-        <TextArea
-          placeholder="请输入更新公告，描述最新版本的更新内容"
-          autoSize={{ minRows: 4, maxRows: 15 }}
-        />
-      </Form.Item>
+      <section className="cg-release-settings" aria-labelledby="cg-release-settings-title">
+        <h3 id="cg-release-settings-title">更新发布</h3>
+        <Form.Item label="更新公告" name="updateNotice">
+          <TextArea
+            placeholder="请输入更新公告，描述最新版本的更新内容"
+            autoSize={{ minRows: 4, maxRows: 15 }}
+          />
+        </Form.Item>
 
-      {updatePackageField}
+        {updatePackageField}
+      </section>
     </>
   );
   const editTitle = versionFirst ? (isMobile ? '版本管理' : `版本管理：${editingApp?.appName}`) : editingApp ? '编辑应用' : '创建应用';
@@ -1820,10 +1914,53 @@ const ApplicationManagementContent: React.FC = () => {
         </Modal>
       )}
 
+      <Modal title={ledgerAgent?.agentCode + ' · 制卡流水'} open={!!ledgerAgent} className="cg-ledger" width={920}
+        footer={null} keyboard onCancel={() => setLedgerAgent(undefined)}
+        afterOpenChange={open => { if (open) document.querySelector<HTMLButtonElement>(".cg-ledger .ant-modal-close")?.focus(); }}>
+        <Space wrap style={{ marginBottom: 16 }}>
+          <Select placeholder="全部类型" allowClear style={{ width: 140 }}
+            options={[{value: 'CREDIT', label: '分配金额'}, {value: 'DEBIT', label: '调减余额'}, {value: 'ISSUE', label: '制卡扣款'}]}
+            value={ledgerFilter.action} onChange={action => setLedgerFilter({ ...ledgerFilter, action, page: 1 })} />
+          <Select placeholder="全部卡种" allowClear style={{ width: 160 }} options={AGENT_QUOTA_TYPES}
+            value={ledgerFilter.type} onChange={type => setLedgerFilter({ ...ledgerFilter, type, page: 1 })} />
+        </Space>
+        {isMobile ? <Spin spinning={!ledger}>
+          {ledger?.records.length === 0 && <Empty description="暂无流水" />}
+          {ledger?.records.map(entry => <article key={entry.id} className="cg-agent-mobile-row">
+            <div className="cg-agent-mobile-heading">
+              <div>
+                <strong>{entry.action === 'ISSUE' ? '制卡扣款' : entry.action === 'CREDIT' ? '分配金额' : '调减余额'}</strong>
+                <small>{entry.createdAt.replace('T', ' ')}</small>
+              </div>
+              <div><strong>{entry.amount > 0 ? '+' : ''}{entry.amount.toFixed(2)} 元</strong>
+                <small>余额 ¥{entry.balance.toFixed(2)}</small></div>
+            </div>
+            <details>
+              <summary>流水详情</summary>
+              <p>操作人 #{entry.actorId}</p>
+              {entry.keyType && <p>{AGENT_QUOTA_TYPES.find(type => type.value === entry.keyType)?.label ?? entry.keyType} · {entry.quantity} 张 · ¥{entry.unitPrice?.toFixed(2)} / 张</p>}
+            </details>
+          </article>)}
+          <Pagination size="small" current={ledgerFilter.page} total={ledger?.total} pageSize={10}
+            showSizeChanger={false} onChange={page => setLedgerFilter({ ...ledgerFilter, page })} />
+        </Spin> : <Table<AgentLedgerEntry> rowKey="id" size="small" scroll={{ x: 780 }} loading={!ledger} dataSource={ledger?.records}
+          pagination={{ current: ledgerFilter.page, total: ledger?.total, pageSize: 10, showSizeChanger: false,
+            onChange: page => setLedgerFilter({ ...ledgerFilter, page }) }}
+          columns={[
+            {title: '时间', dataIndex: 'createdAt', render: value => value.replace('T', ' ')},
+            {title: '操作人', dataIndex: 'actorId', render: value => '#' + value},
+            {title: '类型', dataIndex: 'action', render: value => value === 'CREDIT' ? '分配金额' : value === 'DEBIT' ? '调减余额' : '制卡扣款'},
+            {title: '卡种', dataIndex: 'keyType', render: value => AGENT_QUOTA_TYPES.find(type => type.value === value)?.label ?? '—'},
+            {title: '张数', dataIndex: 'quantity', render: value => value ?? '—'},
+            {title: '单价', dataIndex: 'unitPrice', render: value => value?.toFixed(2) ?? '—'},
+            {title: '变动（元）', dataIndex: 'amount', render: value => <Text type={value > 0 ? 'success' : undefined}>{value > 0 ? '+' : ''}{value.toFixed(2)}</Text>},
+            {title: '余额（元）', dataIndex: 'balance', render: value => value.toFixed(2)},
+          ]} />}
+      </Modal>
       {isMobile ? (
         <M5BottomSheet
           open={agentModalVisible}
-          onClose={() => { if (agentPending.current) return; agentRequest.current.generation++; lookupRequest.current++; (() => {
+          onClose={() => { if (agentPending.current || ledgerAgent) return; agentRequest.current.generation++; lookupRequest.current++; (() => {
             setAgentModalVisible(false);
             setAgentApp(null);
             setEditingAgent(null);
@@ -1834,9 +1971,13 @@ const ApplicationManagementContent: React.FC = () => {
           title={agentApp ? `代理配置 - ${agentApp.appName} (ID: ${agentApp.id})` : '代理配置'}
           footer={null}
         >
-          {agentQuotaTable}
+          {!agentEditing && agentQuotaTable}
           {agentEditing && (
-              <Card size="small" title={editingAgent ? '编辑代理' : '新建代理'}>
+              <Card size="small" title={<Space>
+                <Button type="text" aria-label="返回额度" icon={<ArrowLeftOutlined />}
+                  onClick={() => setAgentEditing(false)} disabled={agentSaving} />
+                {editingAgent ? '编辑代理' : '新建代理'}
+              </Space>}>
                 {agentError && <Alert type="error" showIcon message={agentError} action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
                 <Form
                   form={agentForm}
@@ -1914,7 +2055,7 @@ const ApplicationManagementContent: React.FC = () => {
         <Modal
           title={agentApp ? `代理配置 - ${agentApp.appName} (ID: ${agentApp.id})` : '代理配置'}
           open={agentModalVisible}
-          onCancel={() => { if (agentPending.current) return; agentRequest.current.generation++; lookupRequest.current++; (() => {
+          onCancel={() => { if (agentPending.current || ledgerAgent) return; agentRequest.current.generation++; lookupRequest.current++; (() => {
             setAgentModalVisible(false);
             setAgentApp(null);
             setEditingAgent(null);
@@ -1922,13 +2063,17 @@ const ApplicationManagementContent: React.FC = () => {
             setBindUser(null);
             agentForm.resetFields();
           })(); }}
-          width={960}
+          width={1080}
           footer={null}
-          destroyOnHidden closable={!agentSaving} maskClosable={!agentSaving} keyboard={!agentSaving}
+          destroyOnHidden closable={!agentSaving} maskClosable={!agentSaving} keyboard={!agentSaving && !ledgerAgent}
         >
-          {agentQuotaTable}
+          {!agentEditing && agentQuotaTable}
           {agentEditing && (
-              <Card size="small" title={editingAgent ? '编辑代理' : '新建代理'}>
+              <Card size="small" title={<Space>
+                <Button type="text" aria-label="返回额度" icon={<ArrowLeftOutlined />}
+                  onClick={() => setAgentEditing(false)} disabled={agentSaving} />
+                {editingAgent ? '编辑代理' : '新建代理'}
+              </Space>}>
                 {agentError && <Alert type="error" showIcon message={agentError} action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
                 <Form
                   form={agentForm}

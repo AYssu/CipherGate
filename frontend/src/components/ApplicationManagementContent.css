@@ -229,3 +229,15 @@
 .app-pricing-item > .ant-space { margin: 6px 0; }
 .app-pricing-item strong { color: #172b42; font-size: 15px; overflow-wrap: anywhere; }
 .app-pricing-item del { display: inline-block; margin-left: 6px; }
+
+.cg-agent-mobile-row { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.cg-agent-mobile-heading { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+.cg-agent-mobile-heading > div { min-width: 0; overflow-wrap: anywhere; }
+.cg-agent-mobile-heading > div:last-child { text-align: right; }
+.cg-agent-mobile-heading small { display: block; color: var(--muted); }
+.cg-agent-mobile-row button, .cg-agent-mobile-row summary { min-height: 44px; }
+.cg-agent-mobile-row summary { cursor: pointer; padding-block: 12px; color: var(--blue); }
+.cg-agent-mobile-quota { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 0; }
+
+.cg-release-settings { border-top: 1px solid var(--line); padding-top: 16px; }
+.cg-release-settings h3 { font-size: 16px; margin: 0 0 14px; }

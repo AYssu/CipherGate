@@ -191,4 +191,16 @@ class AppAgentQuotaPreservationTest {
         verify(quotas).update(isNull(), capture.capture());
         return capture.getValue();
     }
+
+    @Test void cannotDeleteAgentFromAnotherApplication() {
+        when(agents.selectOne(any())).thenReturn(null);
+        assertThrows(RuntimeException.class, () -> service.delete(APP, AGENT, OWNER));
+        verify(agents, never()).deleteById(AGENT);
+    }
+
+    @Test void ownerCanDeleteAgent() {
+        when(agents.deleteById(AGENT)).thenReturn(1);
+        service.delete(APP, AGENT, OWNER);
+        verify(agents).deleteById(AGENT);
+    }
 }

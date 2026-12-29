@@ -231,7 +231,7 @@ export default function DocManagementContent() {
         ] }}><Button type="text" icon={<MoreOutlined />} aria-label={`${category.name} 的更多操作`} disabled={busy} /></Dropdown>
       </div>
     </List.Item>} />}
-  </Card></Col><Col xs={24} md={17} lg={18}><Card title={<Space><FileTextOutlined />{selectedCategory?.name || '文档列表'}</Space>}
+  </Card></Col><Col xs={24} md={17} lg={18} style={isMobile && selectedCategoryId === null ? { display: "none" } : undefined}><Card title={<Space><FileTextOutlined />{selectedCategory?.name || '文档列表'}</Space>}
     extra={<Space><Button icon={<ReloadOutlined />} disabled={busy || itemsLoading} onClick={() => selectedCategoryRef.current !== null ? void fetchItems(selectedCategoryRef.current) : void fetchCategories()} aria-label="刷新文档" type="text" title="刷新文档" />
       <Button type="primary" icon={<PlusOutlined />} disabled={busy || selectedCategoryId === null} onClick={() => openItem()}>{isMobile ? '新增' : '新增文档'}</Button></Space>}>
     {itemsError && <Alert type="error" showIcon message={itemsError} action={<Button onClick={() => selectedCategoryId !== null && void fetchItems(selectedCategoryId)}>重试</Button>} style={{ marginBottom: 12 }} />}

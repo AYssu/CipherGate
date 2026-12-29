@@ -11,10 +11,19 @@ import java.util.List;
 import java.util.Map;
 
 public interface AppAgentService {
+    Page<Map<String,Object>> ledger(Long appId, Long agentId, Long operatorId, int page, String action, String type);
     Page<AgentCardActivity> cardActivity(
             Long appId, Long agentId, int page, Long operatorId);
 
+    Page<Map<String, Object>> myLedger(Long appId, Long userId, int page);
+
+    List<com.ayssu.ciphergate.dto.MyAgentSummary> listMine(Long userId);
+
     List<AppAgentDTO> listByAppId(Long appId, Long operatorId);
+
+    List<AppAgentDTO> history(Long appId, Long operatorId);
+
+    void delete(Long appId, Long agentId, Long operatorId);
 
     AppAgentDTO create(Long appId, AppAgentDTO dto, Long operatorId);
 

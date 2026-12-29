@@ -73,17 +73,19 @@ export interface DashboardAccessPage {
   size: number;
 }
 
+export type DashboardScope = { all?: boolean; appId?: number };
+
 export const dashboardApi = {
-  getTodayStats: () =>
-    request.get<DashboardTodayStats>('/dashboard/stats/today'),
-  getOverview: () =>
-    request.get<DashboardOverview>('/dashboard/overview'),
-  getOnline: () =>
-    request.get<DashboardOnlineStats>('/dashboard/online'),
-  getAccessStats: () =>
-    request.get<DashboardAccessStats>('/dashboard/access/stats'),
-  getRecentAccess: (page = 1, size = 10) =>
-    request.get<DashboardAccessPage>('/dashboard/access/recent', { params: { page, size } }),
-  getTrend7d: () =>
-    request.get<DashboardTrendPoint[]>('/dashboard/trend/7d'),
+  getTodayStats: (params?: DashboardScope) =>
+    request.get<DashboardTodayStats>('/dashboard/stats/today', { params }),
+  getOverview: (params?: DashboardScope) =>
+    request.get<DashboardOverview>('/dashboard/overview', { params }),
+  getOnline: (params?: DashboardScope) =>
+    request.get<DashboardOnlineStats>('/dashboard/online', { params }),
+  getAccessStats: (params?: DashboardScope) =>
+    request.get<DashboardAccessStats>('/dashboard/access/stats', { params }),
+  getRecentAccess: (page = 1, size = 10, scope?: DashboardScope) =>
+    request.get<DashboardAccessPage>('/dashboard/access/recent', { params: { page, size, ...scope } }),
+  getTrend7d: (params?: DashboardScope) =>
+    request.get<DashboardTrendPoint[]>('/dashboard/trend/7d', { params }),
 };

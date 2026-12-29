@@ -19,6 +19,12 @@ public class AppAgentDTO {
     private String remark;
     private List<String> permissions;
     private Map<String, Long> quotas;
+    private Map<String, java.math.BigDecimal> prices;
+    private java.math.BigDecimal credit;
+    private java.math.BigDecimal targetBalance;
+    private java.math.BigDecimal expectedBalance;
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private java.math.BigDecimal cardBalance;
     @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
     private Map<String, Long> quotaUsed;
 

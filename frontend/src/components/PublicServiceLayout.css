@@ -177,3 +177,16 @@
   .public-app-card { flex-wrap: wrap; }
   .public-app-card > .ant-btn { width: 100%; }
 }
+
+@media (max-width: 767px) {
+  .public-service-panel .ant-btn-primary { min-height: 44px; }
+  .public-service-panel .ant-input-affix-wrapper,
+  .public-service-panel .ant-select-selector { min-height: 44px; }
+}
+
+.public-service .public-service-panel { box-shadow: none; border: 1px solid var(--public-line); }
+.public-service .public-service-content { align-self: start; }
+@media (max-width: 767px) {
+  .public-service .public-service-intro h1 { font-size: 22px; }
+  .public-service .public-service-intro p { line-height: 1.5; }
+}

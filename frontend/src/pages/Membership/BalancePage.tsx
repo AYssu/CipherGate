@@ -209,12 +209,22 @@ export default function BalancePage() {
     </Card>
     <Card title="余额流水">
       {ledgerError && <Alert type="error" message="流水加载失败" description={ledgerError} action={<Button onClick={refresh}>重试</Button>} />}
-      <Table rowKey="id" dataSource={transactions} loading={ledgerLoading} columns={[
+      <Table rowKey="id" dataSource={transactions} loading={ledgerLoading} columns={isMobile ? [
+        { title: '流水', key: 'transaction', render: (_, record) => <Space direction="vertical" size={2}>
+          <Text strong>{transactionTypes[record.transactionType] || record.transactionType}</Text>
+          <Text type="secondary">{record.createdAt?.replace('T', ' ')}</Text>
+          {record.description && <Text>{record.description}</Text>}
+        </Space> },
+        { title: '金额', key: 'amount', align: 'right', width: 120, render: (_, record) => <Space direction="vertical" size={2}>
+          <Text strong>{record.amount > 0 ? '+' : ''}{formatMoney(record.amount)}</Text>
+          <Text type="secondary">余额 {formatMoney(record.balanceAfter)}</Text>
+        </Space> },
+      ] : [
         { title: '类型', dataIndex: 'transactionType', render: (value: string) => <Tag>{transactionTypes[value] || value}</Tag> },
         { title: '金额', dataIndex: 'amount', render: (value: number) => `${value > 0 ? '+' : ''}${(value / 100).toFixed(2)} 元` },
         { title: '余额', dataIndex: 'balanceAfter', render: (value: number) => formatMoney(value) },
         { title: '描述', dataIndex: 'description' }, { title: '时间', dataIndex: 'createdAt' },
-      ]} scroll={{ x: 600 }} size={isMobile ? 'small' : 'middle'} pagination={{ current: page, pageSize: size, total: transactionTotal, showSizeChanger: true, pageSizeOptions: [15, 20, 50, 100], onChange: (next, nextSize) => { setPage(next); setSize(nextSize); }, showTotal: count => `共 ${count} 条` }} />
+      ]} scroll={isMobile ? undefined : { x: 600 }} tableLayout={isMobile ? "fixed" : undefined} size={isMobile ? 'small' : 'middle'} pagination={{ current: page, pageSize: size, total: transactionTotal, showSizeChanger: true, pageSizeOptions: [15, 20, 50, 100], onChange: (next, nextSize) => { setPage(next); setSize(nextSize); }, showTotal: count => `共 ${count} 条` }} />
     </Card>
     {isMobile ? <M5BottomSheet open={rechargeVisible} onClose={() => { if (!busy && !uncertain) setRechargeVisible(false); }} title="充值余额" footer={<Button type="primary" block loading={busy} onClick={startRecharge}>前往支付</Button>}>{rechargeContent}</M5BottomSheet>
       : <Modal open={rechargeVisible} title="充值余额" okText="前往支付" confirmLoading={busy} cancelButtonProps={{ disabled: busy }} closable={!busy && !uncertain} maskClosable={!busy && !uncertain} keyboard={!busy && !uncertain} onCancel={() => { if (!busy && !uncertain) setRechargeVisible(false); }} onOk={startRecharge}>{rechargeContent}</Modal>}

@@ -10,6 +10,10 @@ export interface AppAgentDTO {
   enabled?: boolean;
   remark?: string;
   permissions?: string[];
+  cardBalance?: number;
+  targetBalance?: number;
+  expectedBalance?: number;
+  prices?: Record<string, number>;
   quotas?: Record<string, number>;
   quotaUsed?: Record<string, number>;
 }
@@ -24,6 +28,9 @@ export interface AgentBindUserDTO {
 
 export const listAppAgents = (appId: number) =>
   request.get<unknown, ApiResponse<AppAgentDTO[]>>(`/applications/${appId}/agents`);
+
+export const deleteAppAgent = (appId: number, agentId: number) =>
+  request.delete<unknown, ApiResponse<void>>(`/applications/${appId}/agents/${agentId}`);
 
 export const createAppAgent = (appId: number, data: AppAgentDTO) =>
   request.post<unknown, ApiResponse<AppAgentDTO>>(`/applications/${appId}/agents`, data);
@@ -53,3 +60,36 @@ export const listAgentCardActivity = (appId: number, agentId: number, page: numb
   request.get<unknown, ApiResponse<{ records: AgentCardActivity[]; total: number }>>(
     `/applications/${appId}/agents/${agentId}/card-activity`, { params: { page } },
   );
+
+export interface AgentLedgerEntry {
+  id: number;
+  action: string;
+  actorId: number;
+  keyType?: string;
+  quantity?: number;
+  unitPrice?: number;
+  amount: number;
+  balance: number;
+  createdAt: string;
+}
+
+export const getAgentLedger = (appId: number, agentId: number, params: { page: number; action?: string; type?: string }) =>
+  request.get<unknown, ApiResponse<{ records: AgentLedgerEntry[]; total: number }>>(
+    `/applications/${appId}/agents/${agentId}/ledger`, { params },
+  );
+
+export interface MyAgentSummary {
+  appId: number;
+  appName: string;
+  balance: number;
+  remaining: Record<string, number>;
+  prices: Record<string, number>;
+  canCreate: boolean;
+}
+
+export const listMyAgents = () =>
+  request.get<unknown, ApiResponse<MyAgentSummary[]>>('/dashboard/my-agents');
+
+export const getMyAgentLedger = (appId: number, page: number) =>
+  request.get<unknown, ApiResponse<{ records: AgentLedgerEntry[]; total: number }>>(
+    '/dashboard/my-agents/ledger', { params: { appId, page } });

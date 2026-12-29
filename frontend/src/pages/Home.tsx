@@ -229,6 +229,12 @@ const Home: React.FC = () => {
 
   return (
     <div className="cg-home">
+      <a className="cg-skip-link" href="#cg-main-content" onClick={event => {
+        event.preventDefault();
+        const main = document.getElementById("cg-main-content");
+        main?.focus();
+        main?.scrollIntoView({ block: "start" });
+      }}>跳到主要内容</a>
       <header className="home-top" onKeyDown={event => {
         if (event.key === 'Escape' && navigationOpen) {
           setNavigationOpen(false);
@@ -252,7 +258,7 @@ const Home: React.FC = () => {
           </div>
         </div>
       </header>
-      <main>
+      <main id="cg-main-content" tabIndex={-1}>
         <section className="home-hero" aria-labelledby="home-title">
           <div className="home-wrap">
             <div className="home-copy">

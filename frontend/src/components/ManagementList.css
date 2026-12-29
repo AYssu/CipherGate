@@ -41,3 +41,21 @@
 .license-list .license-check { position: absolute; left: 8px; top: 6px; }
 .license-list .license-mobile-key { overflow-wrap: anywhere; }
 .license-list .license-mobile-meta { color: var(--muted); font-size: 12px; }
+
+.list-workspace .ant-table-thead > tr > th { font-weight: 600; }
+.list-workspace .ant-table-cell { font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) {
+  .list-search > .ant-input-affix-wrapper,
+  .list-search .ant-btn,
+  .list-heading .list-actions .ant-btn,
+  .selection-tools.is-selected .ant-dropdown-trigger { min-height: 44px; }
+}
+
+.list-workspace .list-heading { column-gap: 10px; row-gap: 8px; margin-bottom: 14px; }
+.list-workspace .list-search { padding: 10px; border-radius: 7px; background: var(--wash); }
+.list-workspace .selection-bar { margin-top: 4px; }
+.list-workspace .ant-empty { margin-block: 28px; }
+@media (max-width: 767px) {
+  .list-workspace .list-search { padding: 6px; }
+  .list-workspace .list-heading h1 { min-width: 0; overflow-wrap: anywhere; }
+}
