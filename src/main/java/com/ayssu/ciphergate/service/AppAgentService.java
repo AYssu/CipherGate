@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 public interface AppAgentService {
+    Page<Map<String,Object>> ledger(Long appId, Long agentId, Long operatorId, int page, String action, String type);
     Page<AgentCardActivity> cardActivity(
             Long appId, Long agentId, int page, Long operatorId);
 

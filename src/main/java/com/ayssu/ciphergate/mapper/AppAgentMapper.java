@@ -6,5 +6,24 @@ import org.apache.ibatis.annotations.Mapper;
 
 @Mapper
 public interface AppAgentMapper extends BaseMapper<AppAgent> {
-}
+    @org.apache.ibatis.annotations.Insert("""
+        INSERT INTO agent_card_ledger(agent_id,actor_id,action,key_type,quantity,unit_price,amount,balance)
+        VALUES(#{agentId},#{actor},#{action},#{type},#{quantity},#{price},#{amount},#{balance})
+        """)
+    int recordCost(Long agentId, Long actor, String action, String type, Long quantity,
+                   java.math.BigDecimal price, java.math.BigDecimal amount, java.math.BigDecimal balance);
 
+    @org.apache.ibatis.annotations.Select("""
+        <script>
+        SELECT id,actor_id AS actorId,action,key_type AS keyType,quantity,unit_price AS unitPrice,
+               amount,balance,created_at AS createdAt
+        FROM agent_card_ledger WHERE agent_id=#{agentId}
+        <if test="action != null"> AND action=#{action}</if>
+        <if test="type != null"> AND key_type=#{type}</if>
+        ORDER BY id DESC
+        </script>
+        """)
+    com.baomidou.mybatisplus.extension.plugins.pagination.Page<java.util.Map<String,Object>> ledger(
+        com.baomidou.mybatisplus.extension.plugins.pagination.Page<java.util.Map<String,Object>> page,
+        Long agentId, String action, String type);
+}

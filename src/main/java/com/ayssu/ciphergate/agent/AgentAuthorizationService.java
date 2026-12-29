@@ -148,9 +148,7 @@ public class AgentAuthorizationService {
                 .apply("quota_used + {0} <= quota_total", amount)
                 .setSql("quota_used = quota_used + " + amount);
         int updated = appAgentQuotaMapper.update(null, up);
-        if (updated > 0) {
-            return;
-        }
+
         // 没有额度行或不足
         AppAgentQuota row = appAgentQuotaMapper.selectOne(new LambdaQueryWrapper<AppAgentQuota>()
                 .eq(AppAgentQuota::getAgentId, agentId)
@@ -158,6 +156,21 @@ public class AgentAuthorizationService {
                 .last("limit 1"));
         if (row == null) {
             throw new RuntimeException("该卡密类型未配置代理额度: " + kt);
+        }
+        if (updated > 0) {
+            var price = java.util.Objects.requireNonNullElse(row.getUnitPrice(), java.math.BigDecimal.ZERO);
+            var cost = price.multiply(java.math.BigDecimal.valueOf(amount));
+            var balance = java.util.Objects.requireNonNullElse(lockedAgent.getCardBalance(), java.math.BigDecimal.ZERO);
+            if (balance.compareTo(cost) < 0) throw new IllegalStateException("代理制卡余额不足");
+            lockedAgent.setCardBalance(balance.subtract(cost));
+            if (cost.signum() > 0 && appAgentMapper.updateById(lockedAgent) != 1) {
+                throw new IllegalStateException("余额扣减失败");
+            }
+            if (appAgentMapper.recordCost(agentId, lockedAgent.getUserId(), "ISSUE", kt, amount,
+                    price, cost.negate(), lockedAgent.getCardBalance()) != 1) {
+                throw new IllegalStateException("制卡流水保存失败");
+            }
+            return;
         }
         long total = row.getQuotaTotal() == null ? 0 : row.getQuotaTotal();
         long used = row.getQuotaUsed() == null ? 0 : row.getQuotaUsed();

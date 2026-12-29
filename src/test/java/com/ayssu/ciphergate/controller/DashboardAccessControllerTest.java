@@ -51,8 +51,8 @@ class DashboardAccessControllerTest {
 
     @Test
     void unauthenticatedRequestsCannotReadSummaryOrIpRecords() {
-        assertEquals(401, controller.accessStats(null).getCode());
-        assertEquals(401, controller.recentAccess(null, 1, 10).getCode());
+        assertEquals(401, controller.accessStats(null, false, null).getCode());
+        assertEquals(401, controller.recentAccess(null, false, null, 1, 10).getCode());
         verifyNoInteractions(stats, apps);
     }
 
@@ -68,8 +68,8 @@ class DashboardAccessControllerTest {
         app.setId(11L);
         when(apps.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(app));
         when(stats.getAccessStats(List.of(11L))).thenReturn(new DashboardAccessStatsDTO());
-        assertEquals(200, controller.accessStats(authentication).getCode());
-        controller.recentAccess(authentication, 2, 20);
+        assertEquals(200, controller.accessStats(authentication, false, null).getCode());
+        controller.recentAccess(authentication, true, 11L, 2, 20);
         verify(stats).getAccessStats(List.of(11L));
         verify(stats).getRecentAccess(List.of(11L), 2, 20);
         ArgumentCaptor<LambdaQueryWrapper<Application>> wrapper = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
@@ -92,7 +92,7 @@ class DashboardAccessControllerTest {
         when(users.getUserByGithubId("github-test-id")).thenReturn(user);
         when(apps.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
         when(stats.getAccessStats(List.of())).thenReturn(new DashboardAccessStatsDTO());
-        assertEquals(200, controller.accessStats(authentication).getCode());
+        assertEquals(200, controller.accessStats(authentication, false, null).getCode());
         verify(stats).getAccessStats(List.of());
     }
 }

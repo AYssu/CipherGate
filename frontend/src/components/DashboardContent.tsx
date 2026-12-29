@@ -1,3 +1,5 @@
+import { getAllApplicationOptions } from '../services/applicationService';
+import { Segmented, Select } from 'antd';
 import React, { useEffect, useState } from 'react';
 import { Button, Empty, Grid, Modal, Pagination, Skeleton, Tag, Tooltip, message } from 'antd';
 import {
@@ -77,6 +79,14 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
   const screens = Grid.useBreakpoint();
   const isMobile = !screens.md; // < 768px
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [scope, setScope] = useState<{ all: boolean; appId?: number }>({ all: false });
+  const [apps, setApps] = useState<{ label: string; value: number }[]>([]);
+  const admin = isAdmin();
+  useEffect(() => {
+    if (admin) void getAllApplicationOptions().then(result => setApps(result.data.records.map(app => ({
+      value: app.id, label: app.appName + ' · #' + app.id,
+    })))).catch(() => message.error('应用列表加载失败'));
+  }, [admin]);
   const [refresh, setRefresh] = useState(0);
   const [failed, setFailed] = useState(false);
   const [recentActivities, setRecentActivities] = useState<ActivityLog[]>([]);
@@ -95,12 +105,17 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
   const [loadingOverview, setLoadingOverview] = useState(true);
 
   useEffect(() => {
+    setOverview(null);
+    setTodayStats(null);
+    setOnlineStats(null);
+    setTrend7d([]);
+    setUpdatedAt(null);
     let disposed = false;
     const load = async () => {
       setLoadingOverview(true);
       const [today, overview, online, trend] = await Promise.allSettled([
-        dashboardApi.getTodayStats(), dashboardApi.getOverview(),
-        dashboardApi.getOnline(), dashboardApi.getTrend7d(),
+        dashboardApi.getTodayStats(scope), dashboardApi.getOverview(scope),
+        dashboardApi.getOnline(scope), dashboardApi.getTrend7d(scope),
       ]);
       if (disposed) return;
       if (today.status === 'fulfilled') setTodayStats(today.value.data);
@@ -115,7 +130,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
     void load();
     const interval = window.setInterval(load, 60_000);
     return () => { disposed = true; window.clearInterval(interval); };
-  }, [refresh]);
+  }, [refresh, scope]);
 
   // 获取最近活动（默认5条）
   useEffect(() => {
@@ -249,7 +264,6 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
     fetchAllActivities(page, size);
   };
 
-  const admin = isAdmin();
   const metrics = [
     { label: '今日注册', value: todayStats?.appUserRegisteredToday, unit: '人', icon: <UserAddOutlined /> },
     { label: '今日终端登录', value: todayStats?.appUserWsLoginToday, unit: '次', icon: <LoginOutlined /> },
@@ -334,7 +348,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
   );
   const cardPanel = (
     <section className="cg-panel cg-card-overview">
-        <header><h2>卡密统计</h2><span>仅统计自己创建的应用</span></header>
+        <header><h2>卡密统计</h2><span>按所选应用范围统计</span></header>
         <dl className="cg-metrics">
           {summary.map(({ label, value, unit }) => (
             <div key={label}><dt>{label}</dt><dd>{count(value)}<small>{unit}</small></dd></div>
@@ -364,7 +378,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
           <h1>业务概览</h1>
           <Tooltip trigger={['hover', 'focus', 'click']} title={
             <>
-              仅统计你创建的应用。终端登录按 WebSocket 登录次数统计，卡密登录含免费登录。<br />
+              按所选应用范围统计。终端登录按 WebSocket 登录次数统计，卡密登录含免费登录。<br />
               在线用户包括实时在线或最近 5 分钟通过 HTTP 登录的用户，同一账号只计一次。近期活跃卡密指最近 5 分钟内使用过的卡密。
             </>
           }>
@@ -372,6 +386,13 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
           </Tooltip>
         </div>
         <div>
+          {admin && <>
+            <Segmented options={['个人', '全部']} value={scope.all ? '全部' : '个人'}
+              onChange={value => setScope({ all: value === '全部' })} />
+            <Select aria-label="选择应用" placeholder="选择应用" allowClear showSearch optionFilterProp="label"
+              style={{ width: 185 }} value={scope.appId} options={apps}
+              onChange={appId => setScope({ all: appId !== undefined || scope.all, appId })} />
+          </>}
           {failed ? <span role="status">部分数据未更新</span> : updatedAt && (
             <time dateTime={updatedAt.toISOString()}>{updatedAt.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })} 更新</time>
           )}
@@ -384,7 +405,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
             ? <>{cardPanel}{userPanel}</> : <>{userPanel}{cardPanel}</>}
         </div>
         <aside className="cg-panel cg-overview-links">
-          <h2>我的应用</h2>
+          <h2>{scope.all ? '全部应用' : '我的应用'}</h2>
           <div className="cg-resource-list">
             {resources.map(({ label, value, menu, icon }) => {
               const contents = <>{icon}{label}<strong>{count(value)}</strong></>;
@@ -414,7 +435,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
         </header>
         {activityList(recentActivities, loadingActivities && !recentActivities.length)}
       </section>
-      <LoginAccessPanel isMobile={isMobile} />
+      <LoginAccessPanel key={JSON.stringify(scope)} scope={scope} isMobile={isMobile} />
       <Modal
         title={<div className="cg-activity-title">全部活动{markAllButton}</div>}
         open={allActivitiesVisible}

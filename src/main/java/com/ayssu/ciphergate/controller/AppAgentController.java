@@ -59,6 +59,14 @@ public class AppAgentController {
         return Result.success(appAgentService.cardActivity(appId, agentId, page, currentUserId()));
     }
 
+    @GetMapping("/{agentId}/ledger")
+    @RequirePermission("APP_DETAIL")
+    public Result<Page<Map<String,Object>>> ledger(@PathVariable Long appId, @PathVariable Long agentId,
+            @RequestParam(defaultValue="1") int page, @RequestParam(required=false) String action,
+            @RequestParam(required=false) String type) {
+        return Result.success(appAgentService.ledger(appId, agentId, currentUserId(), page, action, type));
+    }
+
     @PostMapping
     @RequirePermission("APP_UPDATE")
     @Operation(summary = "创建代理")

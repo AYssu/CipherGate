@@ -30,6 +30,8 @@ public class AppAgent implements Serializable {
 
     private String remark;
 
+    private java.math.BigDecimal cardBalance;
+
     private LocalDateTime createdAt;
 
     private LocalDateTime updatedAt;

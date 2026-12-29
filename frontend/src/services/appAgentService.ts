@@ -10,6 +10,9 @@ export interface AppAgentDTO {
   enabled?: boolean;
   remark?: string;
   permissions?: string[];
+  cardBalance?: number;
+  credit?: number;
+  prices?: Record<string, number>;
   quotas?: Record<string, number>;
   quotaUsed?: Record<string, number>;
 }
@@ -52,4 +55,21 @@ export interface AgentCardActivity {
 export const listAgentCardActivity = (appId: number, agentId: number, page: number) =>
   request.get<unknown, ApiResponse<{ records: AgentCardActivity[]; total: number }>>(
     `/applications/${appId}/agents/${agentId}/card-activity`, { params: { page } },
+  );
+
+export interface AgentLedgerEntry {
+  id: number;
+  action: string;
+  actorId: number;
+  keyType?: string;
+  quantity?: number;
+  unitPrice?: number;
+  amount: number;
+  balance: number;
+  createdAt: string;
+}
+
+export const getAgentLedger = (appId: number, agentId: number, params: { page: number; action?: string; type?: string }) =>
+  request.get<unknown, ApiResponse<{ records: AgentLedgerEntry[]; total: number }>>(
+    `/applications/${appId}/agents/${agentId}/ledger`, { params },
   );
