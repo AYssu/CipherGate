@@ -16,6 +16,7 @@ export interface Application {
   registrationEmailDomains?: string;
   notice?: string;
   updateNotice?: string;
+  updateUrl?: string;
   updateFileStorageKey?: string;
   category?: string;
   tags?: string;
@@ -59,6 +60,7 @@ export interface ApplicationDTO {
   registrationEmailDomains?: string;
   notice?: string;
   updateNotice?: string;
+  updateUrl?: string;
   updateFileStorageKey?: string;
   category?: string;
   tags?: string;
@@ -231,3 +233,6 @@ export const uploadApplicationUpdatePackage = (id: number, formData: FormData, o
     },
   });
 };
+
+export const deleteApplicationUpdatePackage = (id: number) =>
+  request.delete<unknown, ApiResponse<void>>(`/applications/${id}/update-package`);

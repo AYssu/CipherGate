@@ -204,6 +204,7 @@ public class ApplicationServiceImpl implements ApplicationService {
         app.setAppSecret(null);
         app.setNotice(null);
         app.setUpdateNotice(null);
+        app.setUpdateUrl(null);
         app.setUpdateFileStorageKey(null);
         app.setEncryptionPlugin(null);
         app.setEncryptionConfig(Collections.emptyMap());
@@ -227,6 +228,7 @@ public class ApplicationServiceImpl implements ApplicationService {
 
         Application application = new Application();
         BeanUtils.copyProperties(dto, application);
+        application.setUpdateUrl(normalizeUpdateUrl(dto.getUpdateUrl()));
         application.setRegistrationEmailDomains(com.ayssu.ciphergate.util.RegistrationEmailPolicy.normalize(dto.getRegistrationEmailDomains()));
         
         // 设置所属用户
@@ -310,6 +312,7 @@ public class ApplicationServiceImpl implements ApplicationService {
         if (dto.getUpdateNotice() != null) {
             application.setUpdateNotice(dto.getUpdateNotice());
         }
+        application.setUpdateUrl(normalizeUpdateUrl(dto.getUpdateUrl()));
         if (dto.getUpdateFileStorageKey() != null) {
             application.setUpdateFileStorageKey(dto.getUpdateFileStorageKey());
         }
@@ -426,7 +429,8 @@ public class ApplicationServiceImpl implements ApplicationService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Map<String, String> resetAppKeys(Long id, Long userId) {
-        Application application = applicationMapper.selectById(id);
+        Application application = applicationMapper.selectOne(new LambdaQueryWrapper<Application>()
+                .eq(Application::getId, id).last("FOR UPDATE"));
         if (application == null) {
             throw new RuntimeException("应用不存在");
         }
@@ -454,7 +458,8 @@ public class ApplicationServiceImpl implements ApplicationService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateStatus(Long id, Integer status, Long userId) {
-        Application application = applicationMapper.selectById(id);
+        Application application = applicationMapper.selectOne(new LambdaQueryWrapper<Application>()
+                .eq(Application::getId, id).last("FOR UPDATE"));
         if (application == null) {
             throw new RuntimeException("应用不存在");
         }
@@ -510,7 +515,8 @@ public class ApplicationServiceImpl implements ApplicationService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateEncryptionConfig(Long id, Map<String, Object> encryptionConfig, Long userId) {
-        Application application = applicationMapper.selectById(id);
+        Application application = applicationMapper.selectOne(new LambdaQueryWrapper<Application>()
+                .eq(Application::getId, id).last("FOR UPDATE"));
         if (application == null) {
             throw new RuntimeException("应用不存在");
         }
@@ -571,6 +577,39 @@ public class ApplicationServiceImpl implements ApplicationService {
             return result;
         } finally {
             if (!saved) deleteUpdateObject(objectKey);
+        }
+    }
+
+    private String normalizeUpdateUrl(String value) {
+        if (value == null) return null;
+        String url = value.strip();
+        if (url.length() > 2048) {
+            throw new IllegalArgumentException("更新 URL 不能超过 2048 个字符");
+        }
+        return url;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void deleteUpdatePackage(Long id, Long userId) {
+        Application current = applicationMapper.selectOne(new LambdaQueryWrapper<Application>()
+                .eq(Application::getId, id).last("FOR UPDATE"));
+        if (current == null || !hasPermission(id, userId, false)) {
+            throw new IllegalArgumentException("应用不存在或无权限操作此应用");
+        }
+        String key = current.getUpdateFileStorageKey();
+        if (!StringUtils.hasText(key)) return;
+        int changed = applicationMapper.update(null,
+                new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Application>()
+                        .eq(Application::getId, id).set(Application::getUpdateFileStorageKey, null)
+                        .set(Application::getUpdatedAt, LocalDateTime.now()));
+        if (changed != 1) throw new IllegalStateException("更新包删除失败");
+        logOperation(id, userId, "DELETE", "删除应用更新包", "SUCCESS", null, null);
+        if (key.startsWith("app-updates/" + id + "/")) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { deleteUpdateObject(key); }
+                    });
         }
     }
 

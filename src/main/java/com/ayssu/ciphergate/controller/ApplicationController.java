@@ -297,4 +297,15 @@ public class ApplicationController {
             return Result.error("上传更新包失败: " + e.getMessage());
         }
     }
+    @DeleteMapping("/{id}/update-package")
+    @RequirePermission("APP_UPDATE")
+    @Operation(summary = "删除应用更新包")
+    public Result<Void> deleteUpdatePackage(@PathVariable Long id) {
+        try {
+            applicationService.deleteUpdatePackage(id, getCurrentUser().getId());
+            return Result.success("更新包已删除", null);
+        } catch (Exception e) {
+            return Result.error("删除更新包失败: " + e.getMessage());
+        }
+    }
 }

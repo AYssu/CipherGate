@@ -29,6 +29,8 @@ import {
   Pagination,
   Alert,
   Progress,
+  Popconfirm,
+  Tooltip,
   type MenuProps,
 } from 'antd';
 import {
@@ -69,6 +71,7 @@ import {
   listEncryptionPlugins,
   patchApplication,
   uploadApplicationUpdatePackage,
+  deleteApplicationUpdatePackage,
   type Application,
   type ApplicationDTO,
   type ApplicationQuery,
@@ -305,6 +308,7 @@ const ApplicationManagementContent: React.FC = () => {
         registrationEmailDomains: app.registrationEmailDomains ?? '',
         notice: app.notice,
         updateNotice: app.updateNotice,
+        updateUrl: app.updateUrl ?? '',
         category: app.category,
         tags: app.tags,
         businessModel: app.businessModel,
@@ -354,7 +358,33 @@ const ApplicationManagementContent: React.FC = () => {
     }
   };
 
+  const [updatePackageDeleting, setUpdatePackageDeleting] = useState(false);
+
+  const handleDeleteUpdatePackage = async () => {
+    if (!editingApp || updatePackagePending.current) return;
+    updatePackagePending.current = true;
+    setUpdatePackageDeleting(true);
+    try {
+      const res = await deleteApplicationUpdatePackage(editingApp.id);
+      if (res.code !== 200) {
+        message.error(res.message || '删除更新包失败');
+        return;
+      }
+      setEditingApp({ ...editingApp, updateFileStorageKey: undefined });
+      setUpdatePackageError('');
+      message.success('更新包已删除');
+      fetchApplications();
+    } catch (error) {
+      message.error(getErrorMessage(error, '删除更新包失败'));
+    } finally {
+      updatePackagePending.current = false;
+      setUpdatePackageDeleting(false);
+    }
+  };
+
+  const packageBusy = updatePackageUploading || updatePackageDeleting;
   const packageFilename = editingApp?.updateFileStorageKey?.split('/').pop()?.replace(/^[0-9a-f-]{36}_/i, '');
+  const uploadPackageLabel = packageFilename ? '替换更新包' : '上传更新包';
   const updatePackageField = (
     <Form.Item label="更新包">
       <div style={{ border: '1px solid var(--ant-color-border, #d9d9d9)', borderRadius: 8, padding: 16 }}>
@@ -375,15 +405,24 @@ const ApplicationManagementContent: React.FC = () => {
           description={`${updatePackageError}。如发送后连接中断，请重新打开应用核对当前文件，再决定是否重试。`} />}
         {updatePackageUploading && <Progress percent={updatePackageProgress} status="active" style={{ marginTop: 12 }} />}
         <Space wrap style={{ marginTop: 12 }}>
-          <Upload maxCount={1} showUploadList={false} disabled={!editingApp || updatePackageUploading}
+          <Upload maxCount={1} showUploadList={false} disabled={!editingApp || packageBusy}
             beforeUpload={(file) => { void handleUploadUpdatePackage(file as File); return false; }}>
-            <Button icon={<UploadOutlined />} loading={updatePackageUploading} disabled={!editingApp || updatePackageUploading}>
-              {updatePackageUploading ? '上传中' : packageFilename ? '替换更新包' : '上传更新包'}
-            </Button>
+            <Tooltip title={uploadPackageLabel}>
+              <Button size="small" aria-label={uploadPackageLabel} icon={<UploadOutlined />}
+                loading={updatePackageUploading} disabled={!editingApp || packageBusy} />
+            </Tooltip>
           </Upload>
-          {packageFilename && <Button icon={<DownloadOutlined />} disabled={updatePackageUploading}
-            href={updatePackageUploading ? undefined : `/api/applications/${editingApp!.id}/update-package/download`}
-            download={packageFilename}>下载更新包</Button>}
+          {packageFilename && <>
+            <Tooltip title="下载更新包">
+              <Button size="small" aria-label="下载更新包" icon={<DownloadOutlined />} disabled={packageBusy}
+                href={packageBusy ? undefined : `/api/applications/${editingApp!.id}/update-package/download`}
+                download={packageFilename} />
+            </Tooltip>
+            <Popconfirm title="删除更新包？" onConfirm={handleDeleteUpdatePackage} disabled={packageBusy}>
+              <Button size="small" danger title="删除更新包" aria-label="删除更新包" icon={<DeleteOutlined />}
+                loading={updatePackageDeleting} disabled={packageBusy} />
+            </Popconfirm>
+          </>}
         </Space>
       </div>
     </Form.Item>
@@ -1081,6 +1120,10 @@ const ApplicationManagementContent: React.FC = () => {
           placeholder="请输入更新公告，描述最新版本的更新内容"
           autoSize={{ minRows: 4, maxRows: 15 }}
         />
+      </Form.Item>
+
+      <Form.Item label="更新 URL" name="updateUrl" rules={[{ max: 2048, message: '更新 URL 不能超过 2048 个字符' }]}>
+        <Input placeholder="选填，有更新时返回给客户端" maxLength={2048} />
       </Form.Item>
 
       {updatePackageField}

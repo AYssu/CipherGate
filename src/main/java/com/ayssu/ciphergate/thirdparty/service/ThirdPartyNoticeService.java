@@ -86,6 +86,9 @@ public class ThirdPartyNoticeService {
         } else {
             out.setNotice(null);
             out.setUpdateNotice(app.getUpdateNotice());
+            if (StringUtils.hasText(app.getUpdateUrl())) {
+                out.setUpdateUrl(app.getUpdateUrl());
+            }
             out.setUpdateDownloadUrl(buildBackendUpdateDownloadUrl(httpRequest, app));
         }
         return out;

@@ -31,6 +31,8 @@ public class ApplicationDTO {
     
     @Schema(description = "更新公告")
     private String updateNotice;
+
+    private String updateUrl;
     
     @Schema(description = "更新文件存储Key(MinIO)")
     private String updateFileStorageKey;

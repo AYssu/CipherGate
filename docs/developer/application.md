@@ -52,6 +52,8 @@ AppSecret 可重置。重置后旧签名立即失效，所有客户端都必须�
 
 ### 客户端分发
 
+在「版本管理」的更新公告下可填写可选的更新 URL。客户端版本落后时，检查更新接口会在 `updateUrl` 字段返回该字符串。可以单独使用更新 URL，也可以与上传包同时使用。管理页可通过小图标上传或替换、下载和删除更新包。删除包后，已保存的更新 URL 仍可用于客户端分发。
+
 客户端调用 `POST /api/v1/app/update-check` 获得短时 `updateDownloadUrl`，再通过 `GET /api/v1/app/update-package?ticket=…` 下载。票据默认 5 分钟有效，下载会校验应用状态和流量额度。签名、版本区间、HTTPS 公开地址配置见 [更新检查与下载](/developer/api-integration#更新检查与下载)。
 
 ## Portal 支付

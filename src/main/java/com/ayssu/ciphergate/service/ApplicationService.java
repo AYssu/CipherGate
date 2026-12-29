@@ -72,6 +72,8 @@ public interface ApplicationService {
      */
     Application uploadUpdatePackage(Long id, MultipartFile file, Long userId);
 
+    void deleteUpdatePackage(Long id, Long userId);
+
     record UpdatePackageDownload(String filename, java.io.InputStream stream) {}
 
     UpdatePackageDownload downloadUpdatePackage(Long id, Long userId);

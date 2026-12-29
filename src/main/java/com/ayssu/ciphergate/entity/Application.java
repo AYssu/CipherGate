@@ -57,6 +57,8 @@ public class Application implements Serializable {
      * 更新公告
      */
     private String updateNotice;
+
+    private String updateUrl;
     
     /**
      * 更新文件存储Key(MinIO)
