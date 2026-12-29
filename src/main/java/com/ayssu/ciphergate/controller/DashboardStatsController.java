@@ -39,6 +39,14 @@ public class DashboardStatsController {
     private final SecurityUtils securityUtils;
     private final ApplicationMapper applicationMapper;
 
+    private final com.ayssu.ciphergate.service.AppAgentService appAgentService;
+
+    @GetMapping("/my-agents")
+    public Result<List<com.ayssu.ciphergate.dto.MyAgentSummary>> myAgents(Authentication authentication) {
+        User user = resolveCurrentUser(authentication);
+        return user == null ? Result.error(401, "请先登录") : Result.success(appAgentService.listMine(user.getId()));
+    }
+
     @GetMapping("/stats/today")
     @Operation(summary = "今日统计",
             description = "仅统计当前登录用户作为 owner 的应用；卡密/终端用户相关指标均按应用过滤。"

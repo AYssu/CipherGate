@@ -77,3 +77,14 @@ export const getAgentLedger = (appId: number, agentId: number, params: { page: n
   request.get<unknown, ApiResponse<{ records: AgentLedgerEntry[]; total: number }>>(
     `/applications/${appId}/agents/${agentId}/ledger`, { params },
   );
+
+export interface MyAgentSummary {
+  appId: number;
+  appName: string;
+  balance: number;
+  remaining: Record<string, number>;
+  canCreate: boolean;
+}
+
+export const listMyAgents = () =>
+  request.get<unknown, ApiResponse<MyAgentSummary[]>>('/dashboard/my-agents');

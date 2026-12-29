@@ -14,6 +14,13 @@ import {
   type DashboardOverview, type DashboardTodayStats, type DashboardTrendPoint, type User,
 } from '../services';
 import './DashboardContent.css';
+import { listMyAgents, type MyAgentSummary } from '../services/appAgentService';
+
+const quotaLabels: Record<string, string> = {
+  DAY: '日卡', WEEK: '周卡', MONTH: '月卡', QUARTER: '季卡',
+  HALF_YEAR: '半年卡', YEAR: '年卡', PERMANENT: '永久卡', CUSTOM: '自定义卡',
+};
+const balanceFormat = new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' });
 
 interface DashboardContentProps {
   userInfo?: User | null;
@@ -88,6 +95,14 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
     })))).catch(() => message.error('应用列表加载失败'));
   }, [admin]);
   const [refresh, setRefresh] = useState(0);
+  const [myAgents, setMyAgents] = useState<MyAgentSummary[]>([]);
+  useEffect(() => {
+    let active = true;
+    void listMyAgents().then(result => {
+      if (active && result.code === 200 && Array.isArray(result.data)) setMyAgents(result.data);
+    }).catch(() => { if (active) setMyAgents([]); });
+    return () => { active = false; };
+  }, [refresh, userInfo?.id]);
   const [failed, setFailed] = useState(false);
   const [recentActivities, setRecentActivities] = useState<ActivityLog[]>([]);
   const [loadingActivities, setLoadingActivities] = useState(false);
@@ -399,6 +414,23 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
           <Button aria-label="刷新概览" icon={<ReloadOutlined />} loading={loadingOverview} onClick={() => setRefresh(v => v + 1)} type="text" title="刷新概览" />
         </div>
       </header>
+      {myAgents.length > 0 && <section className="cg-panel agent-summary" aria-labelledby="agent-summary-title">
+        <h2 id="agent-summary-title">我的代理</h2>
+        <div className="agent-summary-labels" aria-hidden="true">
+          <span>应用</span><span>卡种剩余额度</span><span>制卡余额</span><span />
+        </div>
+        {myAgents.map(app => <div key={app.appId} className="agent-summary-row">
+          <div className="agent-summary-app"><AppstoreOutlined aria-hidden="true" /><strong>{app.appName}</strong></div>
+          <div className="agent-summary-quotas" aria-label="卡种剩余额度">
+            {Object.entries(app.remaining).map(([type, remaining]) =>
+              <span key={type}>{quotaLabels[type] ?? type} {count(remaining)} 张</span>)}
+            {Object.keys(app.remaining).length === 0 && <span>未配置额度</span>}
+          </div>
+          <div className="agent-summary-balance" aria-label="制卡余额"><small>制卡余额</small><strong>{balanceFormat.format(app.balance ?? 0)}</strong></div>
+          {app.canCreate && menuCodes.has('license_management') &&
+            <Button icon={<KeyOutlined />} onClick={() => setSelectedMenu('license_management')}>去制卡</Button>}
+        </div>)}
+      </section>}
       <div className="cg-overview-columns">
         <div className="cg-stat-panels">
           {(overview?.licenseTotal ?? 0) > (overview?.appUserTotal ?? 0)

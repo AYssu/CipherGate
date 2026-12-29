@@ -1,6 +1,8 @@
 package com.ayssu.ciphergate.service.impl;
 
 import com.ayssu.ciphergate.dto.AgentCardActivity;
+import com.ayssu.ciphergate.dto.MyAgentSummary;
+import com.ayssu.ciphergate.agent.AgentPermissionCodes;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 
@@ -41,6 +43,27 @@ public class AppAgentServiceImpl implements AppAgentService {
     private final UserMapper userMapper;
     private final SecurityUtils securityUtils;
     private final com.ayssu.ciphergate.service.DeveloperEmailIdentityService emailIdentities;
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MyAgentSummary> listMine(Long userId) {
+        List<AppAgent> agents = appAgentMapper.selectList(new LambdaQueryWrapper<AppAgent>()
+                .eq(AppAgent::getUserId, Objects.requireNonNull(userId))
+                .eq(AppAgent::getEnabled, true)
+                .orderByAsc(AppAgent::getAppId));
+        List<MyAgentSummary> summaries = new ArrayList<>();
+        for (AppAgent agent : agents) {
+            Application app = applicationMapper.selectById(agent.getAppId());
+            if (app == null) continue;
+            AppAgentDTO details = toDto(agent, true);
+            Map<String, Long> remaining = new LinkedHashMap<>();
+            details.getQuotas().forEach((type, total) ->
+                    remaining.put(type, total - details.getQuotaUsed().getOrDefault(type, 0L)));
+            summaries.add(new MyAgentSummary(app.getId(), app.getAppName(), details.getCardBalance(),
+                    remaining, details.getPermissions().contains(AgentPermissionCodes.LICENSE_CREATE)));
+        }
+        return summaries;
+    }
 
     @Override
     public Page<AgentCardActivity> cardActivity(
