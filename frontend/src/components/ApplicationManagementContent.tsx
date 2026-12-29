@@ -78,7 +78,7 @@ import {
   type JsonValue,
 } from '../services/applicationService';
 import {
-  listAppAgents, deleteAppAgent, listAgentHistory,
+  listAppAgents, deleteAppAgent,
   createAppAgent,
   updateAppAgent,
   lookupAppAgentBindUser,
@@ -702,7 +702,6 @@ const ApplicationManagementContent: React.FC = () => {
     lookupRequest.current++;
     setBindLookupLoading(false);
     setAgentEditing(false);
-    setHistory(undefined);
     setAgentApp({ ...app }); setAgentList([]); setEditingAgent(null);
     agentForm.resetFields(); setBindGithubId(''); setBindUser(null); setAgentModalVisible(true);
     await loadAppAgents(app.id);
@@ -776,14 +775,13 @@ const ApplicationManagementContent: React.FC = () => {
     return () => { active = false; };
   }, [agentApp, ledgerAgent, ledgerFilter]);
 
-  const [history, setHistory] = useState<AppAgentDTO[]>();
   const removeAgent = (agent: AppAgentDTO) => {
     if (!agentApp || !agent.id) return;
     const appId = agentApp.id;
     const agentId = agent.id;
     Modal.confirm({
       title: `删除代理「${agent.agentCode}」？`,
-      content: `删除后立即撤销代理权限。余额 ¥${(agent.cardBalance ?? 0).toFixed(2)} 和开卡记录保留在已删除代理中。`,
+      content: '删除后立即撤销该代理的权限。',
       okText: '删除代理', okType: 'danger', cancelText: '取消',
       onOk: async () => {
         if (agentPending.current) return;
@@ -803,7 +801,7 @@ const ApplicationManagementContent: React.FC = () => {
       },
     });
   };
-  const agentQuotaRows = (history ?? agentList).flatMap(agent => {
+  const agentQuotaRows = agentList.flatMap(agent => {
     const quotas = Object.entries(agent.quotas ?? {});
     return (quotas.length ? quotas : [['', undefined]] as const).map(([type, total], index) => ({
       agent, key: [agent.id, type].join(':'), first: index === 0,
@@ -815,18 +813,7 @@ const ApplicationManagementContent: React.FC = () => {
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between', marginBottom: 12 }}>
         <Text type="secondary">代理开卡同时占用应用所有者的会员卡密额度。</Text>
-        <Button disabled={agentSaving || agentLoading} onClick={async () => {
-          if (history) return setHistory(undefined);
-          if (!agentApp) return;
-          try {
-            const result = await listAgentHistory(agentApp.id);
-            if (result.code !== 200) throw new Error(result.message);
-            setHistory(result.data);
-          } catch (error) {
-            message.error(getErrorMessage(error, '历史代理加载失败'));
-          }
-        }}>{history ? '返回代理列表' : '已删除代理'}</Button>
-        {!history && <Button type="primary" icon={<PlusOutlined />} onClick={startAgentEditor} disabled={agentSaving || agentLoading || !!agentError}>新建代理</Button>}
+        <Button type="primary" icon={<PlusOutlined />} onClick={startAgentEditor} disabled={agentSaving || agentLoading || !!agentError}>新建代理</Button>
       </div>
       {agentError && <Alert type="error" showIcon message={agentError}
         action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
@@ -834,11 +821,11 @@ const ApplicationManagementContent: React.FC = () => {
         columns={[
           { title: '代理', key: 'agent', render: (_, { agent, first }) => first && (
             <div><Text strong>{agent.agentCode}</Text> <Text type="secondary">#{agent.userId}</Text>
-              <br /><Text type={agent.enabled ? 'secondary' : 'danger'}>{history ? '已删除' : agent.enabled ? '启用' : '禁用'}</Text>
+              <br /><Text type={agent.enabled ? 'secondary' : 'danger'}>{agent.enabled ? '启用' : '禁用'}</Text>
             </div>
           ) },
           { title: '制卡余额', key: 'cash', align: 'right', render: (_, { agent, first }) =>
-            first && <Button disabled={!!history} type="link" onClick={() => onEditAgent(agent)} style={{ color: '#08756a', padding: 0 }}>
+            first && <Button type="link" onClick={() => onEditAgent(agent)} style={{ color: '#08756a', padding: 0 }}>
               ¥{(agent.cardBalance ?? 0).toFixed(2)}
             </Button> },
           { title: '卡种', dataIndex: 'type' },
@@ -848,13 +835,13 @@ const ApplicationManagementContent: React.FC = () => {
           { title: '已用', align: 'right', dataIndex: 'used', render: value => value?.toLocaleString() ?? '—' },
           { title: '总额', align: 'right', dataIndex: 'total', render: value => value?.toLocaleString() ?? '—' },
           { title: '操作', key: 'actions', render: (_, { agent, first }) => first && <Space size={0}>
-            {!history && <Button type="link" onClick={() => onEditAgent(agent)}>编辑配置</Button>}
+            <Button type="link" onClick={() => onEditAgent(agent)}>编辑配置</Button>
             <Button type="link" onClick={() => {
               setLedgerFilter({ page: 1 });
               setLedgerAgent(agent);
             }}>流水</Button>
             <Button type="link" onClick={() => showAgentActivity(agent)}>开卡记录</Button>
-            {!history && <Button danger type="link" disabled={agentSaving} onClick={() => removeAgent(agent)}>删除代理</Button>}
+            <Button danger type="link" disabled={agentSaving} onClick={() => removeAgent(agent)}>删除代理</Button>
           </Space> },
         ]}
       />
