@@ -467,39 +467,40 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     }
 
     @Override
-    public int deleteByApplication(Long appId, boolean expiredOnly, Long operatorId) {
+    public int deleteExpiredByApplication(Long appId, Long operatorId) {
         Long agentId = scopedAgentId(appId, operatorId, AgentPermissionCodes.LICENSE_DELETE);
         return licenseKeyMapper.delete(new LambdaQueryWrapper<LicenseKey>()
                 .eq(LicenseKey::getAppId, appId)
                 .eq(agentId != null, LicenseKey::getAgentId, agentId)
-                .le(expiredOnly, LicenseKey::getExpiresAt, LocalDateTime.now())
-                .ne(expiredOnly, LicenseKey::getStatus, 4));
+                .le(LicenseKey::getExpiresAt, LocalDateTime.now())
+                .ne(LicenseKey::getStatus, 4));
     }
 
     @Override
-    public int unbindByApplication(Long appId, boolean device, boolean ip, Long operatorId) {
-        if (!device && !ip) {
-            throw new IllegalArgumentException("请至少选择一种解绑类型");
-        }
+    @Transactional(rollbackFor = Exception.class)
+    public LicenseBatchAddTimeResultDTO adjustExpiryByApplication(
+            Long appId, int durationValue, String durationUnit, boolean subtract, Long operatorId) {
         Long agentId = scopedAgentId(appId, operatorId, AgentPermissionCodes.LICENSE_UPDATE);
-        LambdaUpdateWrapper<LicenseKey> update = new LambdaUpdateWrapper<LicenseKey>()
+        List<Long> ids = licenseKeyMapper.selectList(new LambdaQueryWrapper<LicenseKey>()
+                .select(LicenseKey::getId)
                 .eq(LicenseKey::getAppId, appId)
                 .eq(agentId != null, LicenseKey::getAgentId, agentId)
-                .and(bindings -> {
-                    if (device) {
-                        bindings.isNotNull(LicenseKey::getBindDeviceId).ne(LicenseKey::getBindDeviceId, "");
-                    }
-                    if (ip) {
-                        if (device) {
-                            bindings.or();
-                        }
-                        bindings.isNotNull(LicenseKey::getBindIp).ne(LicenseKey::getBindIp, "");
-                    }
-                })
-                .set(device, LicenseKey::getBindDeviceId, null)
-                .set(ip, LicenseKey::getBindIp, null)
-                .set(LicenseKey::getUpdatedAt, LocalDateTime.now());
-        return licenseKeyMapper.update(null, update);
+                .isNotNull(LicenseKey::getFirstUsedAt)
+                .isNotNull(LicenseKey::getExpiresAt)
+                .ne(LicenseKey::getStatus, 4))
+                .stream().map(LicenseKey::getId).toList();
+        if (ids.isEmpty()) {
+            LicenseBatchAddTimeResultDTO result = new LicenseBatchAddTimeResultDTO();
+            result.setSuccessCount(0);
+            result.setFailCount(0);
+            result.setFailures(List.of());
+            return result;
+        }
+        LicenseBatchAddTimeDTO dto = new LicenseBatchAddTimeDTO();
+        dto.setIds(ids);
+        dto.setDurationValue(durationValue);
+        dto.setDurationUnit(durationUnit);
+        return subtract ? batchSubtractExpiryTime(dto, operatorId) : batchAddExpiryTime(dto, operatorId);
     }
 
     private Long scopedAgentId(Long appId, Long operatorId, String permissionCode) {
