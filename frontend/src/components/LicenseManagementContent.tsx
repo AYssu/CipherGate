@@ -58,6 +58,7 @@ import {
   batchSetLicenseUnbindLimit,
   batchSetLicenseUseTime,
   batchDeleteLicenses,
+  repairBoundLicenseActivation,
   updateLicense,
   deleteLicense,
   updateLicenseStatus,
@@ -421,6 +422,8 @@ const LicenseManagementContent: React.FC = () => {
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
   const [batchFormPreset, setBatchFormPreset] = useState<LicensePreset>({});
   const [createFormPreset, setCreateFormPreset] = useState<LicensePreset>({});
+  const [repairVisible, setRepairVisible] = useState(false);
+  const [repairAppId, setRepairAppId] = useState<number>();
   const selectedLicenseIds = selectedRowKeys.map((k) => Number(k));
   const [mutationPending, setMutationPending] = useState(false);
   const mutationLock = useRef(false);
@@ -504,7 +507,8 @@ const LicenseManagementContent: React.FC = () => {
     { label: '批量加时', value: 'addTime' },
     { label: '批量扣时', value: 'subtractTime' },
     { label: '批量解绑', value: 'unbind' },
-    { label: '批量封禁', value: 'disable' },
+    { label: '批量启用', value: 'enable' },
+    { label: '批量禁用', value: 'disable' },
     { label: '批量删除', value: 'delete' },
     { label: '批量设置使用次数限制', value: 'setUseLimit' },
     { label: '批量设置解绑次数限制', value: 'setUnbindLimit' },
@@ -831,18 +835,22 @@ const LicenseManagementContent: React.FC = () => {
         batchUnbindForm.setFieldsValue({ unbindDevice: true, unbindIp: false });
         setBatchUnbindVisible(true);
         break;
-      case 'disable':
+      case 'enable':
+      case 'disable': {
+        const enable = selectedBatchAction === 'enable';
+        const action = enable ? '启用' : '禁用';
         Modal.confirm({
       maskClosable: false, keyboard: false, closable: false,
       onCancel: (close: () => void) => { if (!mutationLock.current) close(); },
-          title: '批量封禁卡密',
-          content: `确定封禁当前已勾选的 ${selectedRowKeys.length} 条卡密吗？`,
-          okText: '确定封禁',
+          title: `批量${action}卡密`,
+          content: `确定${action}当前已勾选的 ${selectedRowKeys.length} 条卡密吗？`,
+          okText: `确定${action}`,
           cancelText: '取消',
-          okType: 'danger',
-          onOk: () => handleBatchDisableSubmit(),
+          okType: enable ? 'primary' : 'danger',
+          onOk: () => handleBatchStatusSubmit(enable),
         });
         break;
+      }
       case 'setUseLimit':
         batchUseLimitForm.setFieldsValue({ useLimit: 0 });
         setBatchUseLimitVisible(true);
@@ -943,19 +951,20 @@ const LicenseManagementContent: React.FC = () => {
     }
   });
 
-  const handleBatchDisableSubmit = () => guardedMutation(async () => {
+  const handleBatchStatusSubmit = (enable: boolean) => guardedMutation(async () => {
+    const action = enable ? '启用' : '禁用';
     try {
       const result = await batchUpdateLicenseStatus({
         ids: selectedLicenseIds,
-        status: 4,
+        ...(enable ? { enable: true } : { status: 4 }),
       });
       if (result.code === 200 && result.data) {
         setSelectedRowKeys([]);
         fetchLicenses(pagination.current, pagination.pageSize, filters);
-        showBatchResult('封禁', result.data);
+        showBatchResult(action, result.data);
       }
     } catch (error: unknown) {
-      message.error(getErrorMessage(error, '批量封禁失败'));
+      message.error(getErrorMessage(error, `批量${action}失败`));
     }
   });
 
@@ -1799,6 +1808,10 @@ const LicenseManagementContent: React.FC = () => {
     <section className="list-workspace license-list">
       <ListHeading title="卡密管理" total={pagination.total}>
         <Dropdown trigger={['click']} menu={{ items: [
+          { key: 'repair-activation', label: '修复已绑定卡密状态', onClick: () => {
+            setRepairAppId(filters.appId);
+            setRepairVisible(true);
+          } },
           { key: 'refresh', label: '刷新', icon: <ReloadOutlined />, onClick: () => fetchLicenses(pagination.current, pagination.pageSize, filters) },
           { key: 'import', label: '导入卡密', icon: <ImportOutlined />, onClick: () => { setImportAppId(filters.appId); setImportVisible(true); setImportResult(null); } },
           { key: 'export', label: '导出卡密', icon: <ExportOutlined />, onClick: handleExport },
@@ -1808,6 +1821,27 @@ const LicenseManagementContent: React.FC = () => {
           { key: 'many', label: '批量生成', icon: <KeyOutlined />, onClick: handleOpenBatchModal },
         ] }}><Button type="primary" icon={<PlusOutlined />} disabled={mutationPending}>生成卡密</Button></Dropdown>
       </ListHeading>
+      <Modal title="修复已绑定卡密状态" open={repairVisible}
+        onCancel={() => { if (!mutationLock.current) setRepairVisible(false); }}
+        okText="确认修复" confirmLoading={mutationPending}
+        okButtonProps={{ disabled: repairAppId === undefined }}
+        onOk={() => guardedMutation(async () => {
+          if (repairAppId === undefined) return;
+          const result = await repairBoundLicenseActivation(repairAppId);
+          if (result.code !== 200) throw new Error(result.message);
+          message.success(`已修复 ${result.data} 张卡密`);
+          setRepairVisible(false);
+          fetchLicenses(1, pagination.pageSize, filters);
+        })}
+      >
+        <Form layout="vertical" disabled={mutationPending}>
+          <Form.Item label="应用" required>
+            <Select aria-label="选择修复应用" placeholder="请选择应用" value={repairAppId} onChange={setRepairAppId}
+              options={applications.map(app => ({ label: app.appName, value: app.id }))} />
+          </Form.Item>
+        </Form>
+        <p>为已绑定设备但缺少激活时间的卡密补齐激活记录。保留设备和已有到期时间。缺少到期时间时，从最后使用时间或本次修复时间起计算。</p>
+      </Modal>
       <ListSearch placeholder="搜索卡密" value={keyCodeInput} onChange={setKeyCodeInput} onSearch={applyKeyCodeSearch}
         count={activeAdvancedFilterCount} onFilter={() => { syncListFilterFormFromFilters(); setFilterPopoverOpen(true); }}>
         {!isMobile && <Select aria-label="按应用查看" placeholder="全部应用" allowClear value={filters.appId}

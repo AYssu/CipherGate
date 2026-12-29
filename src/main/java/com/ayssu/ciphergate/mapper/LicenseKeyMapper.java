@@ -15,6 +15,27 @@ import org.apache.ibatis.annotations.Select;
  */
 @Mapper
 public interface LicenseKeyMapper extends BaseMapper<LicenseKey> {
+    @Select("""
+            <script>
+            SELECT COUNT(*) AS licenseTotal,
+              COALESCE(SUM(state = 1), 0) AS licenseUnused,
+              COALESCE(SUM(state = 2), 0) AS licenseActive,
+              COALESCE(SUM(state = 3), 0) AS licenseExpired,
+              COALESCE(SUM(state = 4), 0) AS licenseDisabled,
+              COALESCE(SUM(state = 5), 0) AS licenseRedeemed
+            FROM (
+              SELECT CASE WHEN redeemed_at IS NOT NULL THEN 5
+                          WHEN status = 4 THEN 4
+                          WHEN status = 3 OR expires_at &lt;= #{now} THEN 3
+                          WHEN first_used_at IS NOT NULL OR status = 2 THEN 2 ELSE 1 END AS state
+              FROM license_key WHERE deleted = 0 AND app_id IN
+              <foreach collection="appIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            ) cards
+            </script>
+            """)
+    com.ayssu.ciphergate.dto.DashboardOverviewDTO summarizeInventory(
+            @Param("appIds") java.util.List<Long> appIds, @Param("now") java.time.LocalDateTime now);
+
 
     @Select("SELECT COUNT(*) FROM license_key WHERE key_code = #{keyCode}")
     int countByKeyCodeGlobal(@Param("keyCode") String keyCode);

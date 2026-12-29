@@ -280,6 +280,14 @@ public class LicenseKeyController {
     /**
      * 批量删除卡密
      */
+    @PostMapping("/repair-bound-activation")
+    @RequirePermission("LICENSE_UPDATE")
+    @ActivityLog(actionType = "UPDATE", actionTarget = "LICENSE", description = "修复已绑定卡密状态")
+    @Operation(summary = "按应用修复已绑定卡密状态")
+    public Result<Integer> repairBoundActivation(@RequestParam Long appId) {
+        return Result.success("处理完成", licenseKeyService.repairBoundActivation(appId, getCurrentUser().getId()));
+    }
+
     @PostMapping("/batch-delete")
     @RequirePermission("LICENSE_DELETE")
     @ActivityLog(actionType = "DELETE", actionTarget = "LICENSE", description = "卡密批量删除")

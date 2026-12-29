@@ -699,6 +699,7 @@ const ApplicationManagementContent: React.FC = () => {
     if (agentPending.current) return;
     lookupRequest.current++;
     setBindLookupLoading(false);
+    setAgentEditing(false);
     setAgentApp({ ...app }); setAgentList([]); setEditingAgent(null);
     agentForm.resetFields(); setBindGithubId(''); setBindUser(null); setAgentModalVisible(true);
     await loadAppAgents(app.id);
@@ -739,17 +740,55 @@ const ApplicationManagementContent: React.FC = () => {
     void showPage(1).catch(error => modal.update({ content: getErrorMessage(error, '加载开卡记录失败') }));
   };
 
-  const agentBalance = (agent: AppAgentDTO) => Object.entries(agent.quotas ?? {}).length ? (
-    <div style={{ fontVariantNumeric: 'tabular-nums', minWidth: 150 }}>
-      {Object.entries(agent.quotas ?? {}).map(([type, total]) => {
-        const used = agent.quotaUsed?.[type];
-        return <div key={type}>
-          <Text strong>{AGENT_QUOTA_TYPES.find(option => option.value === type)?.label ?? type} · {used == null ? '余额待加载' : `剩 ${total - used} 张`}</Text>
-          <br /><Text type="secondary">已用 {used ?? '—'} / 总额 {total}</Text>
-        </div>;
-      })}
-    </div>
-  ) : <Text type="secondary">未配置额度</Text>;
+  const [agentEditing, setAgentEditing] = useState(false);
+  const startAgentEditor = () => {
+    if (agentPending.current) return;
+    lookupRequest.current++;
+    setBindLookupLoading(false);
+    setEditingAgent(null);
+    setBindGithubId('');
+    setBindUser(null);
+    agentForm.resetFields();
+    agentForm.setFieldsValue({ enabled: true, scopeMode: 'OWN_ONLY' });
+    setAgentEditing(true);
+  };
+
+  const agentQuotaRows = agentList.flatMap(agent => {
+    const quotas = Object.entries(agent.quotas ?? {});
+    return (quotas.length ? quotas : [['', undefined]] as const).map(([type, total], index) => ({
+      agent, key: [agent.id, type].join(':'), first: index === 0,
+      type: AGENT_QUOTA_TYPES.find(option => option.value === type)?.label ?? (type || '未配置'),
+      total, used: agent.quotaUsed?.[type],
+    }));
+  });
+  const agentQuotaTable = (
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between', marginBottom: 12 }}>
+        <Text type="secondary">代理开卡同时占用应用所有者的会员卡密额度。</Text>
+        <Button type="primary" icon={<PlusOutlined />} onClick={startAgentEditor} disabled={agentSaving || agentLoading || !!agentError}>新建代理</Button>
+      </div>
+      {agentError && <Alert type="error" showIcon message={agentError}
+        action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
+      <Table rowKey="key" size="middle" loading={agentLoading} dataSource={agentQuotaRows} pagination={false} scroll={{ x: 660 }}
+        columns={[
+          { title: '代理', key: 'agent', render: (_, { agent, first }) => first && (
+            <div><Text strong>{agent.agentCode}</Text> <Text type="secondary">#{agent.userId}</Text>
+              <br /><Text type={agent.enabled ? 'secondary' : 'danger'}>{agent.enabled ? '启用' : '禁用'}</Text>
+            </div>
+          ) },
+          { title: '卡种', dataIndex: 'type' },
+          { title: '剩余', align: 'right', key: 'balance', render: (_, { total, used }) =>
+            <Text strong>{total != null && used != null ? (total - used).toLocaleString() : '—'}</Text> },
+          { title: '已用', align: 'right', dataIndex: 'used', render: value => value?.toLocaleString() ?? '—' },
+          { title: '总额', align: 'right', dataIndex: 'total', render: value => value?.toLocaleString() ?? '—' },
+          { title: '操作', key: 'actions', render: (_, { agent, first }) => first && <Space size={0}>
+            <Button type="link" onClick={() => onEditAgent(agent)}>编辑配置</Button>
+            <Button type="link" onClick={() => showAgentActivity(agent)}>开卡记录</Button>
+          </Space> },
+        ]}
+      />
+    </>
+  );
 
   const quotaFields = <Form.List name="quotaRows">
     {(fields, { add, remove }) => <>
@@ -770,6 +809,7 @@ const ApplicationManagementContent: React.FC = () => {
   const onEditAgent = (agent: AppAgentDTO) => {
     if (agentPending.current || agentLoading || agentError) return;
     lookupRequest.current++; setBindLookupLoading(false);
+    setAgentEditing(true);
     setEditingAgent(agent);
     setBindUser(agent.userId ? { id: agent.userId, githubId: '', name: `#${agent.userId}` } : null);
     setBindGithubId('');
@@ -834,6 +874,7 @@ const ApplicationManagementContent: React.FC = () => {
         }
       }
       message.success(editingAgent ? '代理已更新' : '代理已创建');
+      setAgentEditing(false);
       setEditingAgent(null);
       agentForm.resetFields();
       await loadAppAgents(agentApp.id);
@@ -1791,54 +1832,10 @@ const ApplicationManagementContent: React.FC = () => {
             agentForm.resetFields();
           })(); }}
           title={agentApp ? `代理配置 - ${agentApp.appName} (ID: ${agentApp.id})` : '代理配置'}
-          footer={
-            <>
-              <Button style={{ flex: 1, height: 44, borderRadius: 10 }} onClick={() => { if (agentPending.current) return; agentRequest.current.generation++; lookupRequest.current++; (() => {
-                setAgentModalVisible(false);
-                setAgentApp(null);
-                setEditingAgent(null);
-                setBindGithubId('');
-                setBindUser(null);
-                agentForm.resetFields();
-              })(); }}>取消</Button>
-              <Button type="primary" style={{ flex: 1, height: 44, borderRadius: 10 }} loading={agentSaving} onClick={() => void submitAgentForm()} disabled={agentSaving || agentLoading || !!agentError}>确定</Button>
-            </>
-          }
+          footer={null}
         >
-          <Text type="secondary">代理开卡同时使用该卡种的代理额度和应用所有者的会员卡密额度。删除卡密后额度仍计为已用。</Text>
-          <Row gutter={isMobile ? [0, 16] : 16}>
-            <Col xs={24} sm={14}>
-              <Table
-                size="small"
-                rowKey="id"
-                loading={agentLoading}
-                dataSource={agentList}
-                pagination={false}
-                scroll={{ x: 620 }}
-                columns={[
-                  { title: '代理名', dataIndex: 'agentCode', key: 'agentCode' },
-                  {
-                    title: '绑定用户',
-                    key: 'userId',
-                    render: (_: unknown, r: AppAgentDTO) => `#${r.userId}`,
-                  },
-                  { title: '范围', dataIndex: 'scopeMode', key: 'scopeMode', render: (v: string) => <Tag>{v === 'ALL_IN_APP' ? '应用内全部数据' : '代理创建的数据'}</Tag> },
-                  { title: '开卡额度', key: 'balance', render: (_: unknown, agent: AppAgentDTO) => agentBalance(agent) },
-                  { title: '启用', dataIndex: 'enabled', key: 'enabled', render: (v: boolean) => <Tag color={v ? 'green' : 'red'}>{v ? '启用' : '禁用'}</Tag> },
-                  {
-                    title: '操作',
-                    key: 'action',
-                    render: (_: unknown, r: AppAgentDTO) => (
-                      <Space size={0} direction="vertical">
-                        <Button type="link" size="small" onClick={() => onEditAgent(r)}>编辑配置</Button>
-                        <Button type="link" size="small" onClick={() => showAgentActivity(r)}>开卡记录</Button>
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
-            </Col>
-            <Col xs={24} sm={10}>
+          {agentQuotaTable}
+          {agentEditing && (
               <Card size="small" title={editingAgent ? '编辑代理' : '新建代理'}>
                 {agentError && <Alert type="error" showIcon message={agentError} action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
                 <Form
@@ -1911,8 +1908,7 @@ const ApplicationManagementContent: React.FC = () => {
                   </Space>
                 </Form>
               </Card>
-            </Col>
-          </Row>
+          )}
         </M5BottomSheet>
       ) : (
         <Modal
@@ -1930,40 +1926,8 @@ const ApplicationManagementContent: React.FC = () => {
           footer={null}
           destroyOnHidden closable={!agentSaving} maskClosable={!agentSaving} keyboard={!agentSaving}
         >
-          <Text type="secondary">代理开卡同时使用该卡种的代理额度和应用所有者的会员卡密额度。删除卡密后额度仍计为已用。</Text>
-          <Row gutter={isMobile ? [0, 16] : 16}>
-            <Col xs={24} sm={14}>
-              <Table
-                size="small"
-                rowKey="id"
-                loading={agentLoading}
-                dataSource={agentList}
-                pagination={false}
-                scroll={{ x: 620 }}
-                columns={[
-                  { title: '代理名', dataIndex: 'agentCode', key: 'agentCode' },
-                  {
-                    title: '绑定用户',
-                    key: 'userId',
-                    render: (_: unknown, r: AppAgentDTO) => `#${r.userId}`,
-                  },
-                  { title: '范围', dataIndex: 'scopeMode', key: 'scopeMode', render: (v: string) => <Tag>{v === 'ALL_IN_APP' ? '应用内全部数据' : '代理创建的数据'}</Tag> },
-                  { title: '开卡额度', key: 'balance', render: (_: unknown, agent: AppAgentDTO) => agentBalance(agent) },
-                  { title: '启用', dataIndex: 'enabled', key: 'enabled', render: (v: boolean) => <Tag color={v ? 'green' : 'red'}>{v ? '启用' : '禁用'}</Tag> },
-                  {
-                    title: '操作',
-                    key: 'action',
-                    render: (_: unknown, r: AppAgentDTO) => (
-                      <Space size={0} direction="vertical">
-                        <Button type="link" size="small" onClick={() => onEditAgent(r)}>编辑配置</Button>
-                        <Button type="link" size="small" onClick={() => showAgentActivity(r)}>开卡记录</Button>
-                      </Space>
-                    ),
-                  },
-                ]}
-              />
-            </Col>
-            <Col xs={24} sm={10}>
+          {agentQuotaTable}
+          {agentEditing && (
               <Card size="small" title={editingAgent ? '编辑代理' : '新建代理'}>
                 {agentError && <Alert type="error" showIcon message={agentError} action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
                 <Form
@@ -2036,8 +2000,7 @@ const ApplicationManagementContent: React.FC = () => {
                   </Space>
                 </Form>
               </Card>
-            </Col>
-          </Row>
+          )}
         </Modal>
       )}
 

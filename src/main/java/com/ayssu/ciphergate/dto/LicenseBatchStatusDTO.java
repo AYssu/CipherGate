@@ -15,7 +15,8 @@ public class LicenseBatchStatusDTO {
     @Schema(description = "卡密ID列表", requiredMode = Schema.RequiredMode.REQUIRED)
     private List<Long> ids;
 
-    @NotNull(message = "状态不能为空")
     @Schema(description = "目标状态，当前用于批量封禁", example = "4", requiredMode = Schema.RequiredMode.REQUIRED)
     private Integer status;
+    @Schema(description = "启用已禁用的卡密")
+    private Boolean enable;
 }
