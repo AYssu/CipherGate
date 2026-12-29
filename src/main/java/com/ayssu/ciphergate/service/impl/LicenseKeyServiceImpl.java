@@ -1559,41 +1559,6 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         }
     }
 
-    @Override
-    @Transactional(rollbackFor = Exception.class)
-    public int repairBoundActivation(Long appId, Long operatorId) {
-        if (appId == null || appId <= 0) {
-            throw new IllegalArgumentException("请选择应用");
-        }
-        AppAgent agent = ensureLicensePermission(appId, operatorId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作此应用的卡密");
-        LambdaQueryWrapper<LicenseKey> query = new LambdaQueryWrapper<LicenseKey>()
-                .eq(LicenseKey::getAppId, appId)
-                .isNull(LicenseKey::getFirstUsedAt)
-                .isNull(LicenseKey::getRedeemedAt)
-                .in(LicenseKey::getStatus, 1, 2)
-                .isNotNull(LicenseKey::getBindDeviceId)
-                .ne(LicenseKey::getBindDeviceId, "");
-        if (agent != null && !agentAuthorizationService.isScopeAllInApp(agent)
-                && !hasAgentPermission(agent, AgentPermissionCodes.LICENSE_VIEW_ALL)) {
-            query.eq(LicenseKey::getAgentId, java.util.Objects.requireNonNull(agent.getId()));
-        }
-        var cards = licenseKeyMapper.selectList(query.orderByAsc(LicenseKey::getId).last("FOR UPDATE"));
-        LocalDateTime now = LocalDateTime.now();
-        int repaired = 0;
-        for (LicenseKey card : cards) {
-            if (!StringUtils.hasText(card.getBindDeviceId())) {
-                continue;
-            }
-            LicenseActivation.restoreBoundCard(card, now);
-            card.setUpdatedAt(now);
-            if (licenseKeyMapper.updateById(card) != 1) {
-                throw new IllegalStateException("卡密状态修复失败");
-            }
-            repaired++;
-        }
-        return repaired;
-    }
-
     private AppAgent ensureLicensePermission(Long appId, Long userId, String permissionCode, String message) {
         if (securityUtils.isAdmin(userId) || agentAuthorizationService.isOwner(appId, userId)) {
             return null;

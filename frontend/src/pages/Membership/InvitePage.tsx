@@ -118,6 +118,7 @@ const InvitePage: React.FC = () => {
 
   return (
     <div className="workspace-account">
+      {statsError && <h1 className="cg-page-heading">邀请有奖</h1>}
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         {statsError && <Alert type="error" showIcon message={statsError} description={stats.inviteCode ? '当前信息可能已过期，加载成功后方可继续。' : '暂时无法确认邀请功能是否可用，请重试。'} action={<Button onClick={() => void fetchStats()} disabled={statsLoading || binding}>重新加载</Button>} />}
         {!statsReady && !statsError && <Card loading={statsLoading} title="邀请信息" />}

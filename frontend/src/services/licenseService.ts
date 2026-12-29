@@ -216,9 +216,6 @@ export const batchSetLicenseUseTime = (data: LicenseBatchSetUseTimeDTO) => {
   return request.post<unknown, ApiResponse<LicenseBatchOperateResult>>('/licenses/batch-use-time', data);
 };
 
-export const repairBoundLicenseActivation = (appId: number) =>
-  request.post<unknown, ApiResponse<number>>('/licenses/repair-bound-activation', null, { params: { appId } });
-
 export const batchDeleteLicenses = (data: LicenseBatchOperateDTO) => {
   return request.post<unknown, ApiResponse<LicenseBatchOperateResult>>('/licenses/batch-delete', data);
 };

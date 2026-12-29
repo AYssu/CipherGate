@@ -658,6 +658,12 @@ const MainLayout: React.FC = () => {
 
   return (
     <Layout className="workspace">
+      <a className="cg-skip-link" href="#cg-main-content" onClick={event => {
+        event.preventDefault();
+        const main = document.getElementById("cg-main-content");
+        main?.focus();
+        main?.scrollIntoView({ block: "start" });
+      }}>跳到主要内容</a>
       {!isMobile && <Sider width={216} theme="light" collapsed={collapsed} className="workspace-nav">{siderContent}</Sider>}
       {isMobile && <Drawer placement="left" open={mobileDrawerOpen} onClose={() => setMobileDrawerOpen(false)}
         width="min(86vw, 290px)" styles={{ body: { padding: 0 } }} rootClassName="workspace-drawer" closable={false}>
@@ -684,7 +690,7 @@ const MainLayout: React.FC = () => {
             </button>
           </Dropdown>
         </Header>
-        <Content className="workspace-body">
+        <Content className="workspace-body" id="cg-main-content" tabIndex={-1}>
           <Outlet context={{ userInfo }} />
         </Content>
       </Layout>

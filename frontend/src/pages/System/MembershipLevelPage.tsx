@@ -40,7 +40,7 @@ const MembershipLevelPage: React.FC = () => {
   };
 
   const columns = [
-    { title: '等级', dataIndex: 'level', key: 'level', width: 60 },
+    { title: '等级', dataIndex: 'level', key: 'level', width: isMobile ? 48 : 60 },
     { title: '名称', dataIndex: 'levelName', key: 'name' },
     { title: '价格', dataIndex: 'price', key: 'price', width: 80, render: (v: number) => `¥${v}` },
     ...(!isMobile ? [
@@ -58,7 +58,7 @@ const MembershipLevelPage: React.FC = () => {
           <Title level={1} className="collection-title">会员等级管理</Title>
           <Button type="primary" size={isMobile ? 'small' : 'middle'} icon={<PlusOutlined />} onClick={() => { setEditing(null); form.resetFields(); setEditVisible(true); }}>新增等级</Button>
         </div>
-        <Table columns={columns} dataSource={levels} rowKey="id" loading={loading} pagination={false} scroll={{ x: isMobile ? 420 : undefined, y: isMobile ? 450 : undefined }} size={isMobile ? 'small' : 'middle'} />
+        <Table columns={columns} dataSource={levels} rowKey="id" loading={loading} pagination={false} tableLayout={isMobile ? "fixed" : undefined} size={isMobile ? 'small' : 'middle'} />
         {isMobile ? (
           <M5BottomSheet
             open={editVisible}

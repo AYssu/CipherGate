@@ -97,6 +97,12 @@ const PortalLayout: React.FC = () => {
 
   return (
     <Layout className="portal-shell" style={{ minHeight: '100vh' }}>
+      <a className="cg-skip-link" href="#cg-main-content" onClick={event => {
+        event.preventDefault();
+        const main = document.getElementById("cg-main-content");
+        main?.focus();
+        main?.scrollIntoView({ block: "start" });
+      }}>跳到主要内容</a>
       {isMobile ? (
         <Drawer rootClassName="portal-navigation-drawer" placement="left" open={drawerOpen} onClose={() => setDrawerOpen(false)} width={240} styles={{ body: { padding: 0 } }}>
           {siderContent}
@@ -122,7 +128,7 @@ const PortalLayout: React.FC = () => {
           </Dropdown>
         </Header>
 
-        <Content className="portal-content">
+        <Content className="portal-content" id="cg-main-content" tabIndex={-1}>
           <div className="portal-content__inner"><Outlet /></div>
         </Content>
       </Layout>

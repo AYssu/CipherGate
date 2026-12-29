@@ -47,6 +47,14 @@ public class DashboardStatsController {
         return user == null ? Result.error(401, "请先登录") : Result.success(appAgentService.listMine(user.getId()));
     }
 
+    @GetMapping("/my-agents/ledger")
+    public Result<Page<java.util.Map<String, Object>>> myAgentLedger(
+            Authentication authentication, @RequestParam Long appId, @RequestParam(defaultValue = "1") int page) {
+        User user = resolveCurrentUser(authentication);
+        return user == null ? Result.error(401, "请先登录")
+                : Result.success(appAgentService.myLedger(appId, user.getId(), page));
+    }
+
     @GetMapping("/stats/today")
     @Operation(summary = "今日统计",
             description = "仅统计当前登录用户作为 owner 的应用；卡密/终端用户相关指标均按应用过滤。"

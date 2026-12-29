@@ -60,9 +60,21 @@ public class AppAgentServiceImpl implements AppAgentService {
             details.getQuotas().forEach((type, total) ->
                     remaining.put(type, total - details.getQuotaUsed().getOrDefault(type, 0L)));
             summaries.add(new MyAgentSummary(app.getId(), app.getAppName(), details.getCardBalance(),
-                    remaining, details.getPermissions().contains(AgentPermissionCodes.LICENSE_CREATE)));
+                    remaining, details.getPrices(), details.getPermissions().contains(AgentPermissionCodes.LICENSE_CREATE)));
         }
         return summaries;
+    }
+
+    @Override
+    public Page<Map<String, Object>> myLedger(Long appId, Long userId, int page) {
+        AppAgent agent = appAgentMapper.selectOne(new LambdaQueryWrapper<AppAgent>()
+                .eq(AppAgent::getAppId, appId)
+                .eq(AppAgent::getUserId, Objects.requireNonNull(userId))
+                .eq(AppAgent::getEnabled, true));
+        if (agent == null || applicationMapper.selectById(appId) == null) {
+            throw new IllegalArgumentException("无权查看该应用的代理流水");
+        }
+        return appAgentMapper.ledger(new Page<>(Math.max(1, page), 10), appId, agent.getId(), null, null);
     }
 
     @Override

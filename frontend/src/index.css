@@ -23,3 +23,20 @@ code { font-family: var(--mono); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+.cg-skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 2000;
+  min-height: 44px;
+  padding: 10px 14px;
+  background: var(--blue);
+  color: white;
+  border-radius: 7px;
+  transform: translateY(calc(-100% - 16px));
+}
+.cg-skip-link:focus { transform: none; color: white; outline-color: var(--ink); }
+#cg-main-content:focus { outline: none; }
+
+.cg-page-heading { margin: 0 0 16px; font-size: clamp(20px, 3vw, 24px); line-height: 1.4; }

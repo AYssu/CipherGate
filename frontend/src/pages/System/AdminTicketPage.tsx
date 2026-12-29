@@ -172,7 +172,7 @@ export default function AdminTicketPage() {
       <Text strong>{ticket.title}</Text><Text type="secondary">{ticket.ticketNo}</Text><Text>{identity(ticket)}</Text>
       {ticket.userEmail && ticket.userEmail !== identity(ticket) && <Text type="secondary">{ticket.userEmail}</Text>}
     </Space> },
-    { title: '状态', dataIndex: 'status', key: 'status', width: 100, render: (status: number) => <Tag color={statusMap[status]?.color}>{statusMap[status]?.text || '未知'}</Tag> },
+    { title: '状态', dataIndex: 'status', key: 'status', width: isMobile ? 72 : 100, render: (status: number) => <Tag color={statusMap[status]?.color}>{statusMap[status]?.text || '未知'}</Tag> },
     ...(!isMobile ? [
       { title: '优先级', dataIndex: 'priority', key: 'priority', width: 90, render: (priority: number) => <Tag color={priorityMap[priority]?.color}>{priorityMap[priority]?.text || '未知'}</Tag> },
       { title: '最后回复', dataIndex: 'lastReplyAt', key: 'lastReply', width: 170, render: (value: string) => value ? new Date(value).toLocaleString('zh-CN') : '暂无回复' },
@@ -188,7 +188,7 @@ export default function AdminTicketPage() {
     </div>
     {listError && <Alert type="error" showIcon message="工单加载失败" description={`${listError}。已显示的数据可能不是最新的。`} action={<Button onClick={refresh}>重新加载</Button>} style={{ marginBottom: 12 }} />}
     <Tabs activeKey={activeTab} onChange={value => { setActiveTab(value); setPage(1); }} items={[{ key: 'all', label: '全部' }, ...Object.entries(statusMap).map(([key, value]) => ({ key, label: value.text }))]} />
-    <Table columns={columns} dataSource={tickets} rowKey="id" loading={loading} size={isMobile ? 'small' : 'middle'} scroll={{ x: isMobile ? 380 : undefined }}
+    <Table columns={columns} dataSource={tickets} rowKey="id" loading={loading} size={isMobile ? 'small' : 'middle'} tableLayout={isMobile ? "fixed" : undefined}
       locale={{ emptyText: listError ? '工单尚未加载成功，请重试' : '暂无工单' }}
       pagination={{ current: page, pageSize: size, total, simple: isMobile, showSizeChanger: true, pageSizeOptions: [10, 15, 20, 50, 100],
         showTotal: count => `共 ${count} 条`, onChange: (next, nextSize) => { setPage(nextSize !== size ? 1 : next); setSize(nextSize); } }} />

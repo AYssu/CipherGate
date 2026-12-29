@@ -18,10 +18,10 @@ const THEME_PRESETS: ThemePreset[] = [
   ...preset,
   config: {
     token: {
-      colorPrimary: preset.color, colorLink: preset.color, colorSuccess: '#14785e',
-      colorText: '#172b42', colorTextSecondary: '#586c82', colorTextPlaceholder: '#738297',
+      colorPrimary: preset.color, colorLink: preset.color, colorSuccess: '#146c55', colorWarning: '#945315', colorError: '#b42318',
+      colorText: '#172b42', colorTextSecondary: '#586c82', colorTextPlaceholder: '#586c82',
       colorBorder: '#ccd7e3', colorBorderSecondary: '#e3e9f0', colorBgLayout: '#fff',
-      fontFamily: 'var(--sans)', borderRadius: 7, controlHeight: 36,
+      fontFamily: 'var(--sans)', fontSize: 14, lineHeight: 1.57, borderRadius: 7, controlHeight: 36,
     },
     components: {
       Button: { primaryShadow: 'none', defaultShadow: 'none', autoInsertSpace: false },

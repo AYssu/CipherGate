@@ -809,6 +809,16 @@ const ApplicationManagementContent: React.FC = () => {
       total, used: agent.quotaUsed?.[type], price: agent.prices?.[type],
     }));
   });
+  const openAgentLedger = (agent: AppAgentDTO) => {
+    setLedgerFilter({ page: 1 });
+    setLedgerAgent(agent);
+  };
+  const agentActions = (agent: AppAgentDTO) => <Space wrap size={4}>
+    <Button type="link" onClick={() => onEditAgent(agent)}>编辑配置</Button>
+    <Button type="link" onClick={() => openAgentLedger(agent)}>流水</Button>
+    <Button type="link" onClick={() => showAgentActivity(agent)}>开卡记录</Button>
+    <Button danger type="link" disabled={agentSaving} onClick={() => removeAgent(agent)}>删除代理</Button>
+  </Space>;
   const agentQuotaTable = (
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, justifyContent: 'space-between', marginBottom: 12 }}>
@@ -817,7 +827,25 @@ const ApplicationManagementContent: React.FC = () => {
       </div>
       {agentError && <Alert type="error" showIcon message={agentError}
         action={<Button onClick={() => agentApp && void loadAppAgents(agentApp.id)}>重试</Button>} />}
-      <Table rowKey="key" size="middle" loading={agentLoading} dataSource={agentQuotaRows} pagination={false} scroll={{ x: 940 }}
+      {isMobile ? <Spin spinning={agentLoading}>
+        {agentList.length === 0 && !agentLoading && !agentError && <Empty description="暂无代理" />}
+        {agentList.map(agent => <article key={agent.id} className="cg-agent-mobile-row">
+          <div className="cg-agent-mobile-heading">
+            <div><strong>{agent.agentCode}</strong><small>{agent.enabled ? '启用' : '禁用'}</small></div>
+            <div><small>制卡余额</small><strong>¥{(agent.cardBalance ?? 0).toFixed(2)}</strong></div>
+          </div>
+          {agentActions(agent)}
+          <details>
+            <summary>卡种额度</summary>
+            {agentQuotaRows.filter(row => row.agent === agent).map(({ key, type, total, used, price }) =>
+              <div key={key} className="cg-agent-mobile-quota">
+                <strong>{type}</strong>
+                {total != null && <span>剩余 {total - (used ?? 0)} / {total} 张</span>}
+                {price != null && <span>¥{price.toFixed(2)} / 张</span>}
+              </div>)}
+          </details>
+        </article>)}
+      </Spin> : <Table rowKey="key" size="middle" loading={agentLoading} dataSource={agentQuotaRows} pagination={false} scroll={{ x: 940 }}
         columns={[
           { title: '代理', key: 'agent', render: (_, { agent, first }) => first && (
             <div><Text strong>{agent.agentCode}</Text> <Text type="secondary">#{agent.userId}</Text>
@@ -834,17 +862,9 @@ const ApplicationManagementContent: React.FC = () => {
             <Text strong>{total != null && used != null ? (total - used).toLocaleString() : '—'}</Text> },
           { title: '已用', align: 'right', dataIndex: 'used', render: value => value?.toLocaleString() ?? '—' },
           { title: '总额', align: 'right', dataIndex: 'total', render: value => value?.toLocaleString() ?? '—' },
-          { title: '操作', key: 'actions', render: (_, { agent, first }) => first && <Space size={0}>
-            <Button type="link" onClick={() => onEditAgent(agent)}>编辑配置</Button>
-            <Button type="link" onClick={() => {
-              setLedgerFilter({ page: 1 });
-              setLedgerAgent(agent);
-            }}>流水</Button>
-            <Button type="link" onClick={() => showAgentActivity(agent)}>开卡记录</Button>
-            <Button danger type="link" disabled={agentSaving} onClick={() => removeAgent(agent)}>删除代理</Button>
-          </Space> },
+          { title: '操作', key: 'actions', render: (_, { agent, first }) => first && agentActions(agent) },
         ]}
-      />
+      />}
     </>
   );
 
@@ -1227,14 +1247,17 @@ const ApplicationManagementContent: React.FC = () => {
         />
       </Form.Item>
 
-      <Form.Item label="更新公告" name="updateNotice">
-        <TextArea
-          placeholder="请输入更新公告，描述最新版本的更新内容"
-          autoSize={{ minRows: 4, maxRows: 15 }}
-        />
-      </Form.Item>
+      <section className="cg-release-settings" aria-labelledby="cg-release-settings-title">
+        <h3 id="cg-release-settings-title">更新发布</h3>
+        <Form.Item label="更新公告" name="updateNotice">
+          <TextArea
+            placeholder="请输入更新公告，描述最新版本的更新内容"
+            autoSize={{ minRows: 4, maxRows: 15 }}
+          />
+        </Form.Item>
 
-      {updatePackageField}
+        {updatePackageField}
+      </section>
     </>
   );
   const editTitle = versionFirst ? (isMobile ? '版本管理' : `版本管理：${editingApp?.appName}`) : editingApp ? '编辑应用' : '创建应用';
@@ -1901,7 +1924,26 @@ const ApplicationManagementContent: React.FC = () => {
           <Select placeholder="全部卡种" allowClear style={{ width: 160 }} options={AGENT_QUOTA_TYPES}
             value={ledgerFilter.type} onChange={type => setLedgerFilter({ ...ledgerFilter, type, page: 1 })} />
         </Space>
-        <Table<AgentLedgerEntry> rowKey="id" size="small" scroll={{ x: 780 }} loading={!ledger} dataSource={ledger?.records}
+        {isMobile ? <Spin spinning={!ledger}>
+          {ledger?.records.length === 0 && <Empty description="暂无流水" />}
+          {ledger?.records.map(entry => <article key={entry.id} className="cg-agent-mobile-row">
+            <div className="cg-agent-mobile-heading">
+              <div>
+                <strong>{entry.action === 'ISSUE' ? '制卡扣款' : entry.action === 'CREDIT' ? '分配金额' : '调减余额'}</strong>
+                <small>{entry.createdAt.replace('T', ' ')}</small>
+              </div>
+              <div><strong>{entry.amount > 0 ? '+' : ''}{entry.amount.toFixed(2)} 元</strong>
+                <small>余额 ¥{entry.balance.toFixed(2)}</small></div>
+            </div>
+            <details>
+              <summary>流水详情</summary>
+              <p>操作人 #{entry.actorId}</p>
+              {entry.keyType && <p>{AGENT_QUOTA_TYPES.find(type => type.value === entry.keyType)?.label ?? entry.keyType} · {entry.quantity} 张 · ¥{entry.unitPrice?.toFixed(2)} / 张</p>}
+            </details>
+          </article>)}
+          <Pagination size="small" current={ledgerFilter.page} total={ledger?.total} pageSize={10}
+            showSizeChanger={false} onChange={page => setLedgerFilter({ ...ledgerFilter, page })} />
+        </Spin> : <Table<AgentLedgerEntry> rowKey="id" size="small" scroll={{ x: 780 }} loading={!ledger} dataSource={ledger?.records}
           pagination={{ current: ledgerFilter.page, total: ledger?.total, pageSize: 10, showSizeChanger: false,
             onChange: page => setLedgerFilter({ ...ledgerFilter, page }) }}
           columns={[
@@ -1913,7 +1955,7 @@ const ApplicationManagementContent: React.FC = () => {
             {title: '单价', dataIndex: 'unitPrice', render: value => value?.toFixed(2) ?? '—'},
             {title: '变动（元）', dataIndex: 'amount', render: value => <Text type={value > 0 ? 'success' : undefined}>{value > 0 ? '+' : ''}{value.toFixed(2)}</Text>},
             {title: '余额（元）', dataIndex: 'balance', render: value => value.toFixed(2)},
-          ]} />
+          ]} />}
       </Modal>
       {isMobile ? (
         <M5BottomSheet

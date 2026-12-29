@@ -80,7 +80,7 @@ const MembershipInfoPage: React.FC = () => {
   }, [loadData]);
 
   if (loading) return <div style={{ textAlign: 'center', padding: 100 }}><Spin size="large" /></div>;
-  if (loadError || !membership || !level) return <Alert type="error" showIcon message={loadError || '会员信息加载失败'} action={<Button onClick={() => void loadData()}>重新加载</Button>} />;
+  if (loadError || !membership || !level) return <section className="workspace-account"><h1 className="cg-page-heading">我的会员</h1><Alert type="error" showIcon message={loadError || '会员信息加载失败'} action={<Button onClick={() => void loadData()}>重新加载</Button>} /></section>;
   const inviteEnabled = inviteConfig?.enabled === true;
 
   const quotaItems = [

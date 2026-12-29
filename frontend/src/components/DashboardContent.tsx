@@ -1,6 +1,7 @@
 import { getAllApplicationOptions } from '../services/applicationService';
 import { Segmented, Select } from 'antd';
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Button, Empty, Grid, Modal, Pagination, Skeleton, Tag, Tooltip, message } from 'antd';
 import {
   AppstoreOutlined, ApiOutlined, InfoCircleOutlined, KeyOutlined, LockOutlined,
@@ -14,7 +15,7 @@ import {
   type DashboardOverview, type DashboardTodayStats, type DashboardTrendPoint, type User,
 } from '../services';
 import './DashboardContent.css';
-import { listMyAgents, type MyAgentSummary } from '../services/appAgentService';
+import { getMyAgentLedger, listMyAgents, type AgentLedgerEntry, type MyAgentSummary } from '../services/appAgentService';
 
 const quotaLabels: Record<string, string> = {
   DAY: '日卡', WEEK: '周卡', MONTH: '月卡', QUARTER: '季卡',
@@ -96,13 +97,38 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
   }, [admin]);
   const [refresh, setRefresh] = useState(0);
   const [myAgents, setMyAgents] = useState<MyAgentSummary[]>([]);
+  const [ledgerApp, setLedgerApp] = useState<MyAgentSummary>();
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerResult, setLedgerResult] = useState<{ records: AgentLedgerEntry[]; total: number }>();
+  const [ledgerFailed, setLedgerFailed] = useState(false);
+  const [ledgerRetry, setLedgerRetry] = useState(0);
+  useEffect(() => {
+    if (!ledgerApp) return;
+    let active = true;
+    setLedgerResult(undefined);
+    setLedgerFailed(false);
+    void getMyAgentLedger(ledgerApp.appId, ledgerPage).then(result => {
+      if (!active) return;
+      if (result.code !== 200 || !result.data) throw new Error('流水加载失败');
+      setLedgerResult(result.data);
+    }).catch(() => { if (active) setLedgerFailed(true); });
+    return () => { active = false; };
+  }, [ledgerApp, ledgerPage, ledgerRetry]);
+  const [agentLoadFailed, setAgentLoadFailed] = useState(false);
+  const [agentRefresh, setAgentRefresh] = useState(0);
   useEffect(() => {
     let active = true;
     void listMyAgents().then(result => {
-      if (active && result.code === 200 && Array.isArray(result.data)) setMyAgents(result.data);
-    }).catch(() => { if (active) setMyAgents([]); });
+      if (!active) return;
+      if (result.code !== 200 || !Array.isArray(result.data)) {
+        setAgentLoadFailed(true);
+        return;
+      }
+      setMyAgents(result.data);
+      setAgentLoadFailed(false);
+    }).catch(() => { if (active) setAgentLoadFailed(true); });
     return () => { active = false; };
-  }, [refresh, userInfo?.id]);
+  }, [refresh, agentRefresh, userInfo?.id]);
   const [failed, setFailed] = useState(false);
   const [recentActivities, setRecentActivities] = useState<ActivityLog[]>([]);
   const [loadingActivities, setLoadingActivities] = useState(false);
@@ -341,6 +367,9 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
     </Button>
   );
 
+  const showOwnedStats = admin || myAgents.length === 0 || (overview?.appCount ?? 0) > 0;
+  const visibleQuickActions = quickActions.filter(action => (!action.adminOnly || admin) && menuCodes.has(action.menu));
+
   const userPanel = (
     <section className="cg-panel cg-overview-trend">
           <header><h2>终端用户统计</h2><span>近 7 天</span></header>
@@ -353,9 +382,9 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
         ))}
       </dl>
           {trend7d.length > 0 ? <RegistrationTrend data={trend7d} mobile={isMobile} /> : (
-            <div className="cg-trend-placeholder">
+            <div className={loadingOverview ? "cg-trend-placeholder" : "cg-trend-empty"}>
               {loadingOverview ? <Skeleton paragraph={{ rows: 4 }} /> : (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无趋势数据" />
+                <p>暂无趋势数据</p>
               )}
             </div>
           )}
@@ -382,7 +411,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
           ))}
         </dl>
         <h3>近 7 天卡密登录</h3>
-        {trend7d.length > 0 ? <CardLoginTrend data={trend7d} /> : loadingOverview ? <Skeleton /> : <Empty description="暂无登录趋势" />}
+        {trend7d.length > 0 ? <CardLoginTrend data={trend7d} /> : loadingOverview ? <Skeleton /> : <p className="cg-trend-empty">暂无登录趋势</p>}
       </section>
   );
 
@@ -414,11 +443,15 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
           <Button aria-label="刷新概览" icon={<ReloadOutlined />} loading={loadingOverview} onClick={() => setRefresh(v => v + 1)} type="text" title="刷新概览" />
         </div>
       </header>
-      {myAgents.length > 0 && <section className="cg-panel agent-summary" aria-labelledby="agent-summary-title">
+      {(myAgents.length > 0 || agentLoadFailed) && <section className="cg-panel agent-summary" aria-labelledby="agent-summary-title">
         <h2 id="agent-summary-title">我的代理</h2>
-        <div className="agent-summary-labels" aria-hidden="true">
+        {agentLoadFailed && <div className="agent-summary-error">
+          <span role="status">代理余额未能更新</span>
+          <Button onClick={() => setAgentRefresh(value => value + 1)}>重试</Button>
+        </div>}
+        {myAgents.length > 0 && <div className="agent-summary-labels" aria-hidden="true">
           <span>应用</span><span>卡种剩余额度</span><span>制卡余额</span><span />
-        </div>
+        </div>}
         {myAgents.map(app => <div key={app.appId} className="agent-summary-row">
           <div className="agent-summary-app"><AppstoreOutlined aria-hidden="true" /><strong>{app.appName}</strong></div>
           <div className="agent-summary-quotas" aria-label="卡种剩余额度">
@@ -427,11 +460,14 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
             {Object.keys(app.remaining).length === 0 && <span>未配置额度</span>}
           </div>
           <div className="agent-summary-balance" aria-label="制卡余额"><small>制卡余额</small><strong>{balanceFormat.format(app.balance ?? 0)}</strong></div>
+          <div className="agent-summary-actions"><Button type="link" onClick={() => { setLedgerPage(1); setLedgerApp(app); }}>我的流水</Button>
           {app.canCreate && menuCodes.has('license_management') &&
-            <Button icon={<KeyOutlined />} onClick={() => setSelectedMenu('license_management')}>去制卡</Button>}
+            <Link viewTransition={!window.matchMedia('(prefers-reduced-motion: reduce)').matches} className="agent-summary-action" aria-label={`去制卡：${app.appName}`} to={`/applications/licenses?appId=${app.appId}`}>
+              <KeyOutlined aria-hidden="true" />去制卡
+            </Link>}</div>
         </div>)}
       </section>}
-      <div className="cg-overview-columns">
+      {showOwnedStats && <div className="cg-overview-columns">
         <div className="cg-stat-panels">
           {(overview?.licenseTotal ?? 0) > (overview?.appUserTotal ?? 0)
             ? <>{cardPanel}{userPanel}</> : <>{userPanel}{cardPanel}</>}
@@ -446,12 +482,14 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
               ) : <div key={menu}>{contents}</div>;
             })}
           </div>
+          {visibleQuickActions.length > 0 && <>
           <h2>快捷操作</h2>
           <div className="cg-quick-actions">
-            {quickActions.filter(action => !action.adminOnly || admin).map(({ label, menu, icon }) => (
+            {visibleQuickActions.map(({ label, menu, icon }) => (
               <button key={menu} onClick={() => setSelectedMenu(menu)}>{icon}{label}</button>
             ))}
           </div>
+          </>}
           <div className="cg-account-info">
             {userInfo?.login && <span>@{userInfo.login} {userInfo.roles?.map(role => role.roleName).join('、')}</span>}
             {admin && typeof todayStats?.platformLoginToday === 'number' && (
@@ -459,7 +497,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
             )}
           </div>
         </aside>
-      </div>
+      </div>}
       <section className="cg-panel cg-activities">
         <header>
           <h2>最近活动</h2>
@@ -467,7 +505,27 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
         </header>
         {activityList(recentActivities, loadingActivities && !recentActivities.length)}
       </section>
-      <LoginAccessPanel key={JSON.stringify(scope)} scope={scope} isMobile={isMobile} />
+      {showOwnedStats && <LoginAccessPanel key={JSON.stringify(scope)} scope={scope} isMobile={isMobile} />}
+      <Modal open={!!ledgerApp} title={ledgerApp ? ledgerApp.appName + ' · 我的流水' : '我的流水'}
+        onCancel={() => setLedgerApp(undefined)} footer={null}>
+        {ledgerFailed ? <p role="status">流水加载失败 <Button onClick={() => setLedgerRetry(value => value + 1)}>重试</Button></p>
+          : !ledgerResult ? <Skeleton active /> : ledgerResult.records.length === 0 ? <Empty description="暂无流水" /> : <>
+            <ul className="cg-activity-list">
+              {ledgerResult.records.map(entry => <li key={entry.id}>
+                <div className="cg-activity-subject">
+                  <strong>{entry.action === 'ISSUE' ? '制卡扣款' : entry.action === 'CREDIT' ? '分配金额' : '调减余额'}</strong>
+                  <strong>{entry.amount > 0 ? '+' : ''}{balanceFormat.format(entry.amount)}</strong>
+                </div>
+                <div className="cg-activity-meta">
+                  <span>{entry.createdAt?.replace('T', ' ')}</span>
+                  <span>余额 {balanceFormat.format(entry.balance)}</span>
+                  {entry.keyType && <span>{quotaLabels[entry.keyType] ?? entry.keyType} {entry.quantity} 张</span>}
+                </div>
+              </li>)}
+            </ul>
+            <Pagination current={ledgerPage} pageSize={10} total={ledgerResult.total} showSizeChanger={false} onChange={setLedgerPage} />
+          </>}
+      </Modal>
       <Modal
         title={<div className="cg-activity-title">全部活动{markAllButton}</div>}
         open={allActivitiesVisible}

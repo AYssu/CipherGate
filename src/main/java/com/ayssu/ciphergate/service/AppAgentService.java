@@ -15,6 +15,8 @@ public interface AppAgentService {
     Page<AgentCardActivity> cardActivity(
             Long appId, Long agentId, int page, Long operatorId);
 
+    Page<Map<String, Object>> myLedger(Long appId, Long userId, int page);
+
     List<com.ayssu.ciphergate.dto.MyAgentSummary> listMine(Long userId);
 
     List<AppAgentDTO> listByAppId(Long appId, Long operatorId);

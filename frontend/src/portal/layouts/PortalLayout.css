@@ -1,6 +1,6 @@
 .portal-shell,
 .portal-shell .portal-workspace { background: #fff; color: #172b42; min-width: 0; }
-.portal-shell { --portal-ink: #172b42; --portal-muted: #586c82; --portal-blue: #175bc1; --portal-line: #e2e8ef; }
+.portal-shell { --portal-ink: var(--ink); --portal-muted: var(--muted); --portal-blue: var(--blue); --portal-line: var(--line); }
 .portal-content { min-width: 0; padding: 32px 28px 48px; background: transparent; }
 .portal-content__inner { max-width: 1120px; margin: 0 auto; }
 .portal-identity { display: flex; gap: 9px; align-items: center; height: 76px; padding: 18px; font: 700 21px var(--sans); letter-spacing: -.6px; }
@@ -19,7 +19,7 @@
 .portal-content .portal-page__title { margin: 0 0 7px; color: var(--portal-ink); font-size: 24px; line-height: 1.4; font-weight: 600; }
 .portal-page__subtitle { margin: 0; color: var(--portal-muted); font-size: 14px; line-height: 1.7; }
 .portal-page__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.portal-content .portal-panel { border: 1px solid var(--portal-line); border-radius: 14px; box-shadow: none; overflow: hidden; }
+.portal-content .portal-panel { border: 1px solid var(--portal-line); border-radius: 10px; box-shadow: none; overflow: hidden; }
 .portal-content .portal-panel > .ant-card-head { min-height: 58px; padding: 0 24px; border-bottom: 1px solid #edf0f4; }
 .portal-content .portal-panel > .ant-card-head .ant-card-head-title { font-size: 16px; font-weight: 600; color: var(--portal-ink); }
 .portal-content .portal-panel > .ant-card-body { padding: 24px; }
@@ -98,3 +98,16 @@
   .portal-content .settings-panel .ant-space-compact .ant-btn { width: auto !important; flex-shrink: 0; margin-bottom: 0 !important; border-radius: 0 7px 7px 0 !important; }
 }
 @media (max-width: 360px) { .portal-shell .portal-content { padding-right: 16px !important; padding-left: 16px !important; } }
+
+.portal-content .portal-page__actions .ant-btn { min-height: 36px; }
+.portal-content .ant-statistic-content { font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) {
+  .portal-content .portal-page__actions .ant-btn { min-height: 44px; }
+}
+
+.portal-content__inner { background: white; border: 1px solid var(--line); border-radius: 10px; padding: clamp(14px, 2vw, 24px); }
+.portal-shell .portal-workspace { background: var(--wash); }
+.portal-content .portal-page__header { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+@media (max-width: 767px) {
+  .portal-shell .portal-content { padding-inline: 10px; }
+}

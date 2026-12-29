@@ -127,9 +127,9 @@ test('agent quota rows validate required values and duplicate type; atomic save 
     return false;
   });
   await openAction(page, '代理与额度');
-  await page.getByRole('row').filter({ has: page.getByText('现有代理', { exact: true }) }).getByRole('button', { name: '编辑配置', exact: true }).click();
+  await page.locator('tr, .cg-agent-mobile-row').filter({ has: page.getByText('现有代理', { exact: true }) }).getByRole('button', { name: '编辑配置', exact: true }).click();
   // Ant's departing loading icon can remain in the accessible name after validation.
-  const save = page.getByRole('button', { name: /(?:保\s*存|保存修改)$/, exact: true }), amount = page.getByRole('spinbutton').first();
+  const save = page.getByRole('button', { name: /(?:保\s*存|保存修改)$/, exact: true }), amount = page.getByRole('spinbutton', { name: /总额度$/ }).first();
   await amount.fill(''); await save.click();
   await expect(page.getByText('请输入总额度', { exact: true })).toBeVisible(); expect(saves).toBe(0); expect(writes).toEqual([]);
   await amount.fill('12'); await page.getByRole('button', { name: /添加卡密额度/ }).click();
