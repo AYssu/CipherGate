@@ -32,7 +32,7 @@ class LicenseImportTemplateTest {
             assertTrue(data.getColumnWidth(0) >= 38 * 256);
             assertTrue(data.getColumnWidth(8) >= 26 * 256);
             assertNotNull(data.getRow(0).getCell(3).getCellComment());
-            assertTrue(data.getRow(0).getCell(3).getCellComment().getString().getString().contains("统一为未使用"));
+            assertTrue(data.getRow(0).getCell(3).getCellComment().getString().getString().contains("有绑定设备的卡密按已激活处理"));
             assertTrue(data.getRow(0).getCell(1).getCellComment().getString().getString().contains("导入窗口"));
             assertEquals(data.getRow(1).getCell(0).getCellStyle().getFillForegroundColor(), data.getRow(1).getCell(1).getCellStyle().getFillForegroundColor());
             assertEquals(data.getRow(1).getCell(0).getCellStyle().getFillForegroundColor(), data.getRow(2).getCell(0).getCellStyle().getFillForegroundColor());

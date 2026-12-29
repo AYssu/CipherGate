@@ -1,5 +1,9 @@
 package com.ayssu.ciphergate.service;
 
+import com.ayssu.ciphergate.dto.AgentCardActivity;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+
 import com.ayssu.ciphergate.dto.AppAgentDTO;
 import com.ayssu.ciphergate.dto.AgentBindUserDTO;
 
@@ -7,6 +11,9 @@ import java.util.List;
 import java.util.Map;
 
 public interface AppAgentService {
+    Page<AgentCardActivity> cardActivity(
+            Long appId, Long agentId, int page, Long operatorId);
+
     List<AppAgentDTO> listByAppId(Long appId, Long operatorId);
 
     AppAgentDTO create(Long appId, AppAgentDTO dto, Long operatorId);

@@ -83,6 +83,22 @@ class LicenseImportQuotaTest {
         }
     }
 
+    @Test void importedDeviceBindingHasAnActivationTimeAndExpiry() throws Exception {
+        when(membership.checkLicenseQuota(9L, 1)).thenReturn(true);
+        byte[] input;
+        try (var book = new XSSFWorkbook(new java.io.ByteArrayInputStream(sheet()));
+             var output = new ByteArrayOutputStream()) {
+            book.getSheetAt(0).getRow(1).createCell(4).setCellValue("existing-device");
+            book.write(output);
+            input = output.toByteArray();
+        }
+        assertEquals(1, service.importLicenseKeys(input, 4L, 7L).getSuccessCount());
+        verify(keys).insert(argThat((LicenseKey key) -> key.getStatus() == 2
+                && "existing-device".equals(key.getBindDeviceId())
+                && key.getFirstUsedAt() != null
+                && key.getFirstUsedAt().plusMonths(1).equals(key.getExpiresAt())));
+    }
+
     @Test void anUnfilledTemplateDoesNotImportExamplesOrConsumeQuota() {
         var result = service.importLicenseKeys(service.generateImportTemplate(), 4L, 7L);
         assertEquals(0, result.getTotalRows());

@@ -32,6 +32,7 @@ import com.ayssu.ciphergate.service.LicenseKeyService;
 import com.ayssu.ciphergate.service.UserMembershipService;
 import com.ayssu.ciphergate.util.SecurityUtils;
 import com.ayssu.ciphergate.util.LicenseKeyCodePolicy;
+import com.ayssu.ciphergate.util.LicenseActivation;
 import cn.hutool.poi.excel.ExcelUtil;
 import cn.hutool.poi.excel.ExcelWriter;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -734,6 +735,9 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
 
                     ensurePresetDurationUnitStored(lk);
                     LocalDateTime now = LocalDateTime.now();
+                    if (StringUtils.hasText(lk.getBindDeviceId())) {
+                        LicenseActivation.restoreBoundCard(lk, now);
+                    }
                     lk.setCreatedAt(now);
                     lk.setUpdatedAt(now);
 
@@ -1223,14 +1227,24 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public LicenseBatchOperateResultDTO batchUpdateStatus(LicenseBatchStatusDTO dto, Long operatorId) {
-        if (dto.getStatus() == null) {
+        if (dto.getStatus() == null && !Boolean.TRUE.equals(dto.getEnable())) {
             throw new RuntimeException("状态不能为空");
         }
         return executeBatchUpdate(dto.getIds(), operatorId, "批量更新状态", (key, now) -> {
-            if (key.getStatus() != null && key.getStatus().equals(dto.getStatus())) {
-                throw new RuntimeException("状态已是目标值");
+            Integer target = dto.getStatus();
+            if (Boolean.TRUE.equals(dto.getEnable())) {
+                if (!Integer.valueOf(4).equals(key.getStatus())) {
+                    throw new IllegalArgumentException("卡密未禁用");
+                }
+                target = key.getFirstUsedAt() == null ? 1 : 2;
+                if (key.getExpiresAt() != null && !key.getExpiresAt().isAfter(now)) {
+                    target = 3;
+                }
             }
-            key.setStatus(dto.getStatus());
+            if (java.util.Objects.equals(key.getStatus(), target)) {
+                throw new IllegalArgumentException("状态已是目标值");
+            }
+            key.setStatus(target);
             key.setUpdatedAt(now);
             if (licenseKeyMapper.updateById(key) != 1) throw new IllegalStateException("卡密保存失败");
         });
@@ -1549,6 +1563,41 @@ public class LicenseKeyServiceImpl implements LicenseKeyService {
         if (licenseKey.getAgentId() == null || !licenseKey.getAgentId().equals(agent.getId())) {
             throw new RuntimeException(message);
         }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public int repairBoundActivation(Long appId, Long operatorId) {
+        if (appId == null || appId <= 0) {
+            throw new IllegalArgumentException("请选择应用");
+        }
+        AppAgent agent = ensureLicensePermission(appId, operatorId, AgentPermissionCodes.LICENSE_UPDATE, "无权限操作此应用的卡密");
+        LambdaQueryWrapper<LicenseKey> query = new LambdaQueryWrapper<LicenseKey>()
+                .eq(LicenseKey::getAppId, appId)
+                .isNull(LicenseKey::getFirstUsedAt)
+                .isNull(LicenseKey::getRedeemedAt)
+                .in(LicenseKey::getStatus, 1, 2)
+                .isNotNull(LicenseKey::getBindDeviceId)
+                .ne(LicenseKey::getBindDeviceId, "");
+        if (agent != null && !agentAuthorizationService.isScopeAllInApp(agent)
+                && !hasAgentPermission(agent, AgentPermissionCodes.LICENSE_VIEW_ALL)) {
+            query.eq(LicenseKey::getAgentId, java.util.Objects.requireNonNull(agent.getId()));
+        }
+        var cards = licenseKeyMapper.selectList(query.orderByAsc(LicenseKey::getId).last("FOR UPDATE"));
+        LocalDateTime now = LocalDateTime.now();
+        int repaired = 0;
+        for (LicenseKey card : cards) {
+            if (!StringUtils.hasText(card.getBindDeviceId())) {
+                continue;
+            }
+            LicenseActivation.restoreBoundCard(card, now);
+            card.setUpdatedAt(now);
+            if (licenseKeyMapper.updateById(card) != 1) {
+                throw new IllegalStateException("卡密状态修复失败");
+            }
+            repaired++;
+        }
+        return repaired;
     }
 
     private AppAgent ensureLicensePermission(Long appId, Long userId, String permissionCode, String message) {

@@ -98,9 +98,13 @@ public class DashboardStatsService {
         dto.setAppUserTotal(appUserMapper.selectCount(new LambdaQueryWrapper<AppUser>()
                 .in(AppUser::getAppId, ownedAppIds)
                 .eq(AppUser::getDeleted, 0)));
-        dto.setLicenseTotal(licenseKeyMapper.selectCount(new LambdaQueryWrapper<LicenseKey>()
-                .in(LicenseKey::getAppId, ownedAppIds)
-                .eq(LicenseKey::getDeleted, 0)));
+        DashboardOverviewDTO inventory = licenseKeyMapper.summarizeInventory(ownedAppIds, LocalDateTime.now());
+        dto.setLicenseTotal(inventory.getLicenseTotal());
+        dto.setLicenseUnused(inventory.getLicenseUnused());
+        dto.setLicenseActive(inventory.getLicenseActive());
+        dto.setLicenseExpired(inventory.getLicenseExpired());
+        dto.setLicenseDisabled(inventory.getLicenseDisabled());
+        dto.setLicenseRedeemed(inventory.getLicenseRedeemed());
 
         LocalDateTime start7d = LocalDate.now().minusDays(6).atStartOfDay();
         LocalDateTime endExclusive = LocalDate.now().plusDays(1).atStartOfDay();
@@ -126,6 +130,9 @@ public class DashboardStatsService {
         dto.setCardOnlineCount(licenseKeyMapper.selectCount(new LambdaQueryWrapper<LicenseKey>()
                 .in(LicenseKey::getAppId, ownedAppIds)
                 .eq(LicenseKey::getDeleted, 0)
+                .isNull(LicenseKey::getRedeemedAt)
+                .notIn(LicenseKey::getStatus, 3, 4)
+                .and(valid -> valid.isNull(LicenseKey::getExpiresAt).or().gt(LicenseKey::getExpiresAt, onlineCutoff.plusMinutes(5)))
                 .isNotNull(LicenseKey::getLastUsedAt)
                 .gt(LicenseKey::getLastUsedAt, onlineCutoff)));
 

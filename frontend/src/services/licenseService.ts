@@ -118,7 +118,8 @@ export interface LicenseBatchOperateResult {
 }
 
 export interface LicenseBatchStatusDTO extends LicenseBatchOperateDTO {
-  status: number;
+  status?: number;
+  enable?: boolean;
 }
 
 export interface LicenseBatchUnbindDTO extends LicenseBatchOperateDTO {
@@ -212,6 +213,9 @@ export const batchSetLicenseUnbindLimit = (data: LicenseBatchSetUnbindLimitDTO) 
 export const batchSetLicenseUseTime = (data: LicenseBatchSetUseTimeDTO) => {
   return request.post<unknown, ApiResponse<LicenseBatchOperateResult>>('/licenses/batch-use-time', data);
 };
+
+export const repairBoundLicenseActivation = (appId: number) =>
+  request.post<unknown, ApiResponse<number>>('/licenses/repair-bound-activation', null, { params: { appId } });
 
 export const batchDeleteLicenses = (data: LicenseBatchOperateDTO) => {
   return request.post<unknown, ApiResponse<LicenseBatchOperateResult>>('/licenses/batch-delete', data);

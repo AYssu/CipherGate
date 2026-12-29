@@ -19,6 +19,8 @@ public class AppAgentDTO {
     private String remark;
     private List<String> permissions;
     private Map<String, Long> quotas;
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private Map<String, Long> quotaUsed;
 
     @com.fasterxml.jackson.annotation.JsonSetter("quotas")
     public void setQuotaValues(Map<String, java.math.BigDecimal> values) {

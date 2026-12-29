@@ -13,6 +13,11 @@ export interface DashboardOverview {
   appCount: number;
   appUserTotal: number;
   licenseTotal: number;
+  licenseUnused: number;
+  licenseActive: number;
+  licenseExpired: number;
+  licenseDisabled: number;
+  licenseRedeemed: number;
   cardLogin7d: number;
   appUserWsLogin7d: number;
 }

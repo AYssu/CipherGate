@@ -52,15 +52,21 @@ function RegistrationTrend({ data, mobile }: { data: DashboardTrendPoint[]; mobi
         name: '终端登录', type: 'line', yAxisIndex: 1, symbol: 'circle', symbolSize: 6,
         color: '#175bc1', lineStyle: { width: 2.5 }, data: data.map(point => point.appUserWsLogin),
       },
-      {
-        name: '卡密登录', type: 'line', yAxisIndex: 1, symbol: 'diamond', symbolSize: 7,
-        color: '#107b80', lineStyle: { width: 2 }, data: data.map(point => point.cardLogin),
-      },
     ],
   };
   return (
     <ResponsiveChart option={option} height={mobile ? 205 : 245} />
   );
+}
+
+function CardLoginTrend({ data }: { data: DashboardTrendPoint[] }) {
+  return <ResponsiveChart height={190} option={{
+    tooltip: { trigger: 'axis' },
+    grid: { left: 48, right: 18, top: 16, bottom: 30 },
+    xAxis: { type: 'category', data: data.map(point => point.date.slice(5).replace('-', '/')) },
+    yAxis: { type: 'value', minInterval: 1 },
+    series: [{ name: '卡密登录', type: 'line', color: '#107b80', data: data.map(point => point.cardLogin) }],
+  }} />;
 }
 
 const DashboardContent: React.FC<DashboardContentProps> = ({
@@ -247,14 +253,15 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
   const metrics = [
     { label: '今日注册', value: todayStats?.appUserRegisteredToday, unit: '人', icon: <UserAddOutlined /> },
     { label: '今日终端登录', value: todayStats?.appUserWsLoginToday, unit: '次', icon: <LoginOutlined /> },
-    { label: '今日卡密激活', value: todayStats?.cardFirstActivatedToday, unit: '张', icon: <KeyOutlined /> },
+    { label: '终端用户总数', value: overview?.appUserTotal, unit: '人', icon: <TeamOutlined /> },
     { label: '在线用户', value: onlineStats?.appUserOnlineCount, unit: '人', icon: <ApiOutlined /> },
   ];
   const summary = [
+    { label: '在线卡密（近 5 分钟）', value: onlineStats?.cardOnlineCount, unit: '张' },
     { label: '今日卡密登录', value: todayStats?.cardLoginToday, unit: '次' },
-    { label: '近期活跃卡密', value: onlineStats?.cardOnlineCount, unit: '张' },
+    { label: '今日首次激活', value: todayStats?.cardFirstActivatedToday, unit: '张' },
     { label: '7 日卡密登录', value: overview?.cardLogin7d, unit: '次' },
-    { label: '7 日终端登录', value: overview?.appUserWsLogin7d, unit: '次' },
+
   ];
   const resources = [
     { label: '应用列表', menu: 'app_list_page', value: overview?.appCount, icon: <AppstoreOutlined /> },
@@ -305,6 +312,51 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
     </Button>
   );
 
+  const userPanel = (
+    <section className="cg-panel cg-overview-trend">
+          <header><h2>终端用户统计</h2><span>近 7 天</span></header>
+          <dl aria-label="终端用户指标" className="cg-metrics" aria-busy={loadingOverview}>
+        {metrics.map(({ label, value, unit, icon }) => (
+          <div key={label}>
+            <dt>{icon}{label}</dt>
+            <dd>{count(value)}<small>{unit}</small></dd>
+          </div>
+        ))}
+      </dl>
+          {trend7d.length > 0 ? <RegistrationTrend data={trend7d} mobile={isMobile} /> : (
+            <div className="cg-trend-placeholder">
+              {loadingOverview ? <Skeleton paragraph={{ rows: 4 }} /> : (
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无趋势数据" />
+              )}
+            </div>
+          )}
+        </section>
+  );
+  const cardPanel = (
+    <section className="cg-panel cg-card-overview">
+        <header><h2>卡密统计</h2><span>仅统计自己创建的应用</span></header>
+        <dl className="cg-metrics">
+          {summary.map(({ label, value, unit }) => (
+            <div key={label}><dt>{label}</dt><dd>{count(value)}<small>{unit}</small></dd></div>
+          ))}
+        </dl>
+        <dl className="cg-card-inventory">
+          {[
+            ['卡密总数', overview?.licenseTotal],
+            ['未激活', overview?.licenseUnused],
+            ['已激活且有效', overview?.licenseActive],
+            ['已到期', overview?.licenseExpired],
+            ['已禁用', overview?.licenseDisabled],
+            ['已兑换', overview?.licenseRedeemed],
+          ].map(([label, value]) => (
+            <div key={label}><dt>{label}</dt><dd>{count(typeof value === 'number' ? value : undefined)}</dd></div>
+          ))}
+        </dl>
+        <h3>近 7 天卡密登录</h3>
+        {trend7d.length > 0 ? <CardLoginTrend data={trend7d} /> : loadingOverview ? <Skeleton /> : <Empty description="暂无登录趋势" />}
+      </section>
+  );
+
   return (
     <div className="cg-overview">
       <header className="cg-overview-heading">
@@ -326,30 +378,11 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
           <Button aria-label="刷新概览" icon={<ReloadOutlined />} loading={loadingOverview} onClick={() => setRefresh(v => v + 1)} type="text" title="刷新概览" />
         </div>
       </header>
-      <dl aria-label="关键指标" className="cg-metrics cg-panel" aria-busy={loadingOverview}>
-        {metrics.map(({ label, value, unit, icon }) => (
-          <div key={label}>
-            <dt>{icon}{label}</dt>
-            <dd>{count(value)}<small>{unit}</small></dd>
-          </div>
-        ))}
-      </dl>
       <div className="cg-overview-columns">
-        <section className="cg-panel cg-overview-trend">
-          <header><h2>注册与登录趋势</h2><span>近 7 天</span></header>
-          {trend7d.length > 0 ? <RegistrationTrend data={trend7d} mobile={isMobile} /> : (
-            <div className="cg-trend-placeholder">
-              {loadingOverview ? <Skeleton paragraph={{ rows: 4 }} /> : (
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无趋势数据" />
-              )}
-            </div>
-          )}
-          <dl className="cg-trend-summary">
-            {summary.map(({ label, value, unit }) => (
-              <div key={label}><dt>{label}</dt><dd>{count(value)} {unit}</dd></div>
-            ))}
-          </dl>
-        </section>
+        <div className="cg-stat-panels">
+          {(overview?.licenseTotal ?? 0) > (overview?.appUserTotal ?? 0)
+            ? <>{cardPanel}{userPanel}</> : <>{userPanel}{cardPanel}</>}
+        </div>
         <aside className="cg-panel cg-overview-links">
           <h2>我的应用</h2>
           <div className="cg-resource-list">

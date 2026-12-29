@@ -56,6 +56,8 @@ class AppUserTransferMysqlTest {
         try (var connection=ds.getConnection()) {
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
                     new org.springframework.core.io.ClassPathResource("db/migration/V9__application_registration_email_domains.sql"));
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
+                    new org.springframework.core.io.ClassPathResource("db/migration/V10__application_card_relay_ips.sql"));
         }
         String batchSql = Files.readString(Path.of("docs/database/legacy/alter_app_user_transfer.sql"));
         Matcher batch = Pattern.compile("CREATE TABLE IF NOT EXISTS app_user_transfer_batch \\(.*?;", Pattern.DOTALL).matcher(batchSql);

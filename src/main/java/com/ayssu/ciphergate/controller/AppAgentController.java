@@ -1,5 +1,9 @@
 package com.ayssu.ciphergate.controller;
 
+import com.ayssu.ciphergate.dto.AgentCardActivity;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+
 import com.ayssu.ciphergate.util.AuthUtils;
 import com.ayssu.ciphergate.annotation.RequirePermission;
 import com.ayssu.ciphergate.common.Result;
@@ -45,6 +49,14 @@ public class AppAgentController {
     @Operation(summary = "代理列表")
     public Result<List<AppAgentDTO>> list(@PathVariable Long appId) {
         return Result.success(appAgentService.listByAppId(appId, currentUserId()));
+    }
+
+    @GetMapping("/{agentId}/card-activity")
+    @RequirePermission("APP_DETAIL")
+    @Operation(summary = "代理开卡记录")
+    public Result<Page<AgentCardActivity>> cardActivity(
+            @PathVariable Long appId, @PathVariable Long agentId, @RequestParam(defaultValue = "1") int page) {
+        return Result.success(appAgentService.cardActivity(appId, agentId, page, currentUserId()));
     }
 
     @PostMapping

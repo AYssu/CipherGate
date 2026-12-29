@@ -11,6 +11,7 @@ export interface AppAgentDTO {
   remark?: string;
   permissions?: string[];
   quotas?: Record<string, number>;
+  quotaUsed?: Record<string, number>;
 }
 
 export interface AgentBindUserDTO {
@@ -39,3 +40,16 @@ export const updateAppAgentQuotas = (appId: number, agentId: number, quotas: Rec
 export const lookupAppAgentBindUser = (appId: number, identity: string) =>
   request.get<unknown, ApiResponse<AgentBindUserDTO>>(`/applications/${appId}/agents/lookup-user`, { params: { identity } });
 
+
+export interface AgentCardActivity {
+  id: number;
+  keyType: string;
+  source: string;
+  createdAt: string;
+  deleted: number;
+}
+
+export const listAgentCardActivity = (appId: number, agentId: number, page: number) =>
+  request.get<unknown, ApiResponse<{ records: AgentCardActivity[]; total: number }>>(
+    `/applications/${appId}/agents/${agentId}/card-activity`, { params: { page } },
+  );

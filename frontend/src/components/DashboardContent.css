@@ -124,3 +124,12 @@
 
 .cg-overview .access-details { margin: 8px 0 12px; font-size: 13px; color: var(--muted); }
 .cg-overview .access-details summary { cursor: pointer; color: var(--blue); margin-bottom: 6px; }
+
+.cg-card-overview { display: grid; gap: 14px; }
+.cg-card-overview h3 { font-size: 14px; margin: 0; }
+.cg-overview .cg-card-inventory { grid-template-columns: repeat(auto-fit, minmax(85px, 1fr)); gap: 12px; }
+.cg-card-inventory > div { border-inline-start: 2px solid var(--line); padding-inline-start: 10px; }
+.cg-card-inventory dd { font-size: 22px; }
+
+.cg-stat-panels { display: grid; min-width: 0; gap: 16px; }
+.cg-overview-links { align-self: start; }

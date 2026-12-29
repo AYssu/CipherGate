@@ -1,6 +1,8 @@
 package com.ayssu.ciphergate.thirdparty.service;
 
 import com.ayssu.ciphergate.util.LicenseKeyCodePolicy;
+import com.ayssu.ciphergate.util.CardRelayIps;
+import com.ayssu.ciphergate.mapper.ApplicationMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.util.StringUtils;
@@ -35,8 +37,11 @@ public class ThirdPartyCardRateLimitService {
 
     private final StringRedisTemplate redisTemplate;
 
-    public ThirdPartyCardRateLimitService(StringRedisTemplate redisTemplate) {
+    private final ApplicationMapper applicationMapper;
+
+    public ThirdPartyCardRateLimitService(StringRedisTemplate redisTemplate, ApplicationMapper applicationMapper) {
         this.redisTemplate = redisTemplate;
+        this.applicationMapper = applicationMapper;
     }
 
     public void checkBeforeLogin(Long appId, String ip, String cardCode) {
@@ -45,7 +50,7 @@ public class ThirdPartyCardRateLimitService {
             String appIpKey = buildAppIpKey(appId, ip);
 
             String banKey = "cg:tp:card:ban:" + appIpKey;
-            if (Boolean.TRUE.equals(redisTemplate.hasKey(banKey))) {
+            if (Boolean.TRUE.equals(redisTemplate.hasKey(banKey)) && !trustedRelay(appId, ip)) {
                 Long ttl = redisTemplate.getExpire(banKey);
                 long retryAfter = (ttl == null || ttl < 0) ? 1 : Math.max(1, ttl);
                 throw new RuntimeException("请求过于频繁，请 " + retryAfter + " 秒后重试");
@@ -84,13 +89,18 @@ public class ThirdPartyCardRateLimitService {
             }
 
             long failCount = incrementWithExpire(failKey, FAIL_STREAK_WINDOW_MS);
-            if (failCount >= FAIL_STREAK_THRESHOLD) {
+            if (failCount >= FAIL_STREAK_THRESHOLD && !trustedRelay(appId, ip)) {
                 redisTemplate.opsForValue().set(banKey, "1", Duration.ofMillis(BAN_MS));
                 redisTemplate.delete(failKey);
             }
         } catch (Exception e) {
             // 失败记录异常时降级忽略
         }
+    }
+
+    private boolean trustedRelay(Long appId, String ip) {
+        var application = applicationMapper.selectById(appId);
+        return application != null && CardRelayIps.matches(application.getCardRelayIps(), ip);
     }
 
     private String buildAppIpKey(Long appId, String ip) {

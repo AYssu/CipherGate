@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Button, Card, Checkbox, Col, Form, Input, InputNumber, Row, Space, Spin, Switch, Tabs, Typography, Upload, message, Grid, Tag, Select, Divider } from 'antd';
 import { UploadOutlined, ApiOutlined, CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons';
 import { systemApi } from '../services';
+import CardRelaySettings from './CardRelaySettings';
 import DeveloperRegistrationSettings from './DeveloperRegistrationSettings';
 import type { SystemSettings } from '../services/systemService';
 
@@ -77,7 +78,7 @@ const SystemConfigContent: React.FC = () => {
   } | null>(null);
   const [activeTab, setActiveTab] = useState(() => {
     const hash = window.location.hash.replace('#', '');
-    const validTabs = ['github', 'site', 'email', 'payment', 'proxy', 'invite', 'registration'];
+    const validTabs = ['github', 'site', 'email', 'payment', 'proxy', 'invite', 'registration', 'card-relay'];
     return validTabs.includes(hash) ? hash : 'github';
   });
 
@@ -427,6 +428,7 @@ const SystemConfigContent: React.FC = () => {
         activeKey={activeTab}
         onChange={handleTabChange}
         items={[
+          { key: 'card-relay', label: '应用接口调用白名单', children: <CardRelaySettings /> },
           {
             key: 'github',
             label: 'GitHub 配置',
