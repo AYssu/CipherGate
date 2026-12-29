@@ -82,6 +82,10 @@ public class ThirdPartyIntegrationService {
             if(!MessageDigest.isEqual(expected.getBytes(StandardCharsets.US_ASCII),request.getSign().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.US_ASCII)))
                 reject(401,"BAD_SIGN","签名验证失败");
             row.setSignValid(1); row.setAppId(request.getAppId());
+            String remark = request.getRemark();
+            if (remark != null && remark.length() > 500)
+                reject(400, "INVALID_REQUEST", "备注不能超过 500 字符");
+            row.setRemark(remark == null || remark.isBlank() ? null : remark.strip());
             String replay="cg:tp:integration:nonce:"+credential.getId()+":"+PublicAbuseGuard.digest(request.getNonce());
             if(!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(replay,"1",Duration.ofMinutes(11))))
                 reject(409,"REPLAY","请求已使用，请生成新的nonce");

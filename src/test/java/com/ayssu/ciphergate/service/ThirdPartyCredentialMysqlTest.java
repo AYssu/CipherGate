@@ -67,6 +67,10 @@ class ThirdPartyCredentialMysqlTest {
         executeUpgrade(); executeUpgrade();
         String integrationUpgrade = Files.readString(Path.of("src/main/resources/db/migration/V4__third_party_integration_permissions.sql")).replaceAll("(?m)^--.*$", "");
         for (String statement : integrationUpgrade.split(";")) if (!statement.isBlank()) jdbc.execute(statement);
+        try (var connection = ds.getConnection()) {
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(connection,
+                    new org.springframework.core.io.ClassPathResource("db/migration/V12__third_party_call_remark.sql"));
+        }
         var config = new MybatisConfiguration(); config.setMapUnderscoreToCamelCase(true);
         var pagination = new MybatisPlusInterceptor(); pagination.addInnerInterceptor(new PaginationInnerInterceptor(DbType.MYSQL));
         config.addInterceptor(pagination);

@@ -37,4 +37,6 @@ public class ThirdPartyRechargeDTO {
 
     @Schema(description = "可选的业务订单号，用于幂等和排查")
     private String outTradeNo;
+    @jakarta.validation.constraints.Size(max = 500)
+    private String remark;
 }
